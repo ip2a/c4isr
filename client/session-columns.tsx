@@ -9,6 +9,7 @@ import { GroupHeader, SessionRowItem, groupTitles, type SessionItem } from "./se
 import { aria, fontSize, hairline, isDarkTheme, space } from "./kit";
 import { useReducedMotion } from "./motion";
 import { useHostLabels } from "./hosts";
+import type { WindowPoint } from "./web";
 import type { HeartbeatSummary } from "../shared/schedules";
 import type { RecapView } from "../shared/recap";
 
@@ -112,7 +113,7 @@ export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, c
   recentLimit?: number;
   onToggle: (agentId: string) => void; onSelect: (agentId: string) => void;
   /** A right click on a card opens the board's context menu (web). */
-  onContext?: (agentId: string) => void;
+  onContext?: (agentId: string, at: WindowPoint) => void;
 }, ref) {
   const { colors } = theme;
   const [width, setWidth] = useState(0);

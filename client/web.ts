@@ -7,20 +7,68 @@ import { Platform } from "react-native";
  */
 
 /** The slice of `HTMLElement` this module touches, so `dom` stays free of the DOM lib. */
+type CtxEvent = { preventDefault(): void; clientX: number; clientY: number };
 type DomNode = {
-  addEventListener(type: "contextmenu", listener: (event: { preventDefault(): void }) => void): void;
-  removeEventListener(type: "contextmenu", listener: (event: { preventDefault(): void }) => void): void;
+  addEventListener(type: "contextmenu", listener: (event: CtxEvent) => void): void;
+  removeEventListener(type: "contextmenu", listener: (event: CtxEvent) => void): void;
 };
+/** A viewport point, as the Popover layer and the menus positioned inside it need. */
+export type WindowPoint = { x: number; y: number };
 
-/** A right click on the element opens the in-app menu; the browser's own menu stays shut. */
-export function bindContextMenu(node: unknown, open: () => void): () => void {
+/** A right click on the element opens the in-app menu at the pointer; the browser's own menu stays shut. */
+export function bindContextMenu(node: unknown, open: (point: WindowPoint) => void): () => void {
   if (Platform.OS !== "web") return () => {};
   const element = node as DomNode | null;
   if (typeof element?.addEventListener !== "function") return () => {};
-  const handle = (event: { preventDefault(): void }) => {
+  const handle = (event: CtxEvent) => {
     event.preventDefault();
-    open();
+    open({ x: event.clientX, y: event.clientY });
   };
   element.addEventListener("contextmenu", handle);
   return () => element.removeEventListener("contextmenu", handle);
+}
+
+type PopoverNode = {
+  setAttribute(name: string, value: string): void;
+  style: Record<string, string>;
+  showPopover?: () => void;
+  hidePopover?: () => void;
+  matches?: (selector: string) => boolean;
+  contains?: (other: unknown) => boolean;
+  addEventListener(type: "beforetoggle", listener: (event: { newState: string }) => void): void;
+  removeEventListener(type: "beforetoggle", listener: (event: { newState: string }) => void): void;
+  ownerDocument?: {
+    addEventListener(type: "pointerdown", listener: (event: { target: unknown }) => void, options: { capture: boolean }): void;
+    removeEventListener(type: "pointerdown", listener: (event: { target: unknown }) => void, options: { capture: boolean }): void;
+    defaultView?: { addEventListener(type: "scroll", listener: () => void, options: { capture: boolean }): void; removeEventListener(type: "scroll", listener: () => void, options: { capture: boolean }): void };
+  };
+};
+
+/** Anchors `node` (a host ref) as a manual popover fixed at `point`. Closing mirrors the reference:
+ *  a document-capture pointerdown outside the menu (the browser's own light-dismiss is unreliable
+ *  here), any scroll, or a browser-side close (Escape) all report through `close`.
+ *  Returns the unbind. */
+export function openPointLayer(node: unknown, point: WindowPoint, close: () => void): () => void {
+  if (Platform.OS !== "web") return () => {};
+  const element = node as PopoverNode | null;
+  if (typeof element?.showPopover !== "function") return () => {};
+  element.setAttribute("popover", "manual");
+  Object.assign(element.style, {
+    position: "fixed", inset: "auto", left: `${point.x}px`, top: `${point.y}px`, width: "0px", height: "0px",
+    margin: "0", padding: "0", border: "0", background: "transparent", overflow: "visible",
+  });
+  if (!element.matches?.(":popover-open")) element.showPopover?.();
+  const onToggle = (event: { newState: string }) => { if (event.newState === "closed") close(); };
+  element.addEventListener("beforetoggle", onToggle);
+  const doc = element.ownerDocument;
+  const outside = (event: { target: unknown }) => { if (!element.contains?.(event.target)) close(); };
+  doc?.addEventListener("pointerdown", outside, { capture: true });
+  const view = doc?.defaultView;
+  view?.addEventListener("scroll", close, { capture: true });
+  return () => {
+    element.removeEventListener("beforetoggle", onToggle);
+    doc?.removeEventListener("pointerdown", outside, { capture: true });
+    view?.removeEventListener("scroll", close, { capture: true });
+    if (element.matches?.(":popover-open")) element.hidePopover?.();
+  };
 }

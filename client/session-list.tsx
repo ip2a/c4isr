@@ -11,7 +11,7 @@ import { acknowledgement, completionReadState, contextPressure, knownCompletionA
 import { markCompletionRead, type ReadReceipt } from "../shared/read-state";
 import { readReceiptQueryKey } from "./use-read-receipts";
 import { useInvalidateAttention } from "./attention-context";
-import { bindContextMenu } from "./web";
+import { bindContextMenu, type WindowPoint } from "./web";
 import { recapLook, type RecapView } from "../shared/recap";
 import { RecapLine } from "./recap";
 import type { DashboardGroup, DashboardRow } from "../shared/dashboard-model";
@@ -131,7 +131,7 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
   serverId?: string;
   onToggle: (agentId: string) => void; onSelect: (agentId: string) => void;
   /** A right click on the card opens the board's context menu (web; like the reference tasks board). */
-  onContext?: (agentId: string) => void;
+  onContext?: (agentId: string, at: WindowPoint) => void;
   /** For the two-column board's Esc/focus-return: focus this row again when its drawer closes. */
   pressRef?: Ref<ComponentRef<typeof Pressable>>;
 }) {
@@ -140,7 +140,7 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
   const agent = row.node.agent, children = row.node.children.length;
   // A right click on the card opens the board's context menu. A callback ref: list rows recycle, and each mount rebinds.
   const unbind = useRef<(() => void) | null>(null);
-  const bindCard = useCallback((node: unknown) => { unbind.current?.(); unbind.current = onContext ? bindContextMenu(node, () => onContext(agent.id)) : null; }, [onContext, agent.id]);
+  const bindCard = useCallback((node: unknown) => { unbind.current?.(); unbind.current = onContext ? bindContextMenu(node, at => onContext(agent.id, at)) : null; }, [onContext, agent.id]);
   const phase = phaseOf(agent, snoozed), active = activePhases.has(phase), color = hueColor(theme, phases[phase].hue);
   // 使用习惯 (2.19): the context thresholds are the host's `habits` setting; every row re-renders when they change.
   const habitStore = useSettings(habitsSettings), habitValues = habitStore.status === "ready" ? habitStore.values : HABITS_DEFAULTS;
@@ -427,7 +427,7 @@ export function SessionList({ items, theme, compact, selectedId, expanded, force
   empty: ReactNode; listRef?: Ref<NativeFlatList<SessionItem>>; onScrollEnd?: (offset: number) => void;
   onToggle: (agentId: string) => void; onSelect: (agentId: string) => void;
   /** A right click on a card opens the board's context menu (web). */
-  onContext?: (agentId: string) => void;
+  onContext?: (agentId: string, at: WindowPoint) => void;
 }) {
   // Rows re-render only when a shown rate changes (rounded to 0.1 tok/s).
   const ratesKey = useMemo(() => [...(rates ?? [])].map(([id, rate]) => `${id}:${rate.toFixed(1)}`).join(","), [rates]);
@@ -451,7 +451,7 @@ export function SessionRowItem({ item, theme, compact, selectedId, expanded, for
   item: Extract<SessionItem, { kind: "row" }>; theme: PluginTheme; compact: boolean; selectedId: string | null; expanded: ReadonlySet<string>; forceExpanded?: boolean; now: number;
   signals: ReadonlyMap<string, string>; rates?: ReadonlyMap<string, number>; heartbeats?: ReadonlyMap<string, HeartbeatSummary[]>;
   recaps?: ReadonlyMap<string, RecapView>; marked?: ReadonlySet<string>; serverId?: string; navigation?: PluginSurfaceProps["navigation"];
-  onToggle: (agentId: string) => void; onSelect: (agentId: string) => void; onContext?: (agentId: string) => void; pressRef?: Ref<ComponentRef<typeof Pressable>>;
+  onToggle: (agentId: string) => void; onSelect: (agentId: string) => void; onContext?: (agentId: string, at: WindowPoint) => void; pressRef?: Ref<ComponentRef<typeof Pressable>>;
 }) {
   const id = item.row.node.agent.id, from = parentServerOf(item.row.node.agent, serverId);
   const hostLabels = useHostLabels();

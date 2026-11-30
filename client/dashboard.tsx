@@ -47,11 +47,13 @@ import { ViewTabs, type ViewTab } from "./view-tabs";
 import { Swimlane } from "./swimlane";
 import { SessionList, countRunningDescendants, groupTitles, type SessionItem } from "./session-list";
 import { SessionColumns, type SessionColumnsHandle, type SessionColumnsData } from "./session-columns";
+import { ContextMenu } from "./context-menu";
+import type { WindowPoint } from "./web";
 import { useRenameAgent } from "./use-rename";
 import { DetailDrawer } from "./detail-drawer";
 import { HabitSettingsSection } from "./habits-settings";
 import { HABITS_DEFAULTS, habitsSettings, snoozeLabel } from "../shared/habits";
-import { LiveDot, PhaseLegend, StatusChip, hueColor } from "./status";
+import { LiveDot, StatusChip, hueColor } from "./status";
 import { FilterSheet, ProjectSheet, RangeSheet, readFilterNames, sessionScopeNames, type FilterState, type SessionScope } from "./filters";
 import { ActionMenu, Banner, Button, Chip, ChipBar, EmptyState, IconButton, SearchField, Sheet, Skeleton, Spacer, SplitView, SyncStatus, Toolbar, fontSize, hairline, hueFor, isDarkTheme, radius, space, useCompactLayout, type MenuAction } from "./kit";
 import { checkoutName, statusNames, Switch, useClock } from "./ui";
@@ -136,7 +138,6 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const [checkout, setCheckout] = useState("all");
   const [sheet, setSheet] = useState<"filters" | "project" | "range" | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [legendOpen, setLegendOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   // 归档已读完成 (opus-B18): the first tap marks the rows, the second archives exactly those still eligible.
   const [archiveMarks, setArchiveMarks] = useState<ReadonlySet<string> | null>(null), [archivingMarked, setArchivingMarked] = useState(false);
@@ -307,9 +308,9 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   selectRef.current = selectAgent;
   const selectRow = useCallback((agentId: string) => selectRef.current(agentId), []);
   // 预览卡片右键 (web): the board's context menu — 打开会话 / 更改标题 / 稍后处理 / 归档 / 复制 Agent ID.
-  const [cardMenuId, setCardMenuId] = useState<string | null>(null);
+  const [cardMenu, setCardMenu] = useState<{ id: string; at: WindowPoint } | null>(null);
   const rename = useRenameAgent();
-  const onCardContext = useCallback((agentId: string) => setCardMenuId(agentId), []);
+  const onCardContext = useCallback((id: string, at: WindowPoint) => setCardMenu({ id, at }), []);
   // Stable identity (the ref pattern above): StatsBoard/TokenBoard/LiveRateCard put it behind memo walls, and a
   // fresh inline closure here would re-render those subtrees on every dashboard render.
   const openRef = useRef<(agentId: string) => void>(() => {});
@@ -437,7 +438,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       onPress: () => setArchiveMarks(new Set(archivable.map(agent => agent.id))) }]
       // Read sessions are waiting, but the heartbeat read (or a cut session list) cannot show they are safe: disabled, with the reason.
       : sessionsTab && archiveOffer.withheld && archiveOffer.reason ? [{ key: "archive-read", label: t("coreDashboard.archiveCompletedAndRead2"), icon: "Archive", disabled: true, hint: t("coreDashboard.unavailable", { value1: archiveOffer.reason }), onPress: () => {} }] : []),
-    ...(sessionsTab ? [{ key: "legend", label: t("coreDashboard.statusLegend"), icon: "Palette", tone: "violet" as const, hint: t("coreDashboard.whatEachColorAndMarkerMeans"), onPress: () => setLegendOpen(true) }] : []),
+    ...(sessionsTab ? [{ key: "legend", label: t("coreDashboard.statusLegend"), icon: "Palette", tone: "violet" as const, hint: t("coreDashboard.whatEachColorAndMarkerMeans"), onPress: () => setSheet("filters") }] : []),
     ...(!archiveMode ? [{ key: "settings", label: t("coreDashboard.observationSettings"), icon: "Settings2", hint: t("coreDashboard.howAttentionIsCountedAcrossAllPages"), onPress: () => setSettingsOpen(true) }] : []),
     { key: "refresh", label: t("coreDashboard.refresh"), icon: "RefreshCw", disabled: data.isRefreshing, onPress: refresh },
   ];
@@ -486,7 +487,6 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
         <Chip theme={theme} label={projectLabel} icon="Folder" tone={project !== "all" ? hueFor(projectLabel) : undefined} selected={project !== "all"} onPress={() => setSheet("project")} />
         <Chip theme={theme} label={rangeLabels[range]} icon="Calendar" selected={range !== "7d"} onPress={() => setSheet("range")} />
         <Chip theme={theme} label={t("coreDashboard.filters")} icon="SlidersHorizontal" count={applied.length || undefined} selected={applied.length > 0} onPress={() => setSheet("filters")} />
-        {!archiveMode ? <Chip theme={theme} label={t("coreDashboard.legend")} icon="Palette" tone="violet" onPress={() => setLegendOpen(true)} /> : null}
         {applied.map(item => <Chip key={item.key} theme={theme} label={item.label} selected onRemove={item.clear} />)}
         {savedViews.map(saved => <Chip key={saved.id} theme={theme} label={saved.name} icon="Bookmark" onPress={() => applyView(saved.view)} />)}
       </ChipBar> : null}
@@ -522,7 +522,8 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     <ActionMenu theme={theme} title={t("coreDashboard.moreActions")} open={menuOpen} onClose={() => setMenuOpen(false)} actions={menu} />
     {/* 预览卡片右键: same menu shape as the detail's, on the card the pointer is over. */}
     {(() => {
-      const cardAgent = cardMenuId ? loadedAgents.find(item => item.id === cardMenuId) ?? null : null;
+      if (!cardMenu) return null;
+      const cardAgent = loadedAgents.find(item => item.id === cardMenu.id) ?? null;
       if (!cardAgent) return null;
       const readState = completionReadState(cardAgent), ackKind = acknowledgement(cardAgent, readState);
       const openSession = () => {
@@ -530,7 +531,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
         try { Promise.resolve(navigation.openAgent({ agentId: cardAgent.id })).catch(error => toast.error(t("coreAgentDetail.couldNotOpenSession", { value1: error instanceof Error ? error.message : t("coreAgentDetail.tryAgainLater") }))); }
         catch (error) { toast.error(t("coreAgentDetail.couldNotOpenSession", { value1: error instanceof Error ? error.message : t("coreAgentDetail.tryAgainLater") })); }
       };
-      return <ActionMenu theme={theme} title={t("coreAgentDetail.moreActions")} open onClose={() => setCardMenuId(null)} actions={[
+      return <ContextMenu theme={theme} point={cardMenu.at} onClose={() => setCardMenu(null)} actions={[
         { key: "open", label: t("coreAgentDetail.openSession"), icon: "ArrowUpRight", onPress: openSession },
         { key: "rename", label: t("coreAgentDetail.renameTitle"), icon: "Pencil", onPress: () => rename.open(cardAgent) },
         ...(preferences.ready && (isUnreadCompletion(cardAgent) || waitingKind(cardAgent) === "question") ? [{ key: "snooze", label: t("coreAgentDetail.snooze"), icon: "Clock3", onPress: () => { void snoozeAgent(cardAgent).catch(error => toast.error(error instanceof Error ? error.message : t("coreAgentDetail.couldNotSnooze"))); } }] : []),
@@ -539,7 +540,6 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       ]} />;
     })()}
     {rename.sheet(theme)}
-    <Sheet title={t("coreDashboard.statusLegend")} open={legendOpen} onClose={() => setLegendOpen(false)}><PhaseLegend theme={theme} /></Sheet>
     <Sheet title={t("coreDashboard.observationSettings")} open={settingsOpen} onClose={() => setSettingsOpen(false)}>
       {/* Catalog migration preserves: 子 Agent 出错、撞额度、空轮或没收尾、等审批或提问时照常计入 */}
       <LanguageSettings />
@@ -565,7 +565,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     </Sheet>
     <ProjectSheet theme={theme} open={sheet === "project"} onClose={() => setSheet(null)} projects={projects} total={ranged.length} value={project} onChange={value => { setProject(value); setWorkspace(workspaceDefault); setCheckout("all"); }} />
     <RangeSheet theme={theme} open={sheet === "range"} onClose={() => setSheet(null)} value={range} onChange={setRange} />
-    <FilterSheet theme={theme} open={sheet === "filters"} onClose={() => setSheet(null)} archiveMode={archiveMode} state={filterState} checkouts={checkouts} workspaces={workspaces} providers={providers} showWorkspace={!workspaceId}
+    <FilterSheet theme={theme} open={sheet === "filters"} onClose={() => setSheet(null)} archiveMode={archiveMode} compact={compact} state={filterState} checkouts={checkouts} workspaces={workspaces} providers={providers} showWorkspace={!workspaceId}
       onChange={changeFilters} onReset={resetFilters} savedViews={savedViews} canSave={preferences.ready}
       onSaveView={name => preferences.mutate({ saveView: { name, view: withScroll(currentView) } }).then(() => { toast.show(t("coreDashboard.viewSaved"), { variant: "success" }); })}
       onApplyView={saved => applyView(saved.view)} onDeleteView={saved => { void preferences.mutate({ deleteSavedViewId: saved.id }).catch(() => {}); }} />

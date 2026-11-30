@@ -45,7 +45,8 @@ import { CacheChip } from "./cache-clock";
 import { DeferredList, useDeferredQueue } from "./deferred";
 import { isScheduledView } from "./schedule-send";
 import { useRenameAgent } from "./use-rename";
-import { bindContextMenu } from "./web";
+import { ContextMenu } from "./context-menu";
+import { bindContextMenu, type WindowPoint } from "./web";
 
 interface AgentDetailProps { hostId: string; agent: AgentRecord;
   /** The page's Agents (for 子任务); the panel passes none and reads the directory only while 子任务 is open. */ agents?: AgentRecord[]; theme: PluginTheme; compact: boolean; navigation?: PluginSurfaceProps["navigation"]; onSelectAgent: (id: string) => void;
@@ -178,10 +179,11 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
     else if (answer.status === "failed") toast.error(answer.message); else toast.show(answer.message);
   };
   const snooze = onSnooze ? () => { void onSnooze(agent).catch(error => toast.error(error instanceof Error ? error.message : t("coreAgentDetail.couldNotSnooze"))); } : undefined;
-  // A right click anywhere on the detail opens the same 更多操作 menu (web; the browser's menu stays shut).
+  // A right click anywhere on the detail opens the 更多操作 actions at the pointer (web; the browser's menu stays shut).
   // A callback ref: the container remounts with agent and tab changes, and each mount must rebind.
+  const [ctxAt, setCtxAt] = useState<WindowPoint | null>(null);
   const unbindHeader = useRef<(() => void) | null>(null);
-  const bindHeader = useCallback((node: unknown) => { unbindHeader.current?.(); unbindHeader.current = bindContextMenu(node, () => setMenuOpen(true)); }, []);
+  const bindHeader = useCallback((node: unknown) => { unbindHeader.current?.(); unbindHeader.current = bindContextMenu(node, setCtxAt); }, []);
   const openEvidence = (ref: string) => { setFocusRef(ref); setTab("timeline"); };
   const permissions = permissionRequests(pendingDetails.data?.agent ?? timeline.snapshot);
   const pending = agent.pendingPermissionCount;
@@ -291,11 +293,13 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
       </View>
     </ScrollView>;
   const actionMenu = <ActionMenu theme={theme} title={t("coreAgentDetail.moreActions")} open={menuOpen} onClose={() => setMenuOpen(false)} actions={menu} />;
+  const contextMenu = ctxAt ? <ContextMenu theme={theme} point={ctxAt} onClose={() => setCtxAt(null)} actions={menu} /> : null;
   const renameSheet = rename.sheet(theme);
   if (!compact) return <View ref={bindHeader} testID="agent-detail" style={{ flex: 1, minHeight: 0 }}>
     <View style={{ paddingHorizontal: inset, paddingTop: space.lg - 2, gap: space.md }}>{header}{tabBar}</View>
     {body}
     {actionMenu}
+    {contextMenu}
     {renameSheet}
   </View>;
   const bottom = (agent.archivedAt ? [open, restoreAction] : read ? [read, readArchive, open] : archive ? [archive, open] : [open]).filter((item): item is Action => !!item);
@@ -311,6 +315,7 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
       return <Button key={action.key} theme={theme} label={action.label} icon={primary ? undefined : ghost ? action.icon : undefined} variant={primary ? "primary" : ghost ? "ghost" : "secondary"} grow={!ghost} busy={action.busy} disabled={action.disabled} onPress={action.onPress} />;
     })}</BottomBar> : null}
     {actionMenu}
+    {contextMenu}
     {renameSheet}
   </View>;
 }
