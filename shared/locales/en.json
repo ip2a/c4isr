@@ -2314,9 +2314,7 @@
   "serverForkSend": {
     "m001": "Session not found. It may have been closed.",
     "m002": "An archived session cannot fork a branch. Restore it first.",
-    "m003": "This session has no restorable provider session to branch from.",
-    "m004": "The branch did not start (no confirmation from the host).",
-    "m005": "The branch started as \"{value1}\", but the message failed to send there: {value2}"
+    "m003": "This session has no conversation record to branch from."
   },
   "serverInsightAnalysis": {
     "m001": "At least {turnsNeeded} user turns are required. The visible trajectory has only {turnCount}.",

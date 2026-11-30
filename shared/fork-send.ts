@@ -1,7 +1,7 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
 
-/** 快捷分支发送: fork the session (same workspace, same model — the host's own resume-as-fork) and put the draft there. */
+/** 快捷分支发送: true fork (fresh provider session seeded with a curated chat-history attachment, same workspace/model) and put the draft there. */
 export const forkSendResultSchema = z.object({
   agentId: z.string().nullable(),
   title: z.string().nullable(),

@@ -1,21 +1,22 @@
 import { t } from "../shared/text";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
+import type { PaseoAgentCreateOptions } from "./paseo-types";
+import { providerModelId } from "../shared/provider-model";
 import { forkSend, type ForkSendResult } from "../shared/fork-send";
 import type { ProviderBridge } from "./provider-subagents";
 
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
-const record = (value: unknown): Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 /** Same ceiling as creation titles elsewhere (insight-runner). */
 const TITLE_LIMIT = 60;
-/** Resuming spawns the provider process and hydrates the timeline, so the host can legitimately take a while. */
-const RESUME_TIMEOUT_MS = 120_000;
+/** The fork context curates the stored timeline; usually instant, give it slack. */
+const FORK_CONTEXT_TIMEOUT_MS = 30_000;
 
 /**
- * 快捷分支发送 (2.20): forks the session and sends the draft there, so the current session stays untouched.
- * The host's `resume_agent_request` is its own fork: it always creates a NEW agent (session.js never passes an agent
- * id) resuming the same provider session in the same workspace with the same model, and a provider-side resume
- * branches the transcript instead of touching the original. The plugin SDK hides that message, so it rides the raw
- * session bridge like restore and refresh do.
+ * 快捷分支发送 (2.20): true fork — the host UI's own 分叉 recipe. `agent.fork_context.request` curates the stored
+ * transcript into a chat-history attachment, then a NEW agent is created with it and the draft as its first prompt,
+ * so the fork gets a fresh provider sessionId that READS the history instead of RESUMING it. The earlier path
+ * (`resume_agent_request`) re-opened the SAME provider sessionId: origin and every fork shared one transcript, and
+ * each message bled into all the sibling branches.
  */
 export function registerForkSend(server: PluginServerContext, bridge: Pick<ProviderBridge, "request">): void {
   server.handle(forkSend, async ({ agentId, text }, { paseo }) => {
@@ -24,21 +25,22 @@ export function registerForkSend(server: PluginServerContext, bridge: Pick<Provi
     const agent = snapshot?.agent;
     if (!agent) return fail(t("serverForkSend.m001"));
     if (agent.archivedAt) return fail(t("serverForkSend.m002"));
-    if (!agent.persistence || agent.providerUnavailable) return fail(t("serverForkSend.m003"));
     const title = `↗ ${agent.title ?? t("secondaryResultView.unnamedAgent")}`.slice(0, TITLE_LIMIT);
-    let forkId: string;
+    // The curated transcript, the same attachment the host UI pins to its fork drafts.
+    let attachment: NonNullable<PaseoAgentCreateOptions["attachments"]>[number];
     try {
-      const resumed = await bridge.request({ type: "resume_agent_request", handle: agent.persistence, overrides: { title } }, "status", RESUME_TIMEOUT_MS);
-      if (resumed.status !== "agent_resumed") return fail(t("serverForkSend.m004"));
-      forkId = typeof resumed.agentId === "string" && resumed.agentId ? resumed.agentId : String(record(resumed.agent).id ?? "");
-      if (!forkId) return fail(t("serverForkSend.m004"));
+      const forked = await bridge.request({ type: "agent.fork_context.request", agentId }, "agent.fork_context.response", FORK_CONTEXT_TIMEOUT_MS);
+      if (!forked.attachment || typeof forked.attachment !== "object") return fail(t("serverForkSend.m003"));
+      attachment = forked.attachment as typeof attachment;
     } catch (error) { return fail(errorText(error)); }
+    // Same workspace when there is one (分叉到新标签页), else beside the source by cwd — never `parent`, whose
+    // wrapped first prompt hides the draft (see insight-runner). Provider, model, mode and thinking carry over.
+    const create = { config: { provider: providerModelId(agent.provider, agent.model), ...(agent.currentModeId ? { modeId: agent.currentModeId } : {}), ...(agent.thinkingOptionId ? { thinkingOptionId: agent.thinkingOptionId } : {}) }, title, prompt: text, attachments: [attachment] };
     try {
-      await paseo.agents.ref(forkId).send(text);
-      return { agentId: forkId, title, error: null };
-    } catch (error) {
-      // The branch exists — the draft is safe to keep and retry by hand there, so clear nothing client-side.
-      return { agentId: forkId, title, error: t("serverForkSend.m005", { value1: title, value2: errorText(error) }) };
-    }
+      const handle = agent.workspaceId
+        ? await paseo.workspaces.ref(agent.workspaceId).agents.create(create)
+        : await paseo.agents.create({ ...create, cwd: agent.cwd });
+      return { agentId: handle.id, title, error: null };
+    } catch (error) { return fail(errorText(error)); }
   });
 }
