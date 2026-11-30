@@ -6,7 +6,7 @@ import { Text, View, type FlatList as NativeFlatList } from "react-native";
 import { usePaseo, useSettings, type PluginSurfaceProps, type PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
 import { ScrollView, copyText, useToast } from "@getpaseo/plugin/client/react-native";
 import { useQueryClient } from "@tanstack/react-query";
-import { applyArchiveReadOrigin, applyReadReceipt, completionReadState, heldBySnooze, isUnreadCompletion, knownCompletionAt, matchesAgentStatus, matchesStatus, stopUnseen, waitingKind, type AgentRecord, type AgentStatus } from "../shared/model";
+import { acknowledgement, applyArchiveReadOrigin, applyReadReceipt, completionReadState, heldBySnooze, isUnreadCompletion, knownCompletionAt, matchesAgentStatus, matchesStatus, stopUnseen, waitingKind, type AgentRecord, type AgentStatus } from "../shared/model";
 import { applyLiveExtras, threadAttention } from "../shared/attention";
 import { enrichAgents, type BackgroundState } from "../shared/background";
 import { buildDashboardRows, columnsBoardWidth, dashboardColumns, groupDashboardRows, needsAttention, sessionColumnsLayout, type DashboardRow } from "../shared/dashboard-model";
@@ -47,6 +47,7 @@ import { ViewTabs, type ViewTab } from "./view-tabs";
 import { Swimlane } from "./swimlane";
 import { SessionList, countRunningDescendants, groupTitles, type SessionItem } from "./session-list";
 import { SessionColumns, type SessionColumnsHandle, type SessionColumnsData } from "./session-columns";
+import { useRenameAgent } from "./use-rename";
 import { DetailDrawer } from "./detail-drawer";
 import { HabitSettingsSection } from "./habits-settings";
 import { HABITS_DEFAULTS, habitsSettings, snoozeLabel } from "../shared/habits";
@@ -305,6 +306,10 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const selectRef = useRef(selectAgent);
   selectRef.current = selectAgent;
   const selectRow = useCallback((agentId: string) => selectRef.current(agentId), []);
+  // 预览卡片右键 (web): the board's context menu — 打开会话 / 更改标题 / 稍后处理 / 归档 / 复制 Agent ID.
+  const [cardMenuId, setCardMenuId] = useState<string | null>(null);
+  const rename = useRenameAgent();
+  const onCardContext = useCallback((agentId: string) => setCardMenuId(agentId), []);
   // Stable identity (the ref pattern above): StatsBoard/TokenBoard/LiveRateCard put it behind memo walls, and a
   // fresh inline closure here would re-render those subtrees on every dashboard render.
   const openRef = useRef<(agentId: string) => void>(() => {});
@@ -450,10 +455,10 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const statsProps = { theme, compact, stats: stats.data, loading: stats.isPending, error: stats.error?.message, range: statsRange, onRange: setStatsRange, onRefresh: refresh };
   const searching = sessionsTab && compact && (searchOpen || !!query);
   const sessionList = <SessionList items={items} theme={theme} compact={compact} selectedId={selectedId} expanded={expanded} forceExpanded={revealing} now={now} signals={signals} rates={rates}
-    heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} marked={archiveMarks ?? undefined} serverId={host.id} navigation={navigation} empty={empty} listRef={list} onScrollEnd={onScrollEnd} onToggle={toggle} onSelect={selectRow} />;
+    heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} marked={archiveMarks ?? undefined} serverId={host.id} navigation={navigation} empty={empty} listRef={list} onScrollEnd={onScrollEnd} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} />;
   const boardWidth = columnsBoardWidth(surfaceWidth);
   const sessionColumns = columns ? <SessionColumns ref={columnsRef} theme={theme} columns={columns} filtered={filtered} resetKey={resetKey} now={now} selectedId={selectedId} expanded={expanded} forceExpanded={revealing} signals={signals} rates={rates}
-    heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} marked={archiveMarks ?? undefined} serverId={host.id} navigation={navigation} recentLimit={habits.recentThreads} onToggle={toggle} onSelect={selectRow} /> : null;
+    heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} marked={archiveMarks ?? undefined} serverId={host.id} navigation={navigation} recentLimit={habits.recentThreads} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} /> : null;
   const pushDetail = compact && !!selected && listTab;
   const chrome = !(compact && tab === "insights" && hubPushed);
   return <View onLayout={onLayout} style={{ flex: 1, minHeight: 0, backgroundColor: isDarkTheme(theme) ? colors.surface0 : colors.surface1 }}>
@@ -515,6 +520,25 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
         : <InsightsHub theme={theme} compact={compact} agents={agents} onSelectAgent={openFromView} onOpenEvidence={target => { setEvidenceTarget(target); openFromView(target.agentId); }} onPush={setHubPushed} />}
     </>}
     <ActionMenu theme={theme} title={t("coreDashboard.moreActions")} open={menuOpen} onClose={() => setMenuOpen(false)} actions={menu} />
+    {/* 预览卡片右键: same menu shape as the detail's, on the card the pointer is over. */}
+    {(() => {
+      const cardAgent = cardMenuId ? loadedAgents.find(item => item.id === cardMenuId) ?? null : null;
+      if (!cardAgent) return null;
+      const readState = completionReadState(cardAgent), ackKind = acknowledgement(cardAgent, readState);
+      const openSession = () => {
+        if (!navigation?.openAgent) { selectRow(cardAgent.id); return; }
+        try { Promise.resolve(navigation.openAgent({ agentId: cardAgent.id })).catch(error => toast.error(t("coreAgentDetail.couldNotOpenSession", { value1: error instanceof Error ? error.message : t("coreAgentDetail.tryAgainLater") }))); }
+        catch (error) { toast.error(t("coreAgentDetail.couldNotOpenSession", { value1: error instanceof Error ? error.message : t("coreAgentDetail.tryAgainLater") })); }
+      };
+      return <ActionMenu theme={theme} title={t("coreAgentDetail.moreActions")} open onClose={() => setCardMenuId(null)} actions={[
+        { key: "open", label: t("coreAgentDetail.openSession"), icon: "ArrowUpRight", onPress: openSession },
+        { key: "rename", label: t("coreAgentDetail.renameTitle"), icon: "Pencil", onPress: () => rename.open(cardAgent) },
+        ...(preferences.ready && (isUnreadCompletion(cardAgent) || waitingKind(cardAgent) === "question") ? [{ key: "snooze", label: t("coreAgentDetail.snooze"), icon: "Clock3", onPress: () => { void snoozeAgent(cardAgent).catch(error => toast.error(error instanceof Error ? error.message : t("coreAgentDetail.couldNotSnooze"))); } }] : []),
+        ...(!cardAgent.archivedAt && (readState === "read" || (!ackKind && !cardAgent.activeTurnStartedAt)) ? [{ key: "archive", label: t("coreAgentDetail.archive"), icon: "Archive", onPress: () => { void paseo.agents.ref(cardAgent.id).archive().then(() => toast.show(t("coreAgentDetail.archived"), { variant: "success" })).catch(error => toast.error(error instanceof Error ? error.message : t("coreAgentDetail.couldNotArchiveTryAgain"))); } }] : []),
+        { key: "copy-id", label: t("coreAgentDetail.copyAgentId"), icon: "Copy", onPress: () => { void copyText(cardAgent.id).then(() => toast.show(t("coreAgentDetail.agentIdCopied"))).catch(() => toast.error(t("coreAgentDetail.couldNotCopy"))); } },
+      ]} />;
+    })()}
+    {rename.sheet(theme)}
     <Sheet title={t("coreDashboard.statusLegend")} open={legendOpen} onClose={() => setLegendOpen(false)}><PhaseLegend theme={theme} /></Sheet>
     <Sheet title={t("coreDashboard.observationSettings")} open={settingsOpen} onClose={() => setSettingsOpen(false)}>
       {/* Catalog migration preserves: 子 Agent 出错、撞额度、空轮或没收尾、等审批或提问时照常计入 */}

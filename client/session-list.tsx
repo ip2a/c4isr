@@ -1,6 +1,6 @@
 import { joinList } from "../shared/i18n";
 import { t } from "../shared/text";
-import { memo, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode, type Ref } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode, type Ref } from "react";
 import { Animated, Easing, Platform, Pressable, Text, View, type FlatList as NativeFlatList, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import type { PluginTheme } from "@getpaseo/plugin";
@@ -11,6 +11,7 @@ import { acknowledgement, completionReadState, contextPressure, knownCompletionA
 import { markCompletionRead, type ReadReceipt } from "../shared/read-state";
 import { readReceiptQueryKey } from "./use-read-receipts";
 import { useInvalidateAttention } from "./attention-context";
+import { bindContextMenu } from "./web";
 import { recapLook, type RecapView } from "../shared/recap";
 import { RecapLine } from "./recap";
 import type { DashboardGroup, DashboardRow } from "../shared/dashboard-model";
@@ -108,7 +109,7 @@ function mixHex(a: string, b: string, amount: number): string {
 }
 
 /** Memoized: a clock tick re-renders only rows whose time label or signal changed; running timers tick on their own. */
-export const SessionRow = memo(function SessionRow({ item, theme, compact, selected, expanded, signal, rate, heartbeats, recap, day, now, marked = false, delegatedFrom = null, navigation, serverId, onToggle, onSelect, pressRef }: {
+export const SessionRow = memo(function SessionRow({ item, theme, compact, selected, expanded, signal, rate, heartbeats, recap, day, now, marked = false, delegatedFrom = null, navigation, serverId, onToggle, onSelect, onContext, pressRef }: {
   item: Extract<SessionItem, { kind: "row" }>; theme: PluginTheme; compact: boolean; selected: boolean; expanded: boolean; signal?: string;
   /** Output tokens per second of a running agent (from the local provider logs), when it is writing. */
   rate?: number;
@@ -129,12 +130,17 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
   /** This host's server id: marking read here refreshes this host's badge and 待办 at once. */
   serverId?: string;
   onToggle: (agentId: string) => void; onSelect: (agentId: string) => void;
+  /** A right click on the card opens the board's context menu (web; like the reference tasks board). */
+  onContext?: (agentId: string) => void;
   /** For the two-column board's Esc/focus-return: focus this row again when its drawer closes. */
   pressRef?: Ref<ComponentRef<typeof Pressable>>;
 }) {
   const { colors } = theme;
   const { row, childUnread, childAttention, childPhase, childRunning, snoozed, snoozeUntil } = item;
   const agent = row.node.agent, children = row.node.children.length;
+  // A right click on the card opens the board's context menu. A callback ref: list rows recycle, and each mount rebinds.
+  const unbind = useRef<(() => void) | null>(null);
+  const bindCard = useCallback((node: unknown) => { unbind.current?.(); unbind.current = onContext ? bindContextMenu(node, () => onContext(agent.id)) : null; }, [onContext, agent.id]);
   const phase = phaseOf(agent, snoozed), active = activePhases.has(phase), color = hueColor(theme, phases[phase].hue);
   // 使用习惯 (2.19): the context thresholds are the host's `habits` setting; every row re-renders when they change.
   const habitStore = useSettings(habitsSettings), habitValues = habitStore.status === "ready" ? habitStore.values : HABITS_DEFAULTS;
@@ -180,7 +186,8 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
   const readState = completionReadState(agent), ack = acknowledgement(agent, readState);
   const canRead = !marked && !!ack;
   // 归档 is one button in both states: a read row archives as is; an unread one marks read (receipt first) and archives.
-  const canArchive = !marked && !agent.archivedAt && !active && (readState === "read" || canRead);
+  // A session already 叉掉 or failed in Paseo has no receipt to leave (ack null) — archive alone is the whole job, same as Paseo's own ✕.
+  const canArchive = !marked && !agent.archivedAt && !active && (readState === "read" || canRead || !ack);
   const canOpen = !!navigation;
   const showActions = !compact && (canRead || canArchive || canOpen);
   const openConversation = () => {
@@ -237,7 +244,7 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
   const media = (globalThis as { matchMedia?: (query: string) => { matches: boolean } }).matchMedia;
   const hoverable = Platform.OS !== "web" || (media?.("(hover: hover)").matches ?? true);
   const hoverHandlers = hoverable ? { onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false) } : undefined;
-  return <View style={{ marginBottom: space.sm, ...(depth ? { marginLeft: 16 + (depth - 1) * 22, paddingLeft: 6, borderLeftWidth: hairline, borderLeftColor: colors.border } : undefined) }}>
+  return <View ref={bindCard} style={{ marginBottom: space.sm, ...(depth ? { marginLeft: 16 + (depth - 1) * 22, paddingLeft: 6, borderLeftWidth: hairline, borderLeftColor: colors.border } : undefined) }}>
     {/* One card shell wraps the row, the 子 Agent toggle and the hover actions (sibling buttons — web must not nest them).
         The shell owns the hover state: crossing between children keeps the footer out (no per-child flicker). */}
     <Animated.View {...hoverHandlers} style={{ borderRadius: radius.md, borderWidth: hairline,
@@ -405,7 +412,7 @@ export function GroupHeader({ theme, group, title, count }: { theme: PluginTheme
   </View>;
 }
 
-export function SessionList({ items, theme, compact, selectedId, expanded, forceExpanded = false, now, signals, rates, heartbeats, recaps, recapsRevision = "", marked, serverId, navigation, empty, listRef, onScrollEnd, onToggle, onSelect }: {
+export function SessionList({ items, theme, compact, selectedId, expanded, forceExpanded = false, now, signals, rates, heartbeats, recaps, recapsRevision = "", marked, serverId, navigation, empty, listRef, onScrollEnd, onToggle, onSelect, onContext }: {
   items: readonly SessionItem[]; theme: PluginTheme; compact: boolean; selectedId: string | null; expanded: ReadonlySet<string>; forceExpanded?: boolean; now: number; signals: ReadonlyMap<string, string>;
   rates?: ReadonlyMap<string, number>;
   heartbeats?: ReadonlyMap<string, HeartbeatSummary[]>;
@@ -419,6 +426,8 @@ export function SessionList({ items, theme, compact, selectedId, expanded, force
   navigation?: PluginSurfaceProps["navigation"];
   empty: ReactNode; listRef?: Ref<NativeFlatList<SessionItem>>; onScrollEnd?: (offset: number) => void;
   onToggle: (agentId: string) => void; onSelect: (agentId: string) => void;
+  /** A right click on a card opens the board's context menu (web). */
+  onContext?: (agentId: string) => void;
 }) {
   // Rows re-render only when a shown rate changes (rounded to 0.1 tok/s).
   const ratesKey = useMemo(() => [...(rates ?? [])].map(([id, rate]) => `${id}:${rate.toFixed(1)}`).join(","), [rates]);
@@ -431,18 +440,18 @@ export function SessionList({ items, theme, compact, selectedId, expanded, force
     ListEmptyComponent={<View>{empty}</View>}
     renderItem={({ item }) => {
       if (item.kind === "section") return <GroupHeader theme={theme} group={item.group} title={item.title} count={item.count} />;
-      return <SessionRowItem item={item} theme={theme} compact={compact} selectedId={selectedId} expanded={expanded} forceExpanded={forceExpanded} now={now} signals={signals} rates={rates} heartbeats={heartbeats} recaps={recaps} marked={marked} serverId={serverId} navigation={navigation} onToggle={onToggle} onSelect={onSelect} />;
+      return <SessionRowItem item={item} theme={theme} compact={compact} selectedId={selectedId} expanded={expanded} forceExpanded={forceExpanded} now={now} signals={signals} rates={rates} heartbeats={heartbeats} recaps={recaps} marked={marked} serverId={serverId} navigation={navigation} onToggle={onToggle} onSelect={onSelect} onContext={onContext} />;
     }} />;
 }
 /** Midnight of the device's day: rows without a live clock re-render once a day for 明天 / 今天. */
 const dayOf = (now: number) => { const date = new Date(now); return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime(); };
 
 /** One row with its per-item lookups (heartbeats, delegated-from label), shared by the single column and the two-column board. */
-export function SessionRowItem({ item, theme, compact, selectedId, expanded, forceExpanded = false, now, signals, rates, heartbeats, recaps, marked, serverId, navigation, onToggle, onSelect, pressRef }: {
+export function SessionRowItem({ item, theme, compact, selectedId, expanded, forceExpanded = false, now, signals, rates, heartbeats, recaps, marked, serverId, navigation, onToggle, onSelect, onContext, pressRef }: {
   item: Extract<SessionItem, { kind: "row" }>; theme: PluginTheme; compact: boolean; selectedId: string | null; expanded: ReadonlySet<string>; forceExpanded?: boolean; now: number;
   signals: ReadonlyMap<string, string>; rates?: ReadonlyMap<string, number>; heartbeats?: ReadonlyMap<string, HeartbeatSummary[]>;
   recaps?: ReadonlyMap<string, RecapView>; marked?: ReadonlySet<string>; serverId?: string; navigation?: PluginSurfaceProps["navigation"];
-  onToggle: (agentId: string) => void; onSelect: (agentId: string) => void; pressRef?: Ref<ComponentRef<typeof Pressable>>;
+  onToggle: (agentId: string) => void; onSelect: (agentId: string) => void; onContext?: (agentId: string) => void; pressRef?: Ref<ComponentRef<typeof Pressable>>;
 }) {
   const id = item.row.node.agent.id, from = parentServerOf(item.row.node.agent, serverId);
   const hostLabels = useHostLabels();
@@ -452,5 +461,5 @@ export function SessionRowItem({ item, theme, compact, selectedId, expanded, for
   const minute = Math.floor(now / 60_000) * 60_000;
   return <SessionRow item={item} theme={theme} compact={compact} selected={id === selectedId} expanded={forceExpanded || expanded.has(id)} now={minute}
     signal={signals.get(id)} rate={rates?.get(id)} heartbeats={heartbeats?.get(id)} recap={recaps?.get(id) ?? null} day={item.row.node.agent.stop ? minute : dayOf(minute)}
-    marked={marked?.has(id) ?? false} delegatedFrom={from ? hostLabels.get(from) ?? "" : null} navigation={navigation} serverId={serverId} onToggle={onToggle} onSelect={onSelect} pressRef={pressRef} />;
+    marked={marked?.has(id) ?? false} delegatedFrom={from ? hostLabels.get(from) ?? "" : null} navigation={navigation} serverId={serverId} onToggle={onToggle} onSelect={onSelect} onContext={onContext} pressRef={pressRef} />;
 }

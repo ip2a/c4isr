@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Pressable, Text, View } from "react-native";
 import { usePaseo, useRpc, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { Icon, ScrollView, copyText, useToast } from "@getpaseo/plugin/client/react-native";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { acknowledgement, applyReadReceipt, completionReadState, formatTokens, knownCompletionAt, observedRound, ownTurnRunning, parentServerOf, sameResultSource, stopUnseen, waitingKind, type AgentRecord } from "../shared/model";
 import { eventLabel, type TelemetrySnapshot } from "../shared/telemetry";
@@ -13,7 +13,7 @@ import type { HeartbeatSummary } from "../shared/schedules";
 import { getSessionEvidence } from "../shared/history";
 import { getAgentResult, mergeAgentResult, type AgentResultState } from "../shared/results";
 import { markCompletionRead, type ReadReceipt } from "../shared/read-state";
-import { ActionMenu, Banner, BottomBar, Button, IconButton, MetaLine, Sheet, Skeleton, Tabs, TextField, Toolbar, compactNumber, fontSize, formatDuration, relativeTime, space, type ButtonVariant, type MenuAction } from "./kit";
+import { ActionMenu, Banner, BottomBar, Button, IconButton, MetaLine, Skeleton, Tabs, Toolbar, compactNumber, fontSize, formatDuration, relativeTime, space, type ButtonVariant, type MenuAction } from "./kit";
 import { IdentityLine, InfoButton, KeyValue, PaneLabel, StatRow, checkoutName, providerLine, stateName, useClock } from "./ui";
 import { EventGlyph, PhaseLine, hueColor } from "./status";
 import { CodeBlock, TimelineContent } from "./timeline-view";
@@ -44,7 +44,7 @@ import { describeRunError, knownRunError } from "../shared/schedules";
 import { CacheChip } from "./cache-clock";
 import { DeferredList, useDeferredQueue } from "./deferred";
 import { isScheduledView } from "./schedule-send";
-import { renameAgentRpc } from "../shared/rename";
+import { useRenameAgent } from "./use-rename";
 import { bindContextMenu } from "./web";
 
 interface AgentDetailProps { hostId: string; agent: AgentRecord;
@@ -66,18 +66,8 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
   const toast = useToast();
   const inset = compact ? space.lg : space.xl;
   const [tab, setTab] = useState<DetailTab>(initialEvidenceRef ? "timeline" : "result"), [focusRef, setFocusRef] = useState<string | null>(initialEvidenceRef ?? null), [menuOpen, setMenuOpen] = useState(false);
-  // 更改标题: the menu entry, the sheet's draft and the rename call (the daemon shells out to the host CLI).
-  const [renameOpen, setRenameOpen] = useState(false), [renameValue, setRenameValue] = useState("");
-  const renameCall = useRpc(renameAgentRpc);
-  const rename = useMutation({ mutationFn: (title: string) => renameCall({ agentId: agent.id, title }) });
-  const renameSubmit = () => {
-    const title = renameValue.trim();
-    if (!title || title === agent.title) { setRenameOpen(false); return; }
-    rename.mutate(title, { onSuccess: answer => {
-      if (answer.ok) { toast.show(t("coreAgentDetail.titleRenamed"), { variant: "success" }); setRenameOpen(false); }
-      else toast.error(answer.error ?? t("coreAgentDetail.couldNotRename"));
-    }, onError: error => toast.error(error instanceof Error ? error.message : t("coreAgentDetail.couldNotRename")) });
-  };
+  // 更改标题: the menu entry and the shared sheet (the daemon shells out to the host CLI).
+  const rename = useRenameAgent();
   // Session meta (phase / title / identity / usage line) starts folded — the list card already shows it; open to inspect.
   const [headerOpen, setHeaderOpen] = useState(false);
   useEffect(() => { if (initialEvidenceRef) { setFocusRef(initialEvidenceRef); setTab("timeline"); } }, [initialEvidenceRef]);
@@ -203,7 +193,8 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
   const read: Action | null = ackKind === "result" ? { key: onReadNext ? "next" : "read", label: onReadNext ? t("coreAgentDetail.markReadAndNext") : t("coreAgentDetail.markRead"), icon: onReadNext ? "ListChecks" : "Check", onPress: () => void acknowledge(!!onReadNext), busy: reading, disabled: result.isPending }
     : ackKind === "question" ? { key: "read", label: t("coreAgentDetail.markRead"), icon: "Check", onPress: () => void acknowledge(false), busy: reading, disabled: result.isPending }
     : ackKind === "problem" ? { key: "read", label: t("coreAgentDetail.gotIt"), icon: "Check", onPress: () => void acknowledge(false), busy: reading } : null;
-  const archive: Action | null = !agent.archivedAt && readState === "read" ? { key: "archive", label: t("coreAgentDetail.archive"), icon: "Archive", onPress: () => void archiveOriginal(), busy: archiving } : null;
+  // A session already 叉掉/failed in Paseo has no receipt to leave (ackKind null) — archive alone, the same as Paseo's own ✕.
+  const archive: Action | null = !agent.archivedAt && (readState === "read" || !ackKind && !agent.activeTurnStartedAt) ? { key: "archive", label: t("coreAgentDetail.archive"), icon: "Archive", onPress: () => void archiveOriginal(), busy: archiving } : null;
   // 未读 view: one tap = 已读 + 归档, for every unread kind. Reads first (waits for the result on screen, like 已读), archives only on success.
   const readArchive: Action | null = !agent.archivedAt && !!ackKind ? { key: "read-archive", label: t("coreAgentDetail.readArchive"), icon: "Archive", onPress: () => { void acknowledge(false).then(ok => { if (ok) void archiveOriginal(); }); }, busy: reading || archiving, disabled: result.isPending && ackKind !== "problem" } : null;
   const restoreAction: Action | null = agent.archivedAt ? { key: "restore", label: restoring.restoring ? t("coreAgentDetail.restoring") : t("coreAgentDetail.restoreSession"), icon: "History", onPress: () => void restoreOriginal(), busy: restoring.restoring } : null;
@@ -217,7 +208,7 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
     // refetch() forces a read even while the query waits, which would load an archived schedule session.
     ...(tab === "result" && !waitForTap ? [{ key: "refresh", label: t("coreAgentDetail.refreshResult"), icon: "RefreshCw", onPress: () => void result.refetch() }] : []),
     ...(viewParent ? [{ key: "parent", label: t("coreAgentDetail.viewParentAgent"), icon: "CornerLeftUp", ...(parentServer ? { hint: t("coreAgentDetail.parentOnHost", { host: parentHost ?? t("coreAgentDetail.anotherHost") }) } : {}), onPress: viewParent }] : []),
-    { key: "rename", label: t("coreAgentDetail.renameTitle"), icon: "Pencil", onPress: () => { setRenameValue(agent.title); setRenameOpen(true); } },
+    { key: "rename", label: t("coreAgentDetail.renameTitle"), icon: "Pencil", onPress: () => rename.open(agent) },
     { key: "copy-id", label: t("coreAgentDetail.copyAgentId"), icon: "Copy", onPress: () => { void copyText(agent.id).then(() => toast.show(t("coreAgentDetail.agentIdCopied"))).catch(() => toast.error(t("coreAgentDetail.couldNotCopy"))); } },
     ...extraActions,
   ];
@@ -300,20 +291,14 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
       </View>
     </ScrollView>;
   const actionMenu = <ActionMenu theme={theme} title={t("coreAgentDetail.moreActions")} open={menuOpen} onClose={() => setMenuOpen(false)} actions={menu} />;
-  const renameSheet = <Sheet title={t("coreAgentDetail.renameTitle")} open={renameOpen} onClose={() => setRenameOpen(false)} scrollable={false}>
-    <TextField theme={theme} label={t("coreAgentDetail.renamePrompt")} value={renameValue} onChangeText={setRenameValue} autoFocus editable={!rename.isPending} />
-    <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: space.sm }}>
-      <Button theme={theme} label={t("coreAgentDetail.renameCancel")} variant="ghost" disabled={rename.isPending} onPress={() => setRenameOpen(false)} />
-      <Button theme={theme} label={t("coreAgentDetail.renameSave")} variant="primary" busy={rename.isPending} disabled={!renameValue.trim() || renameValue.trim() === agent.title} onPress={renameSubmit} />
-    </View>
-  </Sheet>;
+  const renameSheet = rename.sheet(theme);
   if (!compact) return <View ref={bindHeader} testID="agent-detail" style={{ flex: 1, minHeight: 0 }}>
     <View style={{ paddingHorizontal: inset, paddingTop: space.lg - 2, gap: space.md }}>{header}{tabBar}</View>
     {body}
     {actionMenu}
     {renameSheet}
   </View>;
-  const bottom = (agent.archivedAt ? [open, restoreAction] : read ? [read, readArchive, open] : readState === "read" ? [archive, open] : [open]).filter((item): item is Action => !!item);
+  const bottom = (agent.archivedAt ? [open, restoreAction] : read ? [read, readArchive, open] : archive ? [archive, open] : [open]).filter((item): item is Action => !!item);
   return <View ref={bindHeader} testID="agent-detail" style={{ flex: 1, minHeight: 0 }}>
     <Toolbar theme={theme}>
       {onClose ? <IconButton theme={theme} icon="ChevronLeft" label={t("coreAgentDetail.backToList")} onPress={onClose} /> : null}

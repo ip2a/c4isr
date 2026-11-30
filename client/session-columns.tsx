@@ -104,13 +104,15 @@ function Column({ group, title, threads, rows, empty, footer, env, claim, extraD
  * 方案 A 的会话板：左「执行中」右「需要处理」等宽竖排，列头（GroupHeader）钉在各自顶部；「最近」只在需要处理
  * 列尾默认展开。可用宽度容不下两列 320 px 时板区横向滚到第二列，单列不缩。列底亮色 surface1、暗色 surface0。
  */
-export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, columns, filtered, resetKey, now, selectedId, expanded, forceExpanded, signals, rates, heartbeats, recaps, recapsRevision, marked, serverId, navigation, recentLimit = RECENT_THREAD_LIMIT, onToggle, onSelect }: {
+export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, columns, filtered, resetKey, now, selectedId, expanded, forceExpanded, signals, rates, heartbeats, recaps, recapsRevision, marked, serverId, navigation, recentLimit = RECENT_THREAD_LIMIT, onToggle, onSelect, onContext }: {
   theme: PluginTheme; columns: SessionColumnsData; filtered: boolean; resetKey: string; now: number; selectedId: string | null; expanded: ReadonlySet<string>;
   forceExpanded?: boolean; signals: ReadonlyMap<string, string>; rates?: ReadonlyMap<string, number>; heartbeats?: ReadonlyMap<string, HeartbeatSummary[]>;
   recaps?: ReadonlyMap<string, RecapView>; recapsRevision?: string; marked?: ReadonlySet<string>; serverId?: string; navigation?: PluginSurfaceProps["navigation"];
   /** 使用习惯 「最近」折叠条数 (shared/habits.ts); the default stands until the host setting is read. */
   recentLimit?: number;
   onToggle: (agentId: string) => void; onSelect: (agentId: string) => void;
+  /** A right click on a card opens the board's context menu (web). */
+  onContext?: (agentId: string) => void;
 }, ref) {
   const { colors } = theme;
   const [width, setWidth] = useState(0);
@@ -125,7 +127,7 @@ export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, c
   const extraData = `${now}:${selectedId}:${expanded.size}:${forceExpanded}:${signals.size}:${ratesKey}:${heartbeats?.size ?? 0}:${marked?.size ?? 0}:${recapsRevision}:${hostLabels.size}`;
   const topIds = useMemo(() => [...columns.attention, ...columns.running].filter(item => item.row.depth === 0).map(item => item.row.node.agent.id), [columns]);
   const claim = useArrivals(resetKey, topIds);
-  const env: RowEnv = { theme, compact: false, selectedId, expanded, forceExpanded, now, signals, rates, heartbeats, recaps, marked, serverId, navigation, onToggle, onSelect };
+  const env: RowEnv = { theme, compact: false, selectedId, expanded, forceExpanded, now, signals, rates, heartbeats, recaps, marked, serverId, navigation, onToggle, onSelect, onContext };
   const geometry = useMemo(() => columnGeometry(width || 2 * SESSION_COLUMN.min + SESSION_COLUMN.gap + 2 * SESSION_COLUMN.inset), [width]);
   const onLayout = (event: LayoutChangeEvent) => setWidth(Math.round(event.nativeEvent.layout.width));
   const emptyOf = (group: "attention" | "running") => filtered ? t("secondarySessionColumns.emptyFiltered")
