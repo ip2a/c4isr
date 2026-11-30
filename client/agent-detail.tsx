@@ -188,8 +188,8 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
     else if (answer.status === "failed") toast.error(answer.message); else toast.show(answer.message);
   };
   const snooze = onSnooze ? () => { void onSnooze(agent).catch(error => toast.error(error instanceof Error ? error.message : t("coreAgentDetail.couldNotSnooze"))); } : undefined;
-  // A right click on the detail header opens the same 更多操作 menu (web; the browser's menu stays shut).
-  // A callback ref: on phones the header remounts with each tab view, and each mount must rebind.
+  // A right click anywhere on the detail opens the same 更多操作 menu (web; the browser's menu stays shut).
+  // A callback ref: the container remounts with agent and tab changes, and each mount must rebind.
   const unbindHeader = useRef<(() => void) | null>(null);
   const bindHeader = useCallback((node: unknown) => { unbindHeader.current?.(); unbindHeader.current = bindContextMenu(node, () => setMenuOpen(true)); }, []);
   const openEvidence = (ref: string) => { setFocusRef(ref); setTab("timeline"); };
@@ -227,7 +227,7 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
     <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500", lineHeight: 18 }}>{headerOpen ? t("coreAgentDetail.hideSessionInfo") : t("coreAgentDetail.showSessionInfo")}</Text>
   </Pressable>;
   // Left stack (title → actions) vs right cluster (fold + close). Folded: center the cluster to the stack so it doesn't float above the buttons.
-  const header = <View ref={bindHeader} style={{ gap: space.sm, paddingTop: compact ? space.lg : 0 }}>
+  const header = <View style={{ gap: space.sm, paddingTop: compact ? space.lg : 0 }}>
     <View style={{ flexDirection: "row", alignItems: headerOpen ? "flex-start" : "center", gap: space.sm }}>
       <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, gap: space.sm }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, minHeight: 28 }}>
@@ -307,14 +307,14 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
       <Button theme={theme} label={t("coreAgentDetail.renameSave")} variant="primary" busy={rename.isPending} disabled={!renameValue.trim() || renameValue.trim() === agent.title} onPress={renameSubmit} />
     </View>
   </Sheet>;
-  if (!compact) return <View testID="agent-detail" style={{ flex: 1, minHeight: 0 }}>
+  if (!compact) return <View ref={bindHeader} testID="agent-detail" style={{ flex: 1, minHeight: 0 }}>
     <View style={{ paddingHorizontal: inset, paddingTop: space.lg - 2, gap: space.md }}>{header}{tabBar}</View>
     {body}
     {actionMenu}
     {renameSheet}
   </View>;
   const bottom = (agent.archivedAt ? [open, restoreAction] : read ? [read, readArchive, open] : readState === "read" ? [archive, open] : [open]).filter((item): item is Action => !!item);
-  return <View testID="agent-detail" style={{ flex: 1, minHeight: 0 }}>
+  return <View ref={bindHeader} testID="agent-detail" style={{ flex: 1, minHeight: 0 }}>
     <Toolbar theme={theme}>
       {onClose ? <IconButton theme={theme} icon="ChevronLeft" label={t("coreAgentDetail.backToList")} onPress={onClose} /> : null}
       <Text numberOfLines={1} style={{ flex: 1, color: colors.foreground, fontSize: fontSize.body, fontWeight: "500" }}>{queue ? t("coreAgentDetail.unread", { value1: queue.index, value2: queue.total }) : t("coreAgentDetail.sessionDetails")}</Text>
