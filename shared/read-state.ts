@@ -38,6 +38,13 @@ export const markCompletionUnread = defineRpc({
   output: z.object({ agentId: z.string(), status: z.enum(["unread", "failed"]), markedAt: timestamp.nullable(), message: z.string() }),
 });
 export type MarkCompletionUnreadResult = z.infer<typeof markCompletionUnread.output>;
+/** 标签管理里的改名：按显示名重写所有已存条目上的旧标签（legacy shelved 一并），不创建新条目；删除标签不重写。 */
+export const renameWorkflowTag = defineRpc({
+  name: "observatory.read-state.tag-rename",
+  input: z.object({ from: z.string().min(1).max(64), to: z.string().min(1).max(64) }),
+  output: z.object({ renamed: z.number().int().min(0) }),
+});
+export type RenameWorkflowTagInput = z.infer<typeof renameWorkflowTag.input>;
 export const archiveReadOriginSchema = z.object({
   agentId: z.string().min(1).max(512), archivedAt: timestamp, lastUserMessageAt: timestamp.nullable(),
 });

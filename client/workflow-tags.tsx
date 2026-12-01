@@ -18,14 +18,18 @@ export function WorkflowTagChips({ theme, tags, onPress }: { theme: PluginTheme;
   </View>;
 }
 
-/** 添加/移除任意自定义标签：添加即落盘（chips 实时出现，重名禁用），移除点 X。 */
-export function WorkflowTagSheet({ theme, tags, busy, onClose, onAdd, onRemove }: {
-  theme: PluginTheme; tags: readonly string[]; busy: boolean; onClose: () => void; onAdd: (tag: string) => void; onRemove: (tag: string) => void;
+/** 添加/移除任意自定义标签：常驻标签一键打/摘（selected=已在会话上），输入框兜底任意临时标签；移除点 X。 */
+export function WorkflowTagSheet({ theme, tags, pinned = [], busy, onClose, onAdd, onRemove }: {
+  theme: PluginTheme; tags: readonly string[]; pinned?: readonly string[]; busy: boolean; onClose: () => void; onAdd: (tag: string) => void; onRemove: (tag: string) => void;
 }) {
   const [value, setValue] = useState("");
   const add = () => { const tag = value.trim(); if (!tag || tags.includes(tag)) return; onAdd(tag); setValue(""); };
   return <Sheet title={t("workflowActions.editTags")} open onClose={onClose} scrollable={false}>
     <View style={{ gap: space.md }}>
+      {pinned.length ? <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
+        {pinned.map(tag => <Chip key={tag} theme={theme} label={`#${workflowTagLabel(tag)}`} selected={tags.includes(tag)}
+          onPress={() => (tags.includes(tag) ? onRemove(tag) : onAdd(tag))} />)}
+      </View> : null}
       {tags.length ? <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
         {tags.map(tag => <Chip key={tag} theme={theme} label={`#${workflowTagLabel(tag)}`} onRemove={() => onRemove(tag)} />)}
       </View> : null}

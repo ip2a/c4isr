@@ -30,7 +30,7 @@ export function SettingsPage({ theme, childCompletions, backgroundWorkspaces, re
     </View>;
   return <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: space.xxl, maxWidth: 720, width: "100%", alignSelf: "center" }}>
     <LanguageSettings />
-    <HabitSettingsSection />
+    <HabitSettingsSection theme={theme} />
     <RecapSettingsSection theme={theme} />
     {switchRow(t("coreDashboard.countCompletedSubagentsAsNeedsAttention"), t("coreDashboard.offByDefaultTheParentAgentAlready"),
       t("coreDashboard.countCompletedSubagentsAsNeedingAttention"), childCompletions, onChildCompletions)}

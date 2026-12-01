@@ -8,6 +8,8 @@ import { t } from "./text";
  * server strips nothing and a fresh install behaves as before. The server reads only the view defaults
  * (shared/preferences.ts `defaultViewPreferences`); everything else is client-side.
  */
+export const workflowTagSchema = z.object({ name: z.string().min(1).max(24), pinned: z.boolean() });
+export type WorkflowTag = z.infer<typeof workflowTagSchema>;
 export const habitsSettingsSchema = z.object({
   /** 稍后处理时长: how long a snoozed result waits before it returns to 需要处理. */
   snoozeMinutes: z.number().int().min(1).max(43_200).default(60),
@@ -27,6 +29,11 @@ export const habitsSettingsSchema = z.object({
   contextCritical: z.number().int().min(60).max(100).default(95),
   /** 快捷回复文案: overrides by `nudge:key` (go-ahead:go / go-ahead:hold / keep-going:finish / keep-going:hold). */
   quickReplies: z.record(z.string().min(1).max(64), z.string().min(1).max(200)).default({}),
+  /** 工作流标签词汇表 (标签管理): user-managed tags; name doubles as the display text, pinned ones are quick chips in 编辑标签. */
+  workflowTags: z.array(workflowTagSchema).max(16)
+    .default([{ name: "搁置", pinned: true }, { name: "阻塞", pinned: true }, { name: "保留", pinned: true }]),
+  /** 默认工作流标签: 暂存并搁置 files this one; the settings UI keeps it a member of workflowTags. */
+  workflowDefaultTag: z.string().min(1).max(24).default("搁置"),
 });
 export const habitsSettings = defineSettings({ id: "habits", scope: "host", version: 1, schema: habitsSettingsSchema });
 export type HabitsSettings = z.output<typeof habitsSettingsSchema>;

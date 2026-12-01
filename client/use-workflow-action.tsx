@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useRpc } from "@getpaseo/plugin/client";
+import { useRpc, useSettings } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { t } from "../shared/text";
@@ -9,7 +9,8 @@ import { setWorkflowDecision, type ReadReceiptsState } from "../shared/read-stat
 import { canFileWorkflow, workflowLane, workflowToken, type WorkflowEntry, type WorkflowLane } from "../shared/workflow";
 import { useInvalidateAttention } from "./attention-context";
 import { readReceiptQueryKey } from "./use-read-receipts";
-import { SHELVED_TAG, WorkflowTagSheet } from "./workflow-tags";
+import { WorkflowTagSheet } from "./workflow-tags";
+import { HABITS_DEFAULTS, habitsSettings } from "../shared/habits";
 import type { MenuAction } from "./kit";
 
 /** The row's agent with the workflow decision joined (parents feed agent.workflow; this only normalizes). */
@@ -60,6 +61,10 @@ type Decision = { readToken?: string | null; addTag?: string; removeTag?: string
  */
 export function useWorkflowAction(agent: AgentRecord, options: WorkflowActionOptions = {}): WorkflowActionApi {
   const toast = useToast(), cache = useQueryClient(), decide = useRpc(setWorkflowDecision);
+  // 标签管理 (habits): 暂存并搁置 files the configured default tag; pinned tags are the sheet's quick chips.
+  const habitStore = useSettings(habitsSettings);
+  const habits = habitStore.status === "ready" ? habitStore.values : HABITS_DEFAULTS;
+  const pinnedTags = habits.workflowTags.filter(tag => tag.pinned).map(tag => tag.name);
   const invalidateAttention = useInvalidateAttention();
   const entry = agent.workflow ?? null;
   const merged = withWorkflow(agent, entry), lane = workflowLane(merged);
@@ -89,15 +94,15 @@ export function useWorkflowAction(agent: AgentRecord, options: WorkflowActionOpt
     void ref.current.nativeRead?.().catch(() => { toast.error(t("coreAgentDetail.couldNotSyncReadStatus")); });
   }, [toast]);
   const moveToHolding = useCallback(() => { void file().then(afterDecision); }, [afterDecision, file]);
-  const holdAndShelve = useCallback(() => { void run("shelve", { readToken: workflowToken(agent), addTag: SHELVED_TAG }).then(afterDecision); }, [agent, afterDecision, run]);
+  const holdAndShelve = useCallback(() => { void run("shelve", { readToken: workflowToken(agent), addTag: habits.workflowDefaultTag }).then(afterDecision); }, [agent, afterDecision, run, habits.workflowDefaultTag]);
   // 移回待我处理 undoes the decision only — it must not manufacture a 标为未读 (native 未查看) signal; the two concepts are independent.
   const backToPending = useCallback(async () => { await run("pending", { readToken: null }); }, [run]);
   const addTag = useCallback((tag: string) => { void run("tag", { addTag: tag }); }, [run]);
   const removeTag = useCallback((tag: string) => { void run("tag", { removeTag: tag }); }, [run]);
   const openTags = useCallback(() => setTagsOpen(true), []);
   const closeTags = useCallback(() => setTagsOpen(false), []);
-  const tagSheet = useCallback((theme: PluginTheme): ReactNode => tagsOpen ? <WorkflowTagSheet theme={theme} tags={entry?.tags ?? []} busy={busy === "tag"} onClose={closeTags} onAdd={addTag} onRemove={removeTag} /> : null,
-    [addTag, busy, closeTags, entry, removeTag, tagsOpen]);
+  const tagSheet = useCallback((theme: PluginTheme): ReactNode => tagsOpen ? <WorkflowTagSheet theme={theme} tags={entry?.tags ?? []} pinned={pinnedTags} busy={busy === "tag"} onClose={closeTags} onAdd={addTag} onRemove={removeTag} /> : null,
+    [addTag, busy, closeTags, entry, pinnedTags, removeTag, tagsOpen]);
   const canFile = !workflowHoldingBlocked(agent) && lane !== "holding", canUnfile = lane === "holding" && !workflowHoldingBlocked(agent);
   const menu = useCallback((): MenuAction[] => [
     ...(canFile ? [
