@@ -2,7 +2,8 @@ import { joinList, onTextChange } from "./i18n";
 import { t } from "./text";
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
-import { completionReadState, type AgentRecord } from "./model";
+import { workflowLane } from "./workflow";
+import { type AgentRecord } from "./model";
 import { withoutUserinfo } from "./change-request";
 
 /**
@@ -175,7 +176,7 @@ export interface ArchiveOffer {
 }
 const LIVE_STATUSES: ReadonlySet<string> = new Set(["running", "waiting", "initializing"]);
 /** A session 归档已读完成 may take on its own account: completed, its result read, no stop to come back for. */
-const settledAlone = (agent: AgentRecord) => !agent.archivedAt && agent.status === "completed" && completionReadState(agent) === "read" && !agent.stop;
+const settledAlone = (agent: AgentRecord) => workflowLane(agent) === "holding" && !agent.stop;
 /**
  * The sessions of `scope` that may go on their own account, with nothing running above them, and `keptBelow`: whether an Agent below
  * one of them must stay. Archiving an Agent makes Paseo archive every unarchived Agent whose parent label names it, in its workspace and

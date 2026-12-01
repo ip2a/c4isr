@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Pressable, Text, View, useWindowDimensions, type LayoutChangeEvent } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
@@ -8,6 +8,9 @@ import { fontSize, hairline, radius, space, type MenuAction, toneColor } from ".
 /** Right-click menus sit at the pointer (web Popover API, like the reference tasks board) instead
  *  of the centered overflow dialog. Web-only by construction: only bindContextMenu opens it, and
  *  that no-ops off the web. Rows mirror ActionMenu's. */
+type WebDocument = { addEventListener(type: "keydown", listener: (event: WebKeyEvent) => void): void; removeEventListener(type: "keydown", listener: (event: WebKeyEvent) => void): void };
+type WebKeyEvent = { key?: string; defaultPrevented?: boolean; target?: { tagName?: string } | null; preventDefault?(): void };
+
 export function ContextMenu({ theme, point, onClose, actions }: { theme: PluginTheme; point: WindowPoint; onClose: () => void; actions: readonly MenuAction[] }) {
   const { colors } = theme;
   const anchor = useRef<View>(null);
@@ -18,6 +21,25 @@ export function ContextMenu({ theme, point, onClose, actions }: { theme: PluginT
   // Re-run per open: each right click makes a fresh point object, so a menu dismissed by the
   // browser (Escape/light-dismiss) reopens even at the same coordinates.
   useLayoutEffect(() => openPointLayer(anchor.current, point, () => closeRef.current()), [point]);
+  // Menu-row shortcuts (Enter opens, letters fire their row) while the menu is open. Typing into
+  // an input never reaches here; Escape stays the Popover's own close.
+  useEffect(() => {
+    const document = (globalThis as { document?: WebDocument }).document;
+    if (!document) return;
+    const onKey = (event: WebKeyEvent) => {
+      if (event.defaultPrevented) return;
+      const tag = event.target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      const pressed = event.key === "Enter" ? "Enter" : event.key?.length === 1 ? event.key.toLowerCase() : null;
+      const hit = pressed ? actions.find(action => action.shortcut === pressed && !action.disabled) : null;
+      if (!hit) return;
+      event.preventDefault?.();
+      closeRef.current();
+      hit.onPress();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [actions]);
   const onLayout = (event: LayoutChangeEvent) => setSize({ w: event.nativeEvent.layout.width, h: event.nativeEvent.layout.height });
   // Flip left/up when the menu would leave the window (reference menu-model's edge rule, simplified to one menu).
   const edge = space.md;
@@ -40,6 +62,7 @@ export function ContextMenu({ theme, point, onClose, actions }: { theme: PluginT
             <Text style={{ color, fontSize: fontSize.body }}>{action.label}</Text>
             {action.hint ? <Text numberOfLines={2} style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, lineHeight: 17 }}>{action.hint}</Text> : null}
           </View>
+          {action.shortcut ? <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontVariant: ["tabular-nums"] }}>{action.shortcut === "Enter" ? "⏎" : action.shortcut.toUpperCase()}</Text> : null}
         </Pressable>;
       })}
     </View>

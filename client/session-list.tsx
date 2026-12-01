@@ -8,9 +8,11 @@ import { usePaseo, useRpc, useSettings, type PluginSurfaceProps } from "@getpase
 import { FlatList, Icon, useToast } from "@getpaseo/plugin/client/react-native";
 import { HABITS_DEFAULTS, habitsSettings } from "../shared/habits";
 import { acknowledgement, completionReadState, contextPressure, knownCompletionAt, ownTurnRunning, parentServerOf, type AgentRecord, type AgentTodo, type AgentTreeNode } from "../shared/model";
-import { markCompletionRead, type ReadReceipt } from "../shared/read-state";
+import { markCompletionRead, markCompletionUnread, type ReadReceipt } from "../shared/read-state";
 import { readReceiptQueryKey } from "./use-read-receipts";
 import { useInvalidateAttention } from "./attention-context";
+import { useWorkflowAction } from "./use-workflow-action";
+import { WorkflowTagChips } from "./workflow-tags";
 import { bindContextMenu, type WindowPoint } from "./web";
 import { recapLook, type RecapView } from "../shared/recap";
 import { RecapLine } from "./recap";
@@ -181,15 +183,22 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
   // 悬停操作 (the tasks board's card footer): 标记已读 for an unread turn, 归档 for a quiet read one, 打开 always last.
   // The row keeps its height: the footer strip is reserved, buttons only fade in (4px drift) while hovered.
   const paseo = usePaseo(), toast = useToast(), queryCache = useQueryClient(), invalidateAttention = useInvalidateAttention();
-  const markRead = useRpc(markCompletionRead);
-  const [busy, setBusy] = useState<"read" | "archive" | null>(null);
+  const markRead = useRpc(markCompletionRead), markUnread = useRpc(markCompletionUnread);
+  const [busy, setBusy] = useState<"read" | "unread" | "archive" | null>(null);
   const readState = completionReadState(agent), ack = acknowledgement(agent, readState);
   const canRead = !marked && !!ack;
+  // 标为未读 puts a read row back in 需要处理: plugin-local mark (the host's native attention is already clear).
+  const canUnread = !marked && !agent.archivedAt && readState === "read";
   // 归档 is one button in both states: a read row archives as is; an unread one marks read (receipt first) and archives.
   // A session already 叉掉 or failed in Paseo has no receipt to leave (ack null) — archive alone is the whole job, same as Paseo's own ✕.
   const canArchive = !marked && !agent.archivedAt && !active && (readState === "read" || canRead || !ack);
   const canOpen = !!navigation;
-  const showActions = !compact && (canRead || canArchive || canOpen);
+  // 会话工作流 (shared/workflow.ts): 移入暂存箱/暂存并搁置 first files the decision (the RPC checks the live event
+  // fingerprint), then run the safe native receipt; 移回待我处理 only un-files the decision — 标为未读 (native 未查看)
+  // keeps its own button, the two concepts never do each other's job. Opening the session never files it.
+  const workflow = useWorkflowAction(agent, { serverId, nativeRead: async () => (ack ? markReadCore() : true) });
+  const canFile = !marked && workflow.canFile, canBack = !marked && workflow.canUnfile;
+  const showActions = !compact && (canRead || canFile || canBack || canUnread || canArchive || canOpen);
   const openConversation = () => {
     if (!navigation?.openAgent) { onSelect(agent.id); return; }
     const failed = (error: unknown) => toast.error(t("coreDashboard.couldNotOpenSession", { value1: error instanceof Error ? error.message : t("coreDashboard.tryAgainLater") }));
@@ -213,10 +222,19 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
       return answer.status === "read";
     } catch (error) { toast.error(error instanceof Error ? error.message : t("coreAgentDetail.couldNotSyncReadStatus")); return false; }
   };
-  const markReadOriginal = async () => {
-    if (!ack) return;
-    setBusy("read");
-    try { await markReadCore(); }
+  const markUnreadOriginal = async () => {
+    if (!canUnread) return;
+    setBusy("unread");
+    try {
+      const answer = await markUnread({ agentId: agent.id });
+      if (answer.status === "unread" && answer.markedAt) {
+        queryCache.setQueryData(readReceiptQueryKey, (previous: { receipts: ReadReceipt[]; unreads?: Array<{ agentId: string; markedAt: string }>; error: string | null } | undefined) =>
+          ({ ...previous, receipts: (previous?.receipts ?? []).filter(item => item.agentId !== agent.id), unreads: [...(previous?.unreads ?? []).filter(item => item.agentId !== agent.id), { agentId: agent.id, markedAt: answer.markedAt! }], error: null }));
+        toast.show(answer.message, { variant: "success" });
+      } else toast.error(answer.message);
+      void queryCache.invalidateQueries({ queryKey: readReceiptQueryKey });
+      if (serverId) invalidateAttention(serverId);
+    } catch (error) { toast.error(error instanceof Error ? error.message : t("coreAgentDetail.couldNotSyncReadStatus")); }
     finally { setBusy(null); }
   };
   // 归档 is one button in both states: a read row archives as is; an unread one marks read (receipt first), then archives.
@@ -255,7 +273,7 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
       ...(focused && !hover ? { outlineColor: colors.foregroundMuted, outlineWidth: hairline, outlineStyle: "solid", outlineOffset: 2 } : null) }}>
       <Pressable ref={pressRef} accessibilityRole="button" accessibilityLabel={t("secondarySessionList.view", { value1: sessionTitle, value2: stateName(agent), value3: marked ? t("secondarySessionList.awaitingArchive") : "" })} accessibilityState={{ selected }} {...aria({ selected })} onPress={() => onSelect(agent.id)}
         onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
-        style={state => ({ paddingTop: space.sm + 2, paddingBottom: children > 0 ? space.xs : space.sm + 2, paddingLeft: space.md, paddingRight: space.md,
+        style={state => ({ paddingTop: space.sm + 2, paddingBottom: children > 0 || workflow.tags.length ? space.xs : space.sm + 2, paddingLeft: space.md, paddingRight: space.md,
           backgroundColor: pressedHot(state as { pressed?: boolean; hovered?: boolean }) ? cardHot : "transparent" })}>
         <View style={{ gap: space.xxs + 1 }}>
           {pathParts.length ? <Text numberOfLines={1} style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, lineHeight: 17, fontWeight: "400" }}>
@@ -306,6 +324,11 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
           </View> : null}
         </View>
       </Pressable>
+      {/* 人工标签: their own strip inside the shell, a sibling of the card button — web must not nest buttons
+          (RN-web renders every accessibilityRole="button" as a real <button>; the footer/子 agent strips do the same). */}
+      {workflow.tags.length ? <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.xs + 1, paddingHorizontal: space.md, paddingBottom: children > 0 ? space.xs : space.sm + 2 }}>
+        <WorkflowTagChips theme={theme} tags={workflow.tags} onPress={workflow.openTags} />
+      </View> : null}
       {link ? <ChangeRequestChip theme={theme} link={link} /> : null}
       {children > 0 ? <Pressable accessibilityRole="button" accessibilityLabel={expanded ? t("secondarySessionList.collapseSubagents", { name: agent.title }) : t("secondarySessionList.expandSubagents", { name: agent.title })} accessibilityState={{ expanded }} {...aria({ expanded })} onPress={() => onToggle(agent.id)} hitSlop={{ top: 4, bottom: 6, left: 6, right: 6 }}
         style={state => ({ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.xs, minHeight: 28, paddingHorizontal: space.md, paddingBottom: space.sm, backgroundColor: pressedHot(state as { pressed?: boolean; hovered?: boolean }) ? cardHot : "transparent" })}>
@@ -320,9 +343,17 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
       {showActions ? <View style={{ minHeight: 34, paddingHorizontal: space.md, paddingBottom: space.xs + 1, justifyContent: "flex-end" }}>
         <Animated.View style={{ pointerEvents: hover ? "auto" : "none", flexDirection: "row", justifyContent: "flex-end", alignItems: "center", columnGap: space.lg,
           opacity: rise, transform: [{ translateY: rise.interpolate({ inputRange: [0, 1], outputRange: [4, 0] }) }] }}>
-          {canRead ? <Pressable accessibilityRole="button" accessibilityLabel={t("coreAgentDetail.markRead")} disabled={busy !== null} onPress={() => void markReadOriginal()} style={actionStyle}>
-            <Icon name="Check" size={12} color={colors.foregroundMuted} />
-            <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{t("coreAgentDetail.markRead")}</Text>
+          {canRead || canFile ? <Pressable accessibilityRole="button" accessibilityLabel={t("workflowActions.moveToHolding")} disabled={busy !== null || workflow.busy !== null} onPress={() => workflow.moveToHolding()} style={actionStyle}>
+            <Icon name="CheckCheck" size={12} color={colors.foregroundMuted} />
+            <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{t("workflowActions.moveToHolding")}</Text>
+          </Pressable> : null}
+          {canUnread ? <Pressable accessibilityRole="button" accessibilityLabel={t("coreAgentDetail.markUnread")} disabled={busy !== null} onPress={() => void markUnreadOriginal()} style={actionStyle}>
+            <Icon name="RotateCcw" size={12} color={colors.foregroundMuted} />
+            <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{t("coreAgentDetail.markUnread")}</Text>
+          </Pressable> : null}
+          {canBack ? <Pressable accessibilityRole="button" accessibilityLabel={t("workflowActions.backToPending")} disabled={workflow.busy !== null} onPress={() => void workflow.backToPending()} style={actionStyle}>
+            <Icon name="RotateCcw" size={12} color={colors.foregroundMuted} />
+            <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{t("workflowActions.backToPending")}</Text>
           </Pressable> : null}
           {canArchive ? <Pressable accessibilityRole="button" accessibilityLabel={t("coreAgentDetail.archive")} disabled={busy !== null} onPress={() => void archiveOriginal()} style={actionStyle}>
             <Icon name="Archive" size={12} color={colors.foregroundMuted} />
@@ -335,6 +366,7 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
         </Animated.View>
       </View> : null}
     </Animated.View>
+    {workflow.tagSheet(theme)}
   </View>;
 });
 

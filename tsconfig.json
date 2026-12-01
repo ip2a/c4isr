@@ -23,6 +23,7 @@
   ],
   "exclude": [
     "node_modules",
+    "local/ref",
     "preview",
     "preview-dist",
     "tests/*.spec.ts"

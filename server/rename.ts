@@ -14,7 +14,7 @@ import { renameAgentRpc } from "../shared/rename";
  * another version belongs to some other install and is left alone. Found once, kept.
  */
 
-type CliCommand = { command: string; args: string[] };
+export type CliCommand = { command: string; args: string[] };
 
 let cliPromise: Promise<CliCommand | null> | null = null;
 
@@ -83,7 +83,8 @@ async function findCli(): Promise<CliCommand | null> {
   return hostCli(process.argv[1]);
 }
 
-function resolveCli(): Promise<CliCommand | null> {
+/** Shared with the other CLI-backed handlers (停止本轮 runs `paseo agent stop`). */
+export function resolveCli(): Promise<CliCommand | null> {
   if (!cliPromise) cliPromise = findCli().catch(() => null);
   return cliPromise;
 }

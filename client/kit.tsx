@@ -433,7 +433,7 @@ export function WideSheet({ theme, title, open, onClose, children, width = 880 }
   </View>;
 }
 
-export type MenuAction = { key: string; label: string; icon?: string; onPress: () => void; tone?: Tone; disabled?: boolean; hint?: string };
+export type MenuAction = { key: string; label: string; icon?: string; onPress: () => void; tone?: Tone; disabled?: boolean; hint?: string; /** Single-key shortcut while the card menu is open (lowercase letter, or "Enter"). */ shortcut?: string };
 /** Overflow ("···") actions. Keep frequent actions out of here — they belong in the toolbar. */
 export function ActionMenu({ theme, title, open, onClose, actions }: { theme: PluginTheme; title: string; open: boolean; onClose: () => void; actions: readonly MenuAction[] }) {
   const { colors } = theme;

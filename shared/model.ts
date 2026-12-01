@@ -1,3 +1,5 @@
+import { workflowTagSearch } from "./workflow-tags";
+import { workflowLane, type WorkflowEntry } from "./workflow";
 import type { LiveIssue } from "./live-issue";
 import { t } from "./text";
 /** Pure dashboard models. This module is shared by native and web clients. */
@@ -61,6 +63,7 @@ export type WaitingKind = "question" | "plan" | "approval";
 export interface AgentTodo { done: number; total: number; current: string | null; at: string }
 
 export interface AgentRecord {
+  workflow?: WorkflowEntry;
   id: string;
   title: string;
   provider: string;
@@ -91,6 +94,8 @@ export interface AgentRecord {
   /** Explicit receipt hints; native attention fields remain unchanged. */
   completionReadAt?: string | null;
   completionReadFor?: string | null;
+  /** A manual 标为未读: newer than any receipt's readAt it makes the row unread again (the host's own flag is already clear). */
+  manualUnreadAt?: string | null;
   /** Native false can come from archiving rather than reading a result. */
   archiveReadOriginAt?: string | null;
   archiveReadOriginUserAt?: string | null;
@@ -372,6 +377,9 @@ export function completionReadState(agent: AgentRecord): CompletionReadState {
   const nativeCompletion = timestamp(nativeCompletionTimestamp(agent));
   const receiptCompletion = timestamp(agent.completionReadFor);
   const receiptReadAt = timestamp(agent.completionReadAt);
+  // 标为未读 beats everything below while no newer receipt read it back; the row rejoins 需要处理 with a normal 标记已读.
+  const manualUnread = timestamp(agent.manualUnreadAt);
+  if (manualUnread !== null && (receiptReadAt === null || receiptReadAt < manualUnread)) return "unread";
   const receiptMatches = completion !== null && receiptCompletion === completion && receiptReadAt !== null && receiptReadAt >= completion;
   const attentionAt = timestamp(agent.attentionTimestamp);
   // The server only stores successful acknowledgements. An exact-token receipt can therefore beat an older client snapshot of
@@ -483,7 +491,12 @@ function seenAttention(agent: AgentRecord, receipt: CompletionReadReceipt): Agen
  * Restore only an explicitly acknowledged completion, never native attention; on an Agent the host has not loaded, the very
  * attention token a receipt acknowledged reads as acknowledged (`seenAttention`).
  */
-export function applyReadReceipt(agent: AgentRecord, receipt?: CompletionReadReceipt | null): AgentRecord {
+/** Stamps a manual 标为未读 (server store's `unreads`) alongside the receipt join; the mark survives the receipt's early returns. */
+export function applyReadReceipt(agent: AgentRecord, receipt?: CompletionReadReceipt | null, unreadMark?: { agentId: string; markedAt: string } | null): AgentRecord {
+  const marked = unreadMark && (!unreadMark.agentId || unreadMark.agentId === agent.id) ? { ...agent, manualUnreadAt: validDate(unreadMark.markedAt) } : agent;
+  return applyReceiptRecord(marked, receipt);
+}
+function applyReceiptRecord(agent: AgentRecord, receipt?: CompletionReadReceipt | null): AgentRecord {
   if (!receipt || receipt.agentId && receipt.agentId !== agent.id) return agent;
   if (agent.status === "idle" || agent.status === "error") return seenAttention(agent, receipt);
   if (!["completed", "quiet", "closed"].includes(agent.status) || !["completed", "idle", "closed"].includes(agent.rawStatus)) return agent;
@@ -807,10 +820,10 @@ export function matchesAgent(agent: AgentRecord, filter: AgentFilter): boolean {
   if (filter.workspaceId && agent.workspaceId !== filter.workspaceId) return false;
   if (filter.provider && agent.provider !== filter.provider) return false;
   if (filter.readFilter === "unread" && !isUnreadCompletion(agent)) return false;
-  if (filter.readFilter === "read" && completionReadState(agent) !== "read") return false;
+  if (filter.readFilter === "read" && workflowLane(agent) !== "holding") return false;
   const query = filter.query?.trim().toLocaleLowerCase();
   if (!query) return true;
-  const haystack = [agent.id, agent.title, agent.provider, agent.model, agent.projectId, agent.projectName, agent.projectRootPath, agent.workspaceName, agent.worktreeName, agent.worktreePath, agent.branch, agent.cwd, ...Object.values(agent.labels)].filter(Boolean).join(" ").toLocaleLowerCase();
+  const haystack = [agent.id, agent.title, agent.provider, agent.model, agent.projectId, agent.projectName, agent.projectRootPath, agent.workspaceName, agent.worktreeName, agent.worktreePath, agent.branch, agent.cwd, ...Object.values(agent.labels), ...(agent.workflow?.tags ?? []).map(workflowTagSearch)].filter(Boolean).join(" ").toLocaleLowerCase();
   return query.split(/\s+/).every((part) => haystack.includes(part));
 }
 

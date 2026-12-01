@@ -7,7 +7,7 @@ import type { SavedView } from "../shared/preferences";
 import { rangeLabels, type TimeRange } from "../shared/time-range";
 import { Button, Chip, Divider, IconButton, MetaLine, ProjectMark, Sheet, TextField, WideSheet, aria, control, fontSize, hairline, hue, radius, space, toneColor, type Tone } from "./kit";
 import { Icon } from "@getpaseo/plugin/client/react-native";
-import { PhaseLegend } from "./status";
+import { LaneLegend, PhaseLegend } from "./status";
 import { ChoiceList, statusNames } from "./ui";
 
 export type SessionScope = "all" | "current" | "history";
@@ -64,9 +64,13 @@ export function FilterSheet({ theme, open, onClose, archiveMode, compact, state,
       <Button theme={theme} label={t("coreFilters.done")} variant="primary" onPress={onClose} />
     </View>
   </>;
-  const legend = <View style={{ gap: space.sm }}>
-    <Text style={{ color: theme.colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{t("coreDashboard.statusLegend")}</Text>
-    <PhaseLegend theme={theme} />
+  const legend = <View style={{ gap: space.md }}>
+    <LaneLegend theme={theme} />
+    <Divider theme={theme} />
+    <View style={{ gap: space.sm }}>
+      <Text style={{ color: theme.colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{t("coreDashboard.statusLegend")}</Text>
+      <PhaseLegend theme={theme} />
+    </View>
   </View>;
   // Host Modal caps desktop dialogs at 520 px — too narrow for a real two-column layout.
   if (compact) {

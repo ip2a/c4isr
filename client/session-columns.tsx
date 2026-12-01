@@ -16,12 +16,12 @@ import type { RecapView } from "../shared/recap";
 /** 会话抽屉聚焦回列表行时要用到的 ref。 */
 type PressableRef = ComponentRef<typeof Pressable>;
 type RowItem = Extract<SessionItem, { kind: "row" }>;
-/** `SessionRowItem` 的公共环境（除 `item`/`pressRef`），列、列尾「最近」共用一份。 */
+/** `SessionRowItem` 的公共环境（除 `item`/`pressRef`），列、列尾「暂存箱」共用一份。 */
 type RowEnv = Omit<ComponentProps<typeof SessionRowItem>, "item" | "pressRef">;
 
 export interface SessionColumnsData {
   attention: RowItem[]; running: RowItem[];
-  /** 「最近」折叠段最多展示 `RECENT_THREAD_LIMIT` 个顶层线程；`recentHidden` 是折掉的数量。 */
+  /** 「暂存箱」折叠段最多展示 `RECENT_THREAD_LIMIT` 个顶层线程；`recentHidden` 是折掉的数量。 */
   recent: RowItem[]; threads: { attention: number; running: number; recent: number }; recentHidden: number;
 }
 export interface SessionColumnsHandle { /** 抽屉关闭后把焦点还给刚选的卡。 */ focusRow(agentId: string): void }
@@ -59,9 +59,11 @@ function Arrive({ claim, children }: { claim: () => boolean; children: ReactNode
   return <Animated.View style={{ opacity: value, transform: [{ translateY: value.interpolate({ inputRange: [0, 1], outputRange: [4, 0] }) }] }}>{children}</Animated.View>;
 }
 
-/** 「最近」折叠段：细分隔线、灰色时钟、标题、展开箭头；默认展开，最多 20 个顶层线程（仍受当前时间窗筛选）。无记录整段隐藏。 */
-function RecentFold({ theme, threads, rows, hidden, open, onToggle, env, limit }: {
+/** 「暂存箱」折叠段：细分隔线、灰色时钟、标题、展开箭头；默认展开，最多 20 个顶层线程（仍受当前时间窗筛选）。无记录整段隐藏。
+ *  v2：还没有人工已读记录的会话也先显示在这里——折叠头下的一行提示提供一次性批量标记（规格 §4.2）。 */
+function RecentFold({ theme, threads, rows, hidden, open, onToggle, env, limit, undecided, onMarkUndecided }: {
   theme: PluginTheme; threads: number; rows: RowItem[]; hidden: number; open: boolean; onToggle: () => void; env: RowEnv; limit: number;
+  undecided?: number; onMarkUndecided?: () => void;
 }) {
   const { colors } = theme;
   return <View>
@@ -74,11 +76,26 @@ function RecentFold({ theme, threads, rows, hidden, open, onToggle, env, limit }
       <Icon name={open ? "ChevronDown" : "ChevronRight"} size={12} color={colors.foregroundMuted} />
     </Pressable>
     {open ? <>
+      {undecided && undecided > 0 && onMarkUndecided ? <UndecidedHint theme={theme} count={undecided} onMark={onMarkUndecided} /> : null}
       {rows.map(item => <SessionRowItem key={item.key} item={item} {...env} />)}
       {hidden > 0 ? <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, lineHeight: 17, paddingHorizontal: space.md, paddingTop: space.xs }}>
         {t("secondarySessionColumns.recentLimit", { count: limit })}
       </Text> : null}
     </> : null}
+  </View>;
+}
+
+/** 批量标记提示行：N 个会话还没有已读记录 + 「全部标为已读」。 */
+function UndecidedHint({ theme, count, onMark }: { theme: PluginTheme; count: number; onMark: () => void }) {
+  const { colors } = theme;
+  return <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, paddingHorizontal: space.md, paddingTop: space.xs }}>
+    <Text numberOfLines={1} style={{ flex: 1, color: colors.foregroundMuted, fontSize: fontSize.meta, lineHeight: 17 }}>
+      {t("secondarySessionColumns.undecidedHint", { count })}
+    </Text>
+    <Pressable accessibilityRole="button" accessibilityLabel={t("secondarySessionColumns.markUndecided")} onPress={onMark}
+      style={state => ({ minHeight: 24, paddingHorizontal: space.sm - 2, borderRadius: 999, justifyContent: "center", borderWidth: hairline, borderColor: colors.border, backgroundColor: (state as { hovered?: boolean }).hovered ? colors.surface1 : "transparent" })}>
+      <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta }}>{t("secondarySessionColumns.markUndecided")}</Text>
+    </Pressable>
   </View>;
 }
 
@@ -102,18 +119,18 @@ function Column({ group, title, threads, rows, empty, footer, env, claim, extraD
 }
 
 /**
- * 方案 A 的会话板：左「执行中」右「需要处理」等宽竖排，列头（GroupHeader）钉在各自顶部；「最近」默认折在需要处理
+ * 方案 A 的会话板：左「执行中」右「待我处理」等宽竖排，列头（GroupHeader）钉在各自顶部；「暂存箱」默认折在待我处理
  * 列尾（使用习惯 recentColumn 开启时升为第三条立柱，使用习惯 recentThreads 只约束折叠形态）。可用宽度容不下全部
  * 320 px 列时板区横向滚动，单列不缩。列底亮色 surface1、暗色 surface0。
  */
-export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, columns, filtered, resetKey, now, selectedId, expanded, forceExpanded, signals, rates, heartbeats, recaps, recapsRevision, marked, serverId, navigation, recentLimit = RECENT_THREAD_LIMIT, recentColumn = false, onToggle, onSelect, onContext }: {
+export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, columns, filtered, resetKey, now, selectedId, expanded, forceExpanded, signals, rates, heartbeats, recaps, recapsRevision, marked, serverId, navigation, recentLimit = RECENT_THREAD_LIMIT, recentColumn = false, undecided = 0, onMarkUndecided, onToggle, onSelect, onContext }: {
   theme: PluginTheme; columns: SessionColumnsData; filtered: boolean; resetKey: string; now: number; selectedId: string | null; expanded: ReadonlySet<string>;
   forceExpanded?: boolean; signals: ReadonlyMap<string, string>; rates?: ReadonlyMap<string, number>; heartbeats?: ReadonlyMap<string, HeartbeatSummary[]>;
   recaps?: ReadonlyMap<string, RecapView>; recapsRevision?: string; marked?: ReadonlySet<string>; serverId?: string; navigation?: PluginSurfaceProps["navigation"];
-  /** 使用习惯 「最近」折叠条数 (shared/habits.ts); the default stands until the host setting is read. */
+  /** 使用习惯 「暂存箱」折叠条数 (shared/habits.ts); the default stands until the host setting is read. */
   recentLimit?: number;
-  /** 使用习惯 「最近」单独一列: render the recent rows as a third standing column instead of the fold. */
-  recentColumn?: boolean;
+  /** 使用习惯 「暂存箱」单独一列: render the recent rows as a third standing column instead of the fold. */
+  recentColumn?: boolean; undecided?: number; onMarkUndecided?: () => void;
   onToggle: (agentId: string) => void; onSelect: (agentId: string) => void;
   /** A right click on a card opens the board's context menu (web). */
   onContext?: (agentId: string, at: WindowPoint) => void;
@@ -139,10 +156,10 @@ export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, c
     : group === "attention" ? t("secondarySessionColumns.emptyAttention") : group === "running" ? t("secondarySessionColumns.emptyRunning") : t("secondarySessionColumns.emptyRecent");
   const recent = recentColumn ? null : columns.threads.recent > 0
     ? <RecentFold theme={theme} threads={columns.threads.recent} rows={columns.recent} hidden={columns.recentHidden} open={recentOpen}
-      onToggle={() => setRecentOpen(value => !value)} env={env} limit={recentLimit} />
+      onToggle={() => setRecentOpen(value => !value)} env={env} limit={recentLimit} undecided={undecided} onMarkUndecided={onMarkUndecided} />
     : null;
   const recentColumnView = (fit: { flex?: boolean; width?: number }) => recentColumn
-    ? <Column group="recent" title={groupTitles.recent} threads={columns.threads.recent} rows={columns.recent} empty={emptyOf("recent")} {...fit} {...shared} />
+    ? <Column group="recent" title={groupTitles.recent} threads={columns.threads.recent} rows={columns.recent} empty={emptyOf("recent")} footer={undecided && onMarkUndecided ? <UndecidedHint theme={theme} count={undecided} onMark={onMarkUndecided} /> : null} {...fit} {...shared} />
     : null;
   const shared = { env, claim, extraData };
   return <View onLayout={onLayout} style={{ flex: 1, minHeight: 0, backgroundColor: isDarkTheme(theme) ? colors.surface0 : colors.surface1 }}>

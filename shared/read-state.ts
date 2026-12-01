@@ -1,6 +1,8 @@
 import { t } from "./text";
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
+import type { WorkflowEntry } from "./workflow";
+export type { WorkflowEntry };
 
 const timestamp = z.iso.datetime({ offset: true });
 export const readReceiptSchema = z.object({
@@ -8,6 +10,34 @@ export const readReceiptSchema = z.object({
   lastUserMessageAt: timestamp.nullable(), readAt: timestamp,
 });
 export type ReadReceipt = z.infer<typeof readReceiptSchema>;
+/** A manual 标为未读: the host's native attention is already cleared, so this plugin-local mark is what puts the row back. */
+export const unreadMarkSchema = z.object({ agentId: z.string().min(1).max(512), markedAt: timestamp });
+export type UnreadMark = z.infer<typeof unreadMarkSchema>;
+/** 一个人工决定（会话工作流）：`readToken` 是确认时的显示事件指纹；null 是待处理认领（turn-end 无人处理或人工移回待处理），"" 空串是「只有标签、从未做过决定」；tags 是纯人工标签。 */
+export const workflowEntrySchema: z.ZodType<WorkflowEntry> = z.object({
+  agentId: z.string().min(1).max(512), readToken: z.string().max(512).nullable(),
+  tags: z.array(z.string().min(1).max(64)).max(64),
+});
+/** 搁置/恢复一个决定，或增删标签。`readToken` 给出 string 时必须仍是当前事件指纹——回放旧 token 不能确认新事件；
+ * null 是待处理认领（移回待处理；新一轮的认领由 turn-end 钩子写）；undefined 才是纯标签编辑，已存的 readToken 原样保留
+ * （从未有过决定时记 "" 空串，不是认领）。增删标签与确认 readToken 一次原子落盘。 */
+export const setWorkflowDecision = defineRpc({
+  name: "observatory.read-state.workflow",
+  input: z.object({ agentId: z.string().min(1).max(512), readToken: z.string().max(512).nullable().optional(),
+    addTag: z.string().min(1).max(64).optional(), removeTag: z.string().min(1).max(64).optional() }),
+  // 写失败（或 token 已过期）直接抛错——这里不存在"看起来成功了"的输出。
+  output: z.object({ entry: workflowEntrySchema }),
+});
+export type SetWorkflowDecisionInput = z.infer<typeof setWorkflowDecision.input>;
+export type SetWorkflowDecisionResult = z.infer<typeof setWorkflowDecision.output>;
+export const markCompletionUnread = defineRpc({
+  name: "observatory.read-state.unmark",
+  // A read result the user wants back in 需要处理. Plugin-local only: it records a mark (and drops the receipt), never touches
+  // the host. Reading again — any successful 标记已读/知道了 — removes the mark (server/read-state.ts `perform`).
+  input: z.object({ agentId: z.string().min(1).max(512) }),
+  output: z.object({ agentId: z.string(), status: z.enum(["unread", "failed"]), markedAt: timestamp.nullable(), message: z.string() }),
+});
+export type MarkCompletionUnreadResult = z.infer<typeof markCompletionUnread.output>;
 export const archiveReadOriginSchema = z.object({
   agentId: z.string().min(1).max(512), archivedAt: timestamp, lastUserMessageAt: timestamp.nullable(),
 });
@@ -40,7 +70,7 @@ export const markCompletionRead = defineRpc({
 export type MarkCompletionReadInput = z.infer<typeof markCompletionRead.input>;
 export type MarkCompletionReadResult = z.infer<typeof markCompletionRead.output>;
 const revision = z.string().min(1).max(80);
-const readReceiptsSnapshotSchema = z.object({ receipts: z.array(readReceiptSchema).max(2000), archiveOrigins: z.array(archiveReadOriginSchema).max(2000).default([]), error: z.string().nullable() });
+const readReceiptsSnapshotSchema = z.object({ receipts: z.array(readReceiptSchema).max(2000), archiveOrigins: z.array(archiveReadOriginSchema).max(2000).default([]), unreads: z.array(unreadMarkSchema).max(2000).default([]), workflow: z.array(workflowEntrySchema).max(2000).optional(), error: z.string().nullable() });
 /** A content revision; polling clients receive the receipts again only after they change. */
 export const getReadReceipts = defineRpc({
   name: "observatory.read-state.list", input: z.object({ revision: revision.optional() }),

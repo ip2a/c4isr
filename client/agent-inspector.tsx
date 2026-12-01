@@ -12,6 +12,7 @@ import { AgentDetail } from "./agent-detail";
 import { EmptyState, Skeleton, useCompactLayout, type MenuAction } from "./kit";
 import { useTelemetry } from "./use-telemetry";
 import { useReadReceipts } from "./use-read-receipts";
+import { withWorkflow } from "./use-workflow-action";
 import { useBackground } from "./use-background";
 import { useLiveExtras } from "./use-live-extras";
 import { useHeartbeats } from "./use-schedules";
@@ -64,7 +65,8 @@ export function AgentInspector({ theme, layout, host: target, navigation, agentI
     const kids = (children.data ?? []).map(entry => normalizeAgent(entry.agent as unknown as AgentSource)).filter(child => child.parentAgentId === agentId && child.id !== agentId && child.labels["observatory.role"] !== "insight");
     const [enriched] = applyLiveExtras(enrichAgents([base, ...kids], telemetry.data, background.data), extras.data?.agents);
     const origin = receipts.data?.archiveOrigins.find(item => item.agentId === agentId), receipt = receipts.data?.receipts.find(item => item.agentId === agentId);
-    return applyReadReceipt(applyArchiveReadOrigin(enriched!, origin), receipt);
+    const workflowEntry = receipts.data?.workflow?.find(item => item.agentId === agentId) ?? null;
+    return withWorkflow(applyReadReceipt(applyArchiveReadOrigin(enriched!, origin), receipt, receipts.data?.unreads.find(item => item.agentId === agentId) ?? null), workflowEntry);
   }, [source, snapshot.data, children.data, telemetry.data, background.data, extras.data, receipts.data, agentId]);
   const actions: MenuAction[] = onOpenOverview ? [{ key: "overview", label: t("coreAgentInspector.viewInObservatory"), icon: "Ship", hint: t("coreAgentInspector.openTheFullSessionListWithThis"), onPress: () => onOpenOverview(agentId) }] : [];
   return <View onLayout={onLayout} style={{ flex: 1, minHeight: 0, backgroundColor: theme.colors.surface0 }}>

@@ -1,4 +1,6 @@
-import { agentAttentionPriority, buildAgentForest, completionReadState, isUnreadCompletion, matchesAgentStatus, stopShown, stopUnseen, timestamp, type AgentRecord, type AgentStatus, type AgentTreeNode, type CompletionReadFilter } from "./model";
+import { workflowTagSearch } from "./workflow-tags";
+import { workflowLane } from "./workflow";
+import { agentAttentionPriority, buildAgentForest, isUnreadCompletion, matchesAgentStatus, stopShown, timestamp, type AgentRecord, type AgentStatus, type AgentTreeNode, type CompletionReadFilter } from "./model";
 
 export interface DashboardRow {
   node: AgentTreeNode;
@@ -29,8 +31,8 @@ export function buildDashboardRows(agents: readonly AgentRecord[], options: Dash
   const search = options.query.trim().toLocaleLowerCase();
   const filtered = !!search || options.status !== "all" || options.readFilter !== undefined && options.readFilter !== "all" || !!options.focus;
   const matches = (agent: AgentRecord) => matchesAgentStatus(agent, options.status) && (!options.focus || options.focus(agent))
-    && (options.readFilter !== "unread" || isUnreadCompletion(agent)) && (options.readFilter !== "read" || completionReadState(agent) === "read")
-    && (!search || [agent.title, agent.id, agent.cwd, agent.provider, agent.model, agent.projectId, agent.projectName, agent.projectRootPath, agent.workspaceName, agent.worktreeName, agent.worktreePath, agent.branch].filter(Boolean).join(" ").toLocaleLowerCase().includes(search));
+    && (options.readFilter !== "unread" || isUnreadCompletion(agent)) && (options.readFilter !== "read" || workflowLane(agent) === "holding")
+    && (!search || [agent.title, agent.id, agent.cwd, agent.provider, agent.model, agent.projectId, agent.projectName, agent.projectRootPath, agent.workspaceName, agent.worktreeName, agent.worktreePath, agent.branch, ...(agent.workflow?.tags ?? []).map(workflowTagSearch)].filter(Boolean).join(" ").toLocaleLowerCase().includes(search));
   const compare = (a: AgentRecord, b: AgentRecord) => (options.sort === "attention" ? agentAttentionPriority(a) - agentAttentionPriority(b) : 0) || activityTime(b) - activityTime(a) || a.id.localeCompare(b.id);
   const forest = buildAgentForest(agents);
   const traversal: AgentTreeNode[] = [];
@@ -81,29 +83,16 @@ export interface AttentionOptions {
   childCompletions?: boolean;
 }
 
-/**
- * Needs the user now: a pending approval or question, an error or a stop (usage limit, empty or unfinished turn) not seen yet,
- * an unread result that is not snoozed, or a question not opened yet. Archived sessions never do.
- * Seen means native attention is cleared — opening the Agent in Paseo, or 知道了 / 标记已读 here — and for a turn the host
- * closed mid-way, which raised no attention, 知道了 here (see `stopUnseen`).
- */
+/** A reminder can be muted; it must never file the session in the human Read lane. */
 export function needsAttention(agent: AgentRecord, snoozed = false, options: AttentionOptions = {}): boolean {
-  if (agent.archivedAt) return false;
-  if (agent.pendingPermissionCount > 0 || agent.status === "waiting") return true;
-  // A running turn going in circles or quiet for long counts until 知道了 (a subagent's too: nobody else watches it).
-  if (agent.status === "running" && agent.issue) return !agent.issue.seen;
-  // A stop decides on its own, before the subagent setting (a child's parent may not have stopped) and never snoozed.
-  if (stopShown(agent)) return stopUnseen(agent);
-  if (agent.status === "error") return agent.requiresAttention !== false;
-  if (agent.parentAgentId && options.childCompletions !== true) return false;
-  // A question the user has not opened yet is as urgent as an unread result; once read it stays 待回复 but leaves 需要处理.
-  const unreadQuestion = agent.status === "idle" && agent.requiresAttention === true && agent.attentionReason === "finished";
-  return !snoozed && (isUnreadCompletion(agent) || unreadQuestion);
+  if (workflowLane(agent) !== "needsMe") return false;
+  if (agent.pendingPermissionCount || agent.status === "waiting" || agent.issue || agent.status === "error" || stopShown(agent)) return true;
+  return !snoozed && (!agent.parentAgentId || options.childCompletions === true);
 }
 
 export type DashboardGroup = "attention" | "running" | "recent";
 export interface DashboardSection { group: DashboardGroup; rows: DashboardRow[]; threads: number }
-const live = (agent: AgentRecord) => !agent.archivedAt && (agent.status === "running" || agent.status === "initializing");
+
 
 /**
  * Split rows into 需要处理 → 执行中 → 最近. A top-level thread moves as one block (children stay under
@@ -115,12 +104,14 @@ export function groupDashboardRows(rows: readonly DashboardRow[], attention: (ag
   let current: DashboardSection | undefined;
   for (const row of rows) {
     if (row.depth === 0 || !current) {
-      let group: DashboardGroup = "recent";
+      const lane = workflowLane(row.node.agent);
+      // `recent` is the persisted layout slot for Read, never a catch-all. Muting a reminder does not move a root.
+      let group: DashboardGroup = lane === "holding" ? "recent" : lane === "running" ? "running" : "attention";
       const stack: AgentTreeNode[] = [row.node];
       while (stack.length && group !== "attention") {
         const node = stack.pop()!;
         if (attention(node.agent)) group = "attention";
-        else if (live(node.agent)) group = "running";
+        else if (workflowLane(node.agent) === "running") group = "running";
         stack.push(...node.children);
       }
       current = sections.get(group)!;
@@ -170,6 +161,18 @@ export interface DashboardColumns {
   recent: DashboardSection;
   /** Top-level recent threads beyond the fold's limit (「仅显示最近 20 个线程」). */
   recentHidden: number;
+}
+
+/**
+ * 「最近」按最近活动排 (habits `recentOrder: "time"`): re-order a section's thread blocks newest-first. The default
+ * board order ranks by status first (idle → completed → quiet → …) with time only inside a rank; this drops the rank.
+ * Thread time is the top row's own last activity — the same key the default comparator already uses.
+ */
+export function sectionOrderByActivity(section: DashboardSection): DashboardSection {
+  const blocks: DashboardRow[][] = [];
+  for (const row of section.rows) { if (row.depth === 0) blocks.push([row]); else blocks.at(-1)?.push(row); }
+  blocks.sort((a, b) => activityTime(b[0].node.agent) - activityTime(a[0].node.agent) || a[0].node.agent.id.localeCompare(b[0].node.agent.id));
+  return { ...section, rows: blocks.flat() };
 }
 
 /**

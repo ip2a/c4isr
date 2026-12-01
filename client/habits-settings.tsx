@@ -46,6 +46,9 @@ export function HabitSettingsSection() {
       <SettingsSelect label={t("habitsSettings.recentColumn")} hint={t("habitsSettings.recentColumnHint")} disabled={!ready}
         value={values.recentColumn ? "column" : "fold"} onValueChange={value => save({ recentColumn: value === "column" })}
         options={[{ value: "fold", label: t("habitsSettings.recentFold") }, { value: "column", label: t("habitsSettings.recentAsColumn") }]} />
+      <SettingsSelect label={t("habitsSettings.recentOrder")} hint={t("habitsSettings.recentOrderHint")} disabled={!ready}
+        value={values.recentOrder} onValueChange={recentOrder => save({ recentOrder: recentOrder as HabitsSettings["recentOrder"] })}
+        options={[{ value: "status", label: t("habitsSettings.orderStatus") }, { value: "time", label: t("habitsSettings.orderTime") }]} />
       <SettingsSelect label={t("habitsSettings.contextHigh")} hint={t("habitsSettings.contextHint")} disabled={!ready}
         value={String(values.contextHigh)} onValueChange={contextHigh => save({ contextHigh: Number(contextHigh) })}
         options={["80", "85", "90"].map(value => ({ value, label: `${value}%` }))} />

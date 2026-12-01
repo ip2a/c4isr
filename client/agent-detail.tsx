@@ -12,7 +12,8 @@ import { eventLabel, type TelemetrySnapshot } from "../shared/telemetry";
 import type { HeartbeatSummary } from "../shared/schedules";
 import { getSessionEvidence } from "../shared/history";
 import { getAgentResult, mergeAgentResult, type AgentResultState } from "../shared/results";
-import { markCompletionRead, type ReadReceipt } from "../shared/read-state";
+import { markCompletionRead, markCompletionUnread, type ReadReceipt } from "../shared/read-state";
+import { stopAgentRpc } from "../shared/stop";
 import { ActionMenu, Banner, BottomBar, Button, IconButton, MetaLine, Skeleton, Tabs, Toolbar, compactNumber, fontSize, formatDuration, relativeTime, space, type ButtonVariant, type MenuAction } from "./kit";
 import { IdentityLine, InfoButton, KeyValue, PaneLabel, StatRow, checkoutName, providerLine, stateName, useClock } from "./ui";
 import { EventGlyph, PhaseLine, hueColor } from "./status";
@@ -47,6 +48,8 @@ import { isScheduledView } from "./schedule-send";
 import { useRenameAgent } from "./use-rename";
 import { ContextMenu } from "./context-menu";
 import { bindContextMenu, type WindowPoint } from "./web";
+import { useWorkflowAction } from "./use-workflow-action";
+import { WorkflowTagChips } from "./workflow-tags";
 
 interface AgentDetailProps { hostId: string; agent: AgentRecord;
   /** The page's Agents (for 子任务); the panel passes none and reads the directory only while 子任务 is open. */ agents?: AgentRecord[]; theme: PluginTheme; compact: boolean; navigation?: PluginSurfaceProps["navigation"]; onSelectAgent: (id: string) => void;
@@ -73,13 +76,13 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
   const [headerOpen, setHeaderOpen] = useState(false);
   useEffect(() => { if (initialEvidenceRef) { setFocusRef(initialEvidenceRef); setTab("timeline"); } }, [initialEvidenceRef]);
   useEffect(() => { setHeaderOpen(false); }, [agent.id]);
-  const paseo = usePaseo(), memory = useMemo(() => readingMemory(paseo, `detail:${agent.id}`), [paseo, agent.id]);
+  const paseo = usePaseo(), stopTurn = useRpc(stopAgentRpc), memory = useMemo(() => readingMemory(paseo, `detail:${agent.id}`), [paseo, agent.id]);
   // A closed Agent (not loaded) is read once, not polled: each read loads it again, and Paseo 0.14 closes an idle Agent
   // after an hour, so a poll would keep loading and releasing it (a provider process each time for ACP and Codex).
   const closed = agent.rawStatus === "closed";
   const timeline = useTimeline({ agentId: agent.id }, tab === "timeline", !closed);
   const digest = useDigest(agent.id, tab === "digest", ownTurnRunning(agent), closed);
-  const getResult = useRpc(getAgentResult), fetchEvidence = useRpc(getSessionEvidence), markRead = useRpc(markCompletionRead), queryCache = useQueryClient();
+  const getResult = useRpc(getAgentResult), fetchEvidence = useRpc(getSessionEvidence), markRead = useRpc(markCompletionRead), markUnread = useRpc(markCompletionUnread), queryCache = useQueryClient();
   const foreground = useForeground(), invalidateAttention = useInvalidateAttention();
   // This Agent's ledger (shared with its quick replies by query key): its scheduled messages show above the result.
   const deferredQueue = useDeferredQueue(agent.id, !agent.archivedAt);
@@ -106,8 +109,9 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
     refetchInterval: query => !foreground || tab !== "result" || closed || (scheduleRunId && query.state.status === "error") ? false : ownTurnRunning(agent) ? 15000 : 30000, retry: 1 });
   const pendingDetails = useQuery({ queryKey: ["observatory-pending", agent.id], queryFn: () => paseo.agents.ref(agent.id).refresh(), enabled: agent.pendingPermissionCount > 0 && foreground, refetchInterval: agent.pendingPermissionCount > 0 && foreground ? 10000 : false, staleTime: 3000, retry: 1 });
   const evidence = useQuery({ queryKey: ["observatory-session-evidence", agent.id], queryFn: () => fetchEvidence({ agentId: agent.id }), enabled: tab === "diagnostics", staleTime: 60000, retry: 1 });
-  const [ownReadReceipt, setOwnReadReceipt] = useState<ReadReceipt | null>(null), [reading, setReading] = useState(false), [archiving, setArchiving] = useState(false);
-  const displayedAgent = ownReadReceipt ? applyReadReceipt(agent, ownReadReceipt) : agent, readState = completionReadState(displayedAgent);
+  const [ownReadReceipt, setOwnReadReceipt] = useState<ReadReceipt | null>(null), [ownUnreadMark, setOwnUnreadMark] = useState<string | null>(null), [reading, setReading] = useState(false), [unreading, setUnreading] = useState(false), [archiving, setArchiving] = useState(false);
+  // The receipt and the manual 标为未读 are both local: the mark wins while no newer receipt read it back (shared/model.ts).
+  const displayedAgent = ownUnreadMark ? applyReadReceipt(ownReadReceipt ? applyReadReceipt(agent, ownReadReceipt) : agent, null, { agentId: agent.id, markedAt: ownUnreadMark }) : ownReadReceipt ? applyReadReceipt(agent, ownReadReceipt) : agent, readState = completionReadState(displayedAgent);
   const observed = telemetry?.agents.find(row => row.agentId === agent.id), activity = (telemetry?.events ?? []).filter(row => row.agentId === agent.id).slice(0, 20);
   // What 已读 means here (shared/model.ts `acknowledgement`): a result (unread completion), a reply that asks you (待回复,
   // opus-F1), or an error or stop you have now seen (知道了, opus-F3). All clear the host's attention; only a result leaves a
@@ -118,10 +122,14 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
   const unseenStop = stopUnseen(agent);
   const ackKind = seen === attentionKey ? null : acknowledgement(agent, readState);
   /** True when the session is read afterwards (already was, or the receipt landed); chaining actions wait on this. */
-  const acknowledge = async (next = false): Promise<boolean> => {
+  const acknowledge = async (next = false, fileFirst = true): Promise<boolean> => {
     // A turn the host closed mid-way has no native attention to clear: 知道了 then names the stop itself (opus-F34).
     const stopAt = ackKind === "problem" && unseenStop ? agent.stop!.at : null;
     if (reading) return false;
+    // 会话工作流: an explicit manual op files the decision FIRST (the RPC verifies the live event fingerprint, which
+    // clearing attention would change); 移入暂存箱's own native half skips this with acknowledge(_, false). Even when the
+    // native side has nothing left to clear, the click still files the human decision.
+    if (fileFirst && ackKind && workflow.canFile && !await workflow.file()) return false;
     if (!ackKind || (!agent.attentionTimestamp && !stopAt)) return true;
     // A result or a question is marked read only once the result it is about is on screen (a turn without a final reply
     // can be marked too: there is nothing more to wait for). A session the host has not loaded may never load (an ACP one
@@ -149,9 +157,9 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
         // A receipt for 待回复 or a stop (an Agent the host has not loaded) shows at once too; an older one changes nothing.
         const receipt = answer.receipt;
         if (receipt) {
-          setOwnReadReceipt(receipt);
+          setOwnReadReceipt(receipt); setOwnUnreadMark(null);
           queryCache.setQueryData(readReceiptQueryKey, (previous: { receipts: ReadReceipt[]; error: string | null } | undefined) => ({ ...previous, receipts: [...(previous?.receipts ?? []).filter(item => item.agentId !== agent.id), receipt], error: null }));
-        }
+        } else setOwnUnreadMark(null);
         if (next && receipt && ackKind === "result") onReadNext?.(receipt); else toast.show(answer.message, { variant: "success" });
       } else {
         toast.error(answer.message);
@@ -163,6 +171,10 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
     } catch (error) { toast.error(error instanceof Error ? error.message : t("coreAgentDetail.couldNotSyncReadStatus")); return false; }
     finally { setReading(false); }
   };
+  // 会话工作流: the decision files first (the RPC checks the live event fingerprint), then acknowledge() runs the safe
+  // native receipt — the 标记已读/已读并看下一个 buttons file through acknowledge()'s first step, as does 知道了. Only
+  // 移入暂存箱's own native half skips the re-file (acknowledge(_, false)); replying never files anything.
+  const workflow = useWorkflowAction(agent, { serverId: hostId, nativeRead: async () => (ackKind ? acknowledge(false, false) : true) });
   const openConversation = () => { try { Promise.resolve(navigation?.openAgent({ agentId: agent.id })).catch(error => toast.error(t("coreAgentDetail.couldNotOpenSession", { value1: error instanceof Error ? error.message : t("coreAgentDetail.tryAgainLater") }))); } catch (error) { toast.error(t("coreAgentDetail.couldNotOpenSession", { value1: error instanceof Error ? error.message : t("coreAgentDetail.tryAgainLater") })); } };
   const openParent = (agentId: string, serverId: string) => {
     const failed = (error: unknown) => toast.error(t("coreAgentDetail.couldNotOpenParent", { value1: error instanceof Error ? error.message : t("coreAgentDetail.tryAgainLater") }));
@@ -179,6 +191,21 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
     else if (answer.status === "failed") toast.error(answer.message); else toast.show(answer.message);
   };
   const snooze = onSnooze ? () => { void onSnooze(agent).catch(error => toast.error(error instanceof Error ? error.message : t("coreAgentDetail.couldNotSnooze"))); } : undefined;
+  const markUnreadOriginal = async () => {
+    setUnreading(true);
+    try {
+      const answer = await markUnread({ agentId: agent.id });
+      if (answer.status === "unread" && answer.markedAt) {
+        setOwnReadReceipt(null); setOwnUnreadMark(answer.markedAt);
+        queryCache.setQueryData(readReceiptQueryKey, (previous: { receipts: ReadReceipt[]; unreads?: Array<{ agentId: string; markedAt: string }>; error: string | null } | undefined) =>
+          ({ ...previous, receipts: (previous?.receipts ?? []).filter(item => item.agentId !== agent.id), unreads: [...(previous?.unreads ?? []).filter(item => item.agentId !== agent.id), { agentId: agent.id, markedAt: answer.markedAt! }], error: null }));
+        toast.show(answer.message, { variant: "success" });
+      } else toast.error(answer.message);
+      void queryCache.invalidateQueries({ queryKey: readReceiptQueryKey });
+      invalidateAttention(hostId);
+    } catch (error) { toast.error(error instanceof Error ? error.message : t("coreAgentDetail.couldNotSyncReadStatus")); }
+    finally { setUnreading(false); }
+  };
   // A right click anywhere on the detail opens the 更多操作 actions at the pointer (web; the browser's menu stays shut).
   // A callback ref: the container remounts with agent and tab changes, and each mount must rebind.
   const [ctxAt, setCtxAt] = useState<WindowPoint | null>(null);
@@ -192,25 +219,42 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
 
   // A question is answered and a plan read in the conversation itself (opus-F12).
   const open: Action | null = navigation ? { key: "open", label: waiting === "question" ? t("coreAgentDetail.answer") : waiting === "plan" ? t("coreAgentDetail.viewPlan") : pending ? t("coreAgentDetail.reviewApproval") : t("coreAgentDetail.openSession"), icon: "ArrowUpRight", onPress: openConversation } : null;
-  const read: Action | null = ackKind === "result" ? { key: onReadNext ? "next" : "read", label: onReadNext ? t("coreAgentDetail.markReadAndNext") : t("coreAgentDetail.markRead"), icon: onReadNext ? "ListChecks" : "Check", onPress: () => void acknowledge(!!onReadNext), busy: reading, disabled: result.isPending }
-    : ackKind === "question" ? { key: "read", label: t("coreAgentDetail.markRead"), icon: "Check", onPress: () => void acknowledge(false), busy: reading, disabled: result.isPending }
-    : ackKind === "problem" ? { key: "read", label: t("coreAgentDetail.gotIt"), icon: "Check", onPress: () => void acknowledge(false), busy: reading } : null;
+  const read: Action | null = ackKind === "result" ? { key: onReadNext ? "next" : "read", label: workflow.canFile ? t(onReadNext ? "workflowActions.holdAndNext" : "workflowActions.moveToHolding") : t(onReadNext ? "coreAgentDetail.markReadAndNext" : "coreAgentDetail.markRead"), icon: onReadNext ? "ListChecks" : "Check", onPress: () => void acknowledge(!!onReadNext), busy: reading || workflow.busy === "hold", disabled: result.isPending }
+    : ackKind === "question" ? { key: "read", label: t(workflow.canFile ? "workflowActions.moveToHolding" : "coreAgentDetail.markRead"), icon: "Check", onPress: () => void acknowledge(false), busy: reading || workflow.busy === "hold", disabled: result.isPending }
+    : ackKind === "problem" ? { key: "read", label: t("coreAgentDetail.gotIt"), icon: "Check", onPress: () => void acknowledge(false), busy: reading || workflow.busy === "hold" } : null;
   // A session already 叉掉/failed in Paseo has no receipt to leave (ackKind null) — archive alone, the same as Paseo's own ✕.
   const archive: Action | null = !agent.archivedAt && (readState === "read" || !ackKind && !agent.activeTurnStartedAt) ? { key: "archive", label: t("coreAgentDetail.archive"), icon: "Archive", onPress: () => void archiveOriginal(), busy: archiving } : null;
   // 未读 view: one tap = 已读 + 归档, for every unread kind. Reads first (waits for the result on screen, like 已读), archives only on success.
-  const readArchive: Action | null = !agent.archivedAt && !!ackKind ? { key: "read-archive", label: t("coreAgentDetail.readArchive"), icon: "Archive", onPress: () => { void acknowledge(false).then(ok => { if (ok) void archiveOriginal(); }); }, busy: reading || archiving, disabled: result.isPending && ackKind !== "problem" } : null;
+  const readArchive: Action | null = !agent.archivedAt && !!ackKind ? { key: "read-archive", label: t("coreAgentDetail.readArchive"), icon: "Archive", onPress: () => { void acknowledge(false).then(ok => { if (ok) void archiveOriginal(); }); }, busy: reading || workflow.busy === "hold" || archiving, disabled: result.isPending && ackKind !== "problem" } : null;
   const restoreAction: Action | null = agent.archivedAt ? { key: "restore", label: restoring.restoring ? t("coreAgentDetail.restoring") : t("coreAgentDetail.restoreSession"), icon: "History", onPress: () => void restoreOriginal(), busy: restoring.restoring } : null;
   const snoozeAction: Action | null = (ackKind === "result" || ackKind === "question") && snooze ? { key: "snooze", label: t("coreAgentDetail.snooze"), icon: "Clock3", onPress: snooze } : null;
-  const ordered = (agent.archivedAt ? [restoreAction, open] : [open, read, readArchive, compact ? null : snoozeAction, archive]).filter((item): item is Action => !!item);
+  // 暂存并搁置 lives in the detail, not on the board card: filing with a tag is a considered move, not a hover tap.
+  const shelveAction: Action | null = !agent.archivedAt && workflow.canFile ? { key: "read-shelve", label: t("workflowActions.holdAndShelve"), icon: "Pause", onPress: workflow.holdAndShelve, busy: workflow.busy === "shelve" } : null;
+  // 移回待我处理: un-files the workflow read, and for a natively read row puts the 标为未读 mark back (plugin-local), so the row rejoins 需要处理 until read again.
+  // 标为未读: a plugin-local mark (the host's native attention is already clear), so the row rejoins 需要处理 until read again.
+  // 移回待我处理 (un-filing the workflow read) stays in the menus — the two concepts are independent.
+  const unreadAction: Action | null = !agent.archivedAt && readState === "read" ? { key: "unread", label: t("coreAgentDetail.markUnread"), icon: "RotateCcw", onPress: () => void markUnreadOriginal(), busy: unreading } : null;
+  const ordered = (agent.archivedAt ? [restoreAction, open] : [open, read, shelveAction, readArchive, unreadAction, compact ? null : snoozeAction, archive]).filter((item): item is Action => !!item);
   // Detail actions share the outlined secondary look (no filled accent); restore stays primary when it leads.
   const variantOf = (action: Action, _index: number): ButtonVariant => action.key === "restore" ? "primary" : "secondary";
   const menu: MenuAction[] = [
-    ...(unread && onReadNext ? [{ key: "read-only", label: t("coreAgentDetail.markRead"), icon: "Check", hint: t("coreAgentDetail.stayOnThisResult"), disabled: reading || result.isPending, onPress: () => void acknowledge(false) }] : []),
+    ...(unread && onReadNext ? [{ key: "read-only", label: t(workflow.canFile ? "workflowActions.moveToHolding" : "coreAgentDetail.markRead"), icon: "Check", hint: t("coreAgentDetail.stayOnThisResult"), disabled: reading || result.isPending, onPress: () => void acknowledge(false) }] : []),
     ...(compact && snoozeAction ? [{ key: "snooze", label: t("coreAgentDetail.snooze"), icon: "Clock3", hint: t("coreAgentDetail.remindLaterOrImmediatelyWhen"), onPress: snoozeAction.onPress }] : []),
+    ...(compact && shelveAction ? [{ key: "read-shelve", label: t("workflowActions.holdAndShelve"), icon: "Pause", onPress: shelveAction.onPress }] : []),
     // refetch() forces a read even while the query waits, which would load an archived schedule session.
     ...(tab === "result" && !waitForTap ? [{ key: "refresh", label: t("coreAgentDetail.refreshResult"), icon: "RefreshCw", onPress: () => void result.refetch() }] : []),
     ...(viewParent ? [{ key: "parent", label: t("coreAgentDetail.viewParentAgent"), icon: "CornerLeftUp", ...(parentServer ? { hint: t("coreAgentDetail.parentOnHost", { host: parentHost ?? t("coreAgentDetail.anotherHost") }) } : {}), onPress: viewParent }] : []),
     { key: "rename", label: t("coreAgentDetail.renameTitle"), icon: "Pencil", onPress: () => rename.open(agent) },
+    ...workflow.menu(),
+    // 停止本轮: CLI-backed interrupt; confirm first — the browser's own dialog on web, native boards simply run it.
+    ...(agent.activeTurnStartedAt ? [{ key: "stop", label: t("coreAgentDetail.stopTurn"), icon: "Square", tone: "danger" as const, onPress: () => {
+      const ask = (globalThis as { confirm?: (message: string) => boolean }).confirm;
+      if (ask && !ask(t("coreAgentDetail.confirmStopTurn", { value1: agent.title }))) return;
+      void stopTurn({ agentId: agent.id }).then(answer => {
+        if (answer.ok) toast.show(t("coreAgentDetail.stopTurnSent"), { variant: "success" });
+        else toast.error(answer.error ?? t("coreAgentDetail.stopTurn"));
+      }).catch(error => toast.error(error instanceof Error ? error.message : t("coreAgentDetail.stopTurn")));
+    } }] : []),
     { key: "copy-id", label: t("coreAgentDetail.copyAgentId"), icon: "Copy", onPress: () => { void copyText(agent.id).then(() => toast.show(t("coreAgentDetail.agentIdCopied"))).catch(() => toast.error(t("coreAgentDetail.couldNotCopy"))); } },
     ...extraActions,
   ];
@@ -239,6 +283,7 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
           {queue ? <MetaLine theme={theme} parts={[t("coreAgentDetail.unread", { value1: queue.index, value2: queue.total })]} /> : null}
         </View> : null}
         {!compact && !ordered.length ? <View style={{ alignItems: "flex-start" }}><IconButton theme={theme} icon="Ellipsis" label={t("coreAgentDetail.moreActions")} onPress={() => setMenuOpen(true)} /></View> : null}
+        {workflow.tags.length ? <WorkflowTagChips theme={theme} tags={workflow.tags} onPress={workflow.openTags} /> : null}
       </View>
       <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, flexShrink: 0 }}>
         {headerToggle}
@@ -301,8 +346,9 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
     {actionMenu}
     {contextMenu}
     {renameSheet}
+    {workflow.tagSheet(theme)}
   </View>;
-  const bottom = (agent.archivedAt ? [open, restoreAction] : read ? [read, readArchive, open] : archive ? [archive, open] : [open]).filter((item): item is Action => !!item);
+  const bottom = (agent.archivedAt ? [open, restoreAction] : read ? [read, readArchive, open] : readState === "read" ? [unreadAction, archive, open] : archive ? [archive, open] : [open]).filter((item): item is Action => !!item);
   return <View ref={bindHeader} testID="agent-detail" style={{ flex: 1, minHeight: 0 }}>
     <Toolbar theme={theme}>
       {onClose ? <IconButton theme={theme} icon="ChevronLeft" label={t("coreAgentDetail.backToList")} onPress={onClose} /> : null}
@@ -317,6 +363,7 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
     {actionMenu}
     {contextMenu}
     {renameSheet}
+    {workflow.tagSheet(theme)}
   </View>;
 }
 

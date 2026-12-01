@@ -25,7 +25,7 @@ export function stateName(agent: AgentRecord): string {
   if (waiting === "plan") return t("secondaryUi.planNeedsApproval");
   // The row shows why the turn stopped (额度用尽 / 空轮 / 可能未收尾) wherever the stop applies; it is announced the same way.
   if (stopShown(agent)) return stopLabels[agent.stop!.kind];
-  // Match the phase pill: completed+unread → 未读, otherwise 已读 (filter status stays 「已完成」).
+  // Match the phase pill: completed+unread → 新回复, otherwise 有回复 (the status filter chips use the same words).
   if (agent.status === "completed") {
     return completionReadState(agent) === "unread" ? t("secondaryStatus.unread") : t("secondaryStatus.completed");
   }

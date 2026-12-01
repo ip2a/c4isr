@@ -5,7 +5,9 @@ import { join } from "node:path";
 import type { PaseoApi } from "./paseo-types";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { z } from "zod";
-import { archiveReadOriginSchema, getReadReceipts, markCompletionRead, readReceiptSchema, type ArchiveReadOrigin, type MarkCompletionReadInput, type MarkCompletionReadResult, type ReadReceipt, type ReadReceiptsResponse } from "../shared/read-state";
+import { archiveReadOriginSchema, getReadReceipts, markCompletionRead, markCompletionUnread, readReceiptSchema, setWorkflowDecision, unreadMarkSchema, workflowEntrySchema, type ArchiveReadOrigin, type MarkCompletionReadInput, type MarkCompletionReadResult, type MarkCompletionUnreadResult, type ReadReceipt, type ReadReceiptsResponse, type SetWorkflowDecisionInput, type SetWorkflowDecisionResult, type UnreadMark, type WorkflowEntry } from "../shared/read-state";
+import { canFileWorkflow, workflowToken } from "../shared/workflow";
+import { applyTelemetry, normalizeAgent, type AgentSource } from "../shared/model";
 import type { AgentTelemetry } from "../shared/telemetry";
 import { object } from "../shared/timeline";
 import type { ProviderBridge } from "./provider-subagents";
@@ -13,7 +15,8 @@ import { telemetryDirectory } from "./telemetry";
 import { ensurePrivateDirectory } from "./paseo-home";
 import { contentRevision } from "./revision";
 
-const fileSchema = z.object({ version: z.union([z.literal(1), z.literal(2)]), receipts: z.array(readReceiptSchema).max(2000), archiveOrigins: z.array(archiveReadOriginSchema).max(2000).default([]) });
+// version 2 保持不变（tests/read-state.test.ts 断言 2，且 zod default 让新旧文件双向兼容）；workflows 是后加的可选字段。
+const fileSchema = z.object({ version: z.union([z.literal(1), z.literal(2)]), receipts: z.array(readReceiptSchema).max(2000), archiveOrigins: z.array(archiveReadOriginSchema).max(2000).default([]), unreads: z.array(unreadMarkSchema).max(2000).default([]), workflows: z.array(workflowEntrySchema).max(2000).default([]) });
 export interface ReadReceiptStoreOptions { directory?: string; limit?: number }
 /** Host-local completion/read metadata only: no titles, messages or prompts. */
 export class ReadReceiptStore {
@@ -22,6 +25,8 @@ export class ReadReceiptStore {
   private readonly limit: number;
   private receipts = new Map<string, ReadReceipt>();
   private archiveOrigins = new Map<string, ArchiveReadOrigin>();
+  private unreads = new Map<string, UnreadMark>();
+  private workflows = new Map<string, WorkflowEntry>();
   private error: string | null = null;
   private corrupt = false;
   private ready: Promise<void>;
@@ -43,6 +48,8 @@ export class ReadReceiptStore {
         const previous = this.archiveOrigins.get(origin.agentId);
         if (!previous || Date.parse(origin.archivedAt) >= Date.parse(previous.archivedAt)) this.archiveOrigins.set(origin.agentId, origin);
       }
+      for (const mark of data.unreads) { const previous = this.unreads.get(mark.agentId); if (!previous || Date.parse(mark.markedAt) >= Date.parse(previous.markedAt)) this.unreads.set(mark.agentId, mark); }
+      for (const entry of data.workflows) this.workflows.set(entry.agentId, entry);
       this.trim();
     } catch (error) {
       if ((error as { code?: string }).code !== "ENOENT") { this.corrupt = true; this.error = t("serverReadState.m001"); }
@@ -53,9 +60,12 @@ export class ReadReceiptStore {
     this.receipts = new Map(newest.map(receipt => [receipt.agentId, receipt]));
     const origins = [...this.archiveOrigins.values()].sort((a, b) => Date.parse(b.archivedAt) - Date.parse(a.archivedAt)).slice(0, this.limit);
     this.archiveOrigins = new Map(origins.map(origin => [origin.agentId, origin]));
+    const marks = [...this.unreads.values()].sort((a, b) => Date.parse(b.markedAt) - Date.parse(a.markedAt)).slice(0, this.limit);
+    this.unreads = new Map(marks.map(mark => [mark.agentId, mark]));
   }
   async get(agentId: string): Promise<ReadReceipt | null> { await this.ready; const receipt = this.receipts.get(agentId); return receipt ? { ...receipt } : null; }
-  async snapshot() { await this.ready; return { receipts: [...this.receipts.values()].map(receipt => ({ ...receipt })), archiveOrigins: [...this.archiveOrigins.values()].map(origin => ({ ...origin })), error: this.error }; }
+  async unreadMark(agentId: string): Promise<UnreadMark | null> { await this.ready; const mark = this.unreads.get(agentId); return mark ? { ...mark } : null; }
+  async snapshot() { await this.ready; return { receipts: [...this.receipts.values()].map(receipt => ({ ...receipt })), archiveOrigins: [...this.archiveOrigins.values()].map(origin => ({ ...origin })), unreads: [...this.unreads.values()].map(mark => ({ ...mark })), workflow: [...this.workflows.values()].map(entry => ({ ...entry, tags: [...entry.tags] })), error: this.error }; }
   async read(revision?: string): Promise<ReadReceiptsResponse> {
     const snapshot = await this.snapshot(), current = contentRevision(snapshot);
     return revision === current ? { mode: "unchanged", unchanged: true, revision: current } : { ...snapshot, mode: "full", unchanged: false, revision: current };
@@ -66,8 +76,20 @@ export class ReadReceiptStore {
     if (Date.parse(receipt.readAt) < Date.parse(receipt.completionAt)) throw new Error(t("serverReadState.m002"));
     if (previous && (Date.parse(previous.completionAt) > Date.parse(receipt.completionAt)
       || Date.parse(previous.completionAt) === Date.parse(receipt.completionAt) && Date.parse(previous.readAt) >= Date.parse(receipt.readAt))) return { ...previous };
-    this.receipts.set(receipt.agentId, receipt); this.trim();
+    this.receipts.set(receipt.agentId, receipt); this.unreads.delete(receipt.agentId); this.trim();
     await this.persist(); return { ...receipt };
+  }
+  /** 标为未读: drops any receipt and records the mark; `perform` removes it again once a read succeeds. */
+  async recordUnread(agentId: string, now: () => number = Date.now): Promise<UnreadMark> {
+    await this.ready;
+    const mark = unreadMarkSchema.parse({ agentId, markedAt: new Date(now()).toISOString() });
+    this.receipts.delete(agentId); this.unreads.set(agentId, mark); this.trim();
+    await this.persist(); return { ...mark };
+  }
+  async removeUnread(agentId: string) {
+    await this.ready;
+    if (!this.unreads.delete(agentId)) return;
+    await this.persist();
   }
   async recordArchiveOrigin(input: ArchiveReadOrigin): Promise<ArchiveReadOrigin> {
     await this.ready;
@@ -78,18 +100,64 @@ export class ReadReceiptStore {
     this.archiveOrigins.set(origin.agentId, origin); this.trim();
     await this.persist(); return { ...origin };
   }
-  private persist(): Promise<void> {
-    const serialized = JSON.stringify({ version: 2, receipts: [...this.receipts.values()], archiveOrigins: [...this.archiveOrigins.values()] });
-    this.writes = this.writes.then(async () => {
+  /**
+   * 一个人工决定（确认过的 readToken + tags）或待处理认领（readToken === null，移回待处理），按 agentId 一条。
+   * `readToken` 不在 patch 里就是纯标签编辑，已存的 readToken 原样保留（从未有过决定时记 "" 空串——纯标签，
+   * 不是认领，不把会话拉进待处理）；给出时由调用方先对过活 Agent 的指纹（server 侧 handler）。
+   * 认领条目（null）必须保留——空条目曾在这里被删，现在 null 本身就是语义。写失败抛错——这里不允许假成功。
+   */
+  async setWorkflow(agentId: string, patch: { readToken?: string | null; addTag?: string; removeTag?: string }): Promise<WorkflowEntry> {
+    await this.ready;
+    let entry!: WorkflowEntry;
+    const ok = await this.persist(() => {
+      const previous = this.workflows.get(agentId);
+      entry = { agentId, readToken: patch.readToken === undefined ? previous?.readToken ?? "" : patch.readToken, tags: [...previous?.tags ?? []] };
+      if (patch.addTag !== undefined && !entry.tags.includes(patch.addTag)) entry.tags.push(patch.addTag);
+      if (patch.removeTag !== undefined) entry.tags = entry.tags.filter(tag => tag !== patch.removeTag);
+      workflowEntrySchema.parse(entry);
+      const updated = new Map(this.workflows);
+      // null = 待处理认领，保留；字符串（含 "" 空串标记）按旧规则：有内容才留。
+      if (entry.readToken === null || entry.readToken || entry.tags.length) updated.set(agentId, entry); else updated.delete(agentId);
+      // Never silently evict another session's tags or its human decision.
+      if (updated.size > this.limit && updated.size > this.workflows.size) throw new Error(t("serverReadState.m003"));
+      return updated;
+    });
+    if (!ok) throw new Error(t("serverReadState.m003"));
+    return { ...entry, tags: [...entry.tags] };
+  }
+  /**
+   * 轮次结束的待处理认领（turn-end 钩子）：插件亲眼看到一轮结束、还没有人工决定 → 记 null 认领，新一轮由此把
+   * 已读会话拉回待处理。标签原样保留（标签属于会话，不属于轮次）。已有认领就不重复落盘；存储满时静默跳过
+   * （认领下一轮还会再写，人工决定的溢出仍大声报错）。会话级隔离：子 agent 的轮次不计（看板只列顶层线程）。
+   */
+  async recordPendingRound(agentId: string): Promise<void> {
+    await this.ready;
+    const previous = this.workflows.get(agentId);
+    if (previous?.readToken === null) return;
+    if (!previous && this.workflows.size >= this.limit) return;
+    const ok = await this.persist(() => {
+      const updated = new Map(this.workflows);
+      updated.set(agentId, { agentId, readToken: null, tags: [...previous?.tags ?? []] });
+      return updated;
+    });
+    if (!ok) this.error = t("serverReadState.m003");
+  }
+  private persist(update?: () => Map<string, WorkflowEntry>): Promise<boolean> {
+    const write = this.writes.then(async (): Promise<boolean> => {
+      const workflows = update?.() ?? this.workflows;
+      const serialized = JSON.stringify({ version: 2, receipts: [...this.receipts.values()], archiveOrigins: [...this.archiveOrigins.values()], unreads: [...this.unreads.values()], workflows: [...workflows.values()] });
       const temporary = `${this.file}.${randomUUID()}.tmp`;
       try {
+        if (Buffer.byteLength(serialized) > 4_000_000) throw new Error("receipt storage is too large");
         await ensurePrivateDirectory(this.directory);
         if (this.corrupt) { try { await rename(this.file, `${this.file}.backup`); } catch { /* missing previous file */ } this.corrupt = false; }
-        await writeFile(temporary, serialized, { mode: 0o600 }); await rename(temporary, this.file); this.error = null;
-      } catch { this.error = t("serverReadState.m003"); }
+        await writeFile(temporary, serialized, { mode: 0o600 }); await rename(temporary, this.file); this.workflows = workflows; this.error = null;
+        return true;
+      } catch { this.error = t("serverReadState.m003"); return false; }
       finally { await rm(temporary, { force: true }).catch(() => {}); }
     });
-    return this.writes;
+    this.writes = write.then(() => {}, () => {});
+    return write;
   }
   async close() { await this.ready; await this.writes; }
 }
@@ -175,7 +243,11 @@ export class CompletionReadController {
   private async perform(paseo: PaseoApi, input: MarkCompletionReadInput): Promise<MarkCompletionReadResult> {
     const { agentId } = input;
     const previous = await this.store.get(agentId);
-    const result = (status: MarkCompletionReadResult["status"], message: string, receipt = previous): MarkCompletionReadResult => ({ agentId, status, receipt, message });
+    const result = (status: MarkCompletionReadResult["status"], message: string, receipt = previous): MarkCompletionReadResult => {
+      // A settled read answer (read, or nothing left unread natively) also lifts a manual 标为未读.
+      if (status === "read" || status === "not_unread") void this.store.removeUnread(agentId);
+      return { agentId, status, receipt, message };
+    };
     if (this.closed) return result("failed", t("serverReadState.m006"));
     const generation = this.generations.get(agentId) ?? 0;
     const changed = () => this.closed || generation !== (this.generations.get(agentId) ?? 0);
@@ -259,15 +331,41 @@ export class CompletionReadController {
  * `telemetry`: the plugin's own observations (pass the `TelemetryStore`). Without it a stop the host raised no attention for
  * cannot be acknowledged, and a receipt always names the host's attention stamp.
  */
-export function registerReadState(server: PluginServerContext, bridge: Pick<ProviderBridge, "request">, telemetry?: ReadStateTelemetry) {
-  const store = new ReadReceiptStore();
+export function registerReadState(server: PluginServerContext, bridge: Pick<ProviderBridge, "request">, telemetry?: ReadStateTelemetry, options: ReadReceiptStoreOptions = {}) {
+  const store = new ReadReceiptStore(options);
   activeReadReceiptStore = store;
   const controller = new CompletionReadController(store, bridge, Date.now, telemetry);
   server.handle(getReadReceipts, ({ revision }) => store.read(revision));
   server.handle(markCompletionRead, (input, { paseo }) => controller.mark(paseo, input));
+  // 搁置/标签/认领。`readToken` 是页面做决定时显示的事件指纹：按页面同一条 规范化+观察 路径（normalizeAgent→applyTelemetry）
+  // 重算当前指纹——回放旧指纹确认不了新事件——核对过才和标签一次落盘。null 是待处理认领（人工移回待处理；新一轮的认领由
+  // turn-end 钩子写）；undefined 才是纯标签编辑，已存的 readToken 原样保留（从未有过决定时记 "" 空串，不是认领）。
+  // 写失败（或指纹过期、宿主找不到会话）抛错，绝不返回假成功。
+  server.handle(setWorkflowDecision, async (input: SetWorkflowDecisionInput, { paseo }): Promise<SetWorkflowDecisionResult> => {
+    const tags = { addTag: input.addTag, removeTag: input.removeTag };
+    if (input.readToken === null) return { entry: await store.setWorkflow(input.agentId, { ...tags, readToken: null }) };
+    if (input.readToken === undefined) return { entry: await store.setWorkflow(input.agentId, tags) };
+    const refreshed = (await paseo.agents.ref(input.agentId).refresh())?.agent;
+    if (!refreshed) throw new Error(t("serverReadState.m007"));
+    const lifecycle = (await telemetry?.snapshot(input.agentId))?.agents.find(item => item.agentId === input.agentId) ?? null;
+    const record = applyTelemetry(normalizeAgent(object(refreshed) as unknown as AgentSource), lifecycle);
+    if (!canFileWorkflow(record) || input.readToken !== workflowToken(record)) throw new Error(t("serverReadState.m015"));
+    return { entry: await store.setWorkflow(input.agentId, { ...tags, readToken: input.readToken }) };
+  });
+  // 标为未读 is plugin-local: no host round-trip, no attention to raise back — the mark alone is the unread state.
+  server.handle(markCompletionUnread, async (input): Promise<MarkCompletionUnreadResult> => {
+    try {
+      const mark = await store.recordUnread(input.agentId);
+      return { agentId: input.agentId, status: "unread", markedAt: mark.markedAt, message: t("serverReadState.m034") };
+    } catch (error) {
+      return { agentId: input.agentId, status: "failed", markedAt: null, message: t("serverReadState.m035", { value1: error instanceof Error ? error.message : t("serverReadState.m033") }) };
+    }
+  });
   const removers = [
     server.on("agent.turn_started", ({ agent }) => controller.bump(agent.id)),
-    server.on("agent.turn_ended", ({ agent }) => controller.bump(agent.id)),
+    // 轮次结束 → 待处理认领：插件看到一轮结束、还没有人工决定，新一轮由此把会话拉回待处理（v2 方案的新事件换栏）。
+    // 只记顶层会话；子 agent 的轮次由父会话自己的轮次结束覆盖。失败只记存储错误，不打断生命周期。
+    server.on("agent.turn_ended", ({ agent }) => { controller.bump(agent.id); if (!agent.parentAgentId) void store.recordPendingRound(agent.id).catch(() => {}); }),
     server.on("agent.permission_requested", ({ agent }) => controller.bump(agent.id)),
     server.on("agent.permission_resolved", ({ agent }) => controller.bump(agent.id)),
     server.on("agent.archived", async ({ agent, archivedAt }) => { controller.bump(agent.id); await store.recordArchiveOrigin({ agentId: agent.id, archivedAt, lastUserMessageAt: null }); }),

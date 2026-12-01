@@ -1,7 +1,8 @@
 import { onTextChange } from "./i18n";
 import { t } from "./text";
 import type { AgentRecord } from "./model";
-import { isUnreadCompletion, stopUnseen, timestamp } from "./model";
+import { workflowLane } from "./workflow";
+import { timestamp } from "./model";
 export type TimeRange = "24h" | "7d" | "30d" | "90d" | "all";
 export const DEFAULT_TIME_RANGE: TimeRange = "7d";
 export let rangeLabels: Record<TimeRange, string> = { "24h": t("sharedTimeRange.m001"), "7d": t("sharedTimeRange.m002"), "30d": t("sharedTimeRange.m003"), "90d": t("sharedTimeRange.m005"), all: t("sharedTimeRange.m004") };
@@ -18,22 +19,19 @@ export function historyActivityTimestamp(agent: AgentRecord): number | null {
     .filter((value): value is number => value !== null && archiveTime !== null && value < archiveTime);
   return retained.length ? Math.max(...retained) : timestamp(agent.createdAt);
 }
-/**
- * Never hidden by the time range: live work, unread results, and what still waits for you (an error or a stop not seen yet,
- * a closed session's cut-off turn included, a question not answered), so 需要处理 counts the same here as in the sidebar badge.
- */
+/** Time scopes apply to filed history, never to pending or live work. */
 function pinned(agent: AgentRecord): boolean {
-  if (agent.archivedAt) return false;
-  if (["running", "waiting", "initializing"].includes(agent.status) || isUnreadCompletion(agent) || stopUnseen(agent)) return true;
-  return agent.status === "error" ? agent.requiresAttention !== false : agent.requiresAttention === true && agent.status === "idle";
+  const lane = workflowLane(agent);
+  return lane === "needsMe" || lane === "running";
 }
 export function withinRange(agent: AgentRecord, range: TimeRange = DEFAULT_TIME_RANGE, now = Date.now()): boolean {
   if (range === "all") return true;
   if (pinned(agent)) return true;
   if (!Number.isFinite(now)) return false;
-  const since = now - rangeSpanDays(range) * 86400_000;
   const time = historyActivityTimestamp(agent);
-  return time !== null && time >= since && time <= now;
+  // `now` is the dashboard's 30 s snapshot clock, not real time: activity newer than it is the round that just finished.
+  // Excluding it would blink a just-filed read session off the board until the next tick, so the window is lower-bounded only.
+  return time !== null && time >= now - rangeSpanDays(range) * 86400_000;
 }
 /** The earliest instant after `now` at which `withinRange` can change for one of these agents; Infinity if none. */
 export function nextRangeChange(agents: readonly AgentRecord[], range: TimeRange, now: number): number {

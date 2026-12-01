@@ -13,7 +13,7 @@ import { useForeground } from "./use-foreground";
 
 /**
  * How a session's state looks everywhere: every state has its own colour, glyph and short label, so 执行中 / 待审批 /
- * 未读 / 待回复 / 已完成 never look alike. Live work spins, things that need you are loud, closed sessions are quiet.
+ * 新回复 / 待回复 / 有回复 never look alike. Live work spins, things that need you are loud, closed sessions are quiet.
  */
 export type Phase = SessionPhase;
 /** A palette hue, one of the semantic aliases (run blue, warn amber, fail red, ok green), or muted grey. */
@@ -44,7 +44,7 @@ export const activePhases: ReadonlySet<Phase> = new Set(["approval", "question",
 /** Loud phases: a solid pill and a tinted row. */
 export const loudPhases: ReadonlySet<Phase> = new Set(["approval", "question", "plan", "error", "quota", "unread", "looping"]);
 
-/** A session's phase (shared/attention.ts `sessionPhase`: the rules 需要处理 and the sidebar badge use). */
+/** A session's phase (shared/attention.ts `sessionPhase`: the rules 待我处理 and the sidebar badge use). */
 export function phaseOf(agent: AgentRecord, snoozed = false): Phase {
   return sessionPhase(agent, snoozed);
 }
@@ -108,7 +108,7 @@ export function LiveTimer({ since, color, prefix = "", size = fontSize.meta }: {
   return <Text numberOfLines={1} style={{ color, fontSize: size, fontWeight: "500", fontVariant: ["tabular-nums"] }}>{prefix}{clock(now - Date.parse(since))}</Text>;
 }
 
-/** 稍后处理的倒计时（剩余 mm:ss，每秒走表）；走到 0 返回空，页面自己的时钟在到期边界把卡片挪回需要处理。 */
+/** 稍后处理的倒计时（剩余 mm:ss，每秒走表）；走到 0 返回空，页面自己的时钟在到期边界把卡片挪回待我处理。 */
 export function SnoozeCountdown({ until, color, size = fontSize.meta }: { until: string; color: string; size?: number }) {
   const foreground = useForeground();
   const [now, setNow] = useState(Date.now);
@@ -178,6 +178,24 @@ export const eventLooks: Record<TelemetryEvent["type"], { icon: string; hue: Hue
 export function EventGlyph({ theme, type, size = 16 }: { theme: PluginTheme; type: TelemetryEvent["type"]; size?: number }) {
   const look = eventLooks[type];
   return <View style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}><Icon name={look.icon} size={size} color={hueColor(theme, look.hue)} /></View>;
+}
+
+/** The four workflow lanes above the phase marks: the legend teaches the board, not just the colors. */
+export function LaneLegend({ theme }: { theme: PluginTheme }) {
+  const lanes: Array<[string, string]> = [
+    [t("secondarySessionList.running"), t("coreDashboard.laneRunningHint")],
+    [t("secondarySessionList.needsYou"), t("coreDashboard.laneAttentionHint")],
+    [t("secondarySessionList.recent"), t("coreDashboard.laneHoldingHint")],
+    [t("coreDashboard.archivedTab"), t("coreDashboard.laneArchiveHint")],
+  ];
+  return <View style={{ gap: space.xs }}>
+    <Text style={{ color: theme.colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{t("coreDashboard.lanesTitle")}</Text>
+    <Text style={{ color: theme.colors.foregroundMuted, fontSize: fontSize.small, lineHeight: 19 }}>{t("coreDashboard.lanesHint")}</Text>
+    {lanes.map(([name, hint]) => <View key={name} style={{ flexDirection: "row", alignItems: "center", gap: space.md, minHeight: 28 }}>
+      <View style={{ width: 76 }}><Text style={{ color: theme.colors.foreground, fontSize: fontSize.small, fontWeight: "600" }}>{name}</Text></View>
+      <Text style={{ flex: 1, color: theme.colors.foregroundMuted, fontSize: fontSize.small, lineHeight: 19 }}>{hint}</Text>
+    </View>)}
+  </View>;
 }
 
 /** Every state with its mark and meaning, for the 状态图例 sheet. */

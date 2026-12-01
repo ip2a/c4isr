@@ -8,7 +8,7 @@ import { isCompletionSnoozed, type CompletionSnooze, type ObservatorySettings } 
 import { applyLiveExtras, attentionPhase, entryOf, getAttention, getLiveExtras, seeLiveIssue, loudPhases, phaseRank, waitingSince, ATTENTION_PHASES, type AttentionPhase, type AttentionResponse, type AttentionSummary, type LiveExtra, type LiveExtrasResponse } from "../shared/attention";
 import { chimeKindEnabled, chimeKindOf, quietHours, type AlertSettings, type ChimeEvent, type ChimeKind, type ChimeState } from "../shared/alerts";
 import type { TelemetrySnapshot } from "../shared/telemetry";
-import type { ReadReceipt, ArchiveReadOrigin } from "../shared/read-state";
+import type { ReadReceipt, ArchiveReadOrigin, UnreadMark, WorkflowEntry } from "../shared/read-state";
 import { normalizeTimelinePage, object, projectTimelineRows, string, type TimelineItem } from "../shared/timeline";
 import { redactSecrets } from "./insight-analysis";
 import { activitySignature, detectLoop, shortHash, stuckLimit, toolStepOf, type LiveIssue, type ToolStep } from "../shared/live-issue";
@@ -20,7 +20,7 @@ export interface AttentionSources {
   background(): BackgroundAgent[];
   /** Whether an Agent is loaded in the host now (seen live by this process): only those may have their timeline read. */
   isLive(agentId: string): boolean;
-  receipts(): Promise<{ receipts: ReadReceipt[]; archiveOrigins: ArchiveReadOrigin[] }>;
+  receipts(): Promise<{ receipts: ReadReceipt[]; archiveOrigins: ArchiveReadOrigin[]; unreads?: UnreadMark[]; workflow?: WorkflowEntry[] }>;
   preferences(): Promise<{ snoozes: CompletionSnooze[]; settings: ObservatorySettings }>;
   /** Failed scheduled runs since an instant (定时运行 row); null when unknown. */
   scheduleFailures?(sinceMs: number): Promise<number | null>;
@@ -203,9 +203,14 @@ export class AttentionIndex {
     if (!directory) return { agents: [], truncated: false, ready: false, failed: false };
     const [telemetry, receipts] = await Promise.all([this.sources.telemetry(), this.sources.receipts()]);
     const byReceipt = new Map(receipts.receipts.map(receipt => [receipt.agentId, receipt])), byOrigin = new Map(receipts.archiveOrigins.map(origin => [origin.agentId, origin]));
+    const byUnread = new Map((receipts.unreads ?? []).map(mark => [mark.agentId, mark]));
+    // The workflow queue's decision per Agent (shared/workflow.ts), composed by id so the lane rules read it: whether a
+    // session counts needs the receipt store's readToken, not just the host's attention state (opening clears that).
+    const byWorkflow = new Map((receipts.workflow ?? []).filter(entry => entry.agentId).map(entry => [entry.agentId, entry]));
     const visible = directory.agents.filter(agent => !agent.archivedAt && agent.labels["observatory.role"] !== "insight");
     const enriched = enrichAgents(visible, telemetry, { agents: this.sources.background() })
-      .map(agent => applyReadReceipt(applyArchiveReadOrigin(agent, byOrigin.get(agent.id)), byReceipt.get(agent.id)));
+      .map(agent => applyReadReceipt(applyArchiveReadOrigin(agent, byOrigin.get(agent.id)), byReceipt.get(agent.id), byUnread.get(agent.id) ?? null))
+      .map(agent => { const workflow = byWorkflow.get(agent.id); return workflow ? { ...agent, workflow } : agent; });
     // Ready once a read went through; a failed one (even after that) is reported, so no stale or partial number is shown.
     return { agents: applyLiveExtras(enriched, this.extras()), truncated: directory.truncated, ready: directory.lastSyncedAt !== null, failed: directory.error !== null };
   }
