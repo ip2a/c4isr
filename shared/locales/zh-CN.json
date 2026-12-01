@@ -67,7 +67,7 @@
     "openSession": "打开会话",
     "markReadAndNext": "已读并看下一个",
     "markRead": "标记已读",
-        "gotIt": "知道了",
+    "gotIt": "知道了",
     "archive": "归档",
     "restoring": "正在恢复…",
     "restoreSession": "恢复会话",
@@ -3196,5 +3196,11 @@
     "tagPlaceholder": "输入标签名",
     "done": "完成",
     "shelvedTag": "搁置"
+  },
+  "settingsPreview": {
+    "title": "看板预览",
+    "hint": "示例数据按当前设置实时呈现；改下面的选项，预览立即生效",
+    "columns": "双列看板",
+    "list": "单列列表"
   }
 }

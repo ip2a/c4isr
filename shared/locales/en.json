@@ -79,7 +79,7 @@
     "openSession": "Open session",
     "markReadAndNext": "Mark read and next",
     "markRead": "Mark read",
-        "gotIt": "Got it",
+    "gotIt": "Got it",
     "archive": "Archive",
     "restoring": "Restoring…",
     "restoreSession": "Restore session",
@@ -3424,5 +3424,11 @@
     "tagPlaceholder": "Tag name",
     "done": "Done",
     "shelvedTag": "Shelved"
+  },
+  "settingsPreview": {
+    "title": "Board preview",
+    "hint": "Sample data rendered with your current settings; options below apply live",
+    "columns": "Board (two columns)",
+    "list": "Single list"
   }
 }
