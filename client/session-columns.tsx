@@ -5,6 +5,7 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { FlatList, Icon, ScrollView } from "@getpaseo/plugin/client/react-native";
 import { columnGeometry, RECENT_THREAD_LIMIT, SESSION_COLUMN } from "../shared/dashboard-model";
+import type { CardFields } from "../shared/habits";
 import { GroupHeader, SessionRowItem, groupTitles, mixHex, type SessionItem } from "./session-list";
 import { aria, fontSize, hairline, isDarkTheme, radius, space, webTransition } from "./kit";
 import { Breathe, useReducedMotion } from "./motion";
@@ -251,10 +252,10 @@ function Column({ group, title, threads, rows, empty, footer, env, claim, extraD
  * 列尾（使用习惯 recentColumn 开启时升为第三条立柱，使用习惯 recentThreads 只约束折叠形态）。可用宽度容不下全部
  * 320 px 列时板区横向滚动，单列不缩。页面 surface0，各列为 Linear 式泳道面板（亮色 surface1↔surface2 中点、暗色 surface1）。
  */
-export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, columns, filtered, resetKey, now, selectedId, expanded, forceExpanded, signals, rates, heartbeats, recaps, recapsRevision, marked, serverId, navigation, recentLimit = RECENT_THREAD_LIMIT, recentColumn = false, undecided = 0, onMarkUndecided, onToggle, onSelect, onContext, ready = true }: {
+export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, columns, filtered, resetKey, now, selectedId, expanded, forceExpanded, signals, rates, heartbeats, recaps, recapsRevision, marked, fields, serverId, navigation, recentLimit = RECENT_THREAD_LIMIT, recentColumn = false, undecided = 0, onMarkUndecided, onToggle, onSelect, onContext, ready = true }: {
   theme: PluginTheme; columns: SessionColumnsData; filtered: boolean; resetKey: string; now: number; selectedId: string | null; expanded: ReadonlySet<string>;
   forceExpanded?: boolean; signals: ReadonlyMap<string, string>; rates?: ReadonlyMap<string, number>; heartbeats?: ReadonlyMap<string, HeartbeatSummary[]>;
-  recaps?: ReadonlyMap<string, RecapView>; recapsRevision?: string; marked?: ReadonlySet<string>; serverId?: string; navigation?: PluginSurfaceProps["navigation"];
+  recaps?: ReadonlyMap<string, RecapView>; recapsRevision?: string; marked?: ReadonlySet<string>; fields?: CardFields; serverId?: string; navigation?: PluginSurfaceProps["navigation"];
   /** 使用习惯 「暂存箱」折叠条数 (shared/habits.ts); the default stands until the host setting is read. */
   recentLimit?: number;
   /** 使用习惯 「暂存箱」单独一列: render the recent rows as a third standing column instead of the fold. */
@@ -282,10 +283,10 @@ export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, c
   const hostLabels = useHostLabels();
   // Rows re-render only when a shown rate changes (rounded to 0.1 tok/s) — same extraData contract as SessionList.
   const ratesKey = useMemo(() => [...(rates ?? [])].map(([id, rate]) => `${id}:${rate.toFixed(1)}`).join(","), [rates]);
-  const extraData = `${now}:${selectedId}:${expanded.size}:${forceExpanded}:${signals.size}:${ratesKey}:${heartbeats?.size ?? 0}:${marked?.size ?? 0}:${recapsRevision}:${hostLabels.size}`;
+  const extraData = `${now}:${selectedId}:${expanded.size}:${forceExpanded}:${signals.size}:${ratesKey}:${heartbeats?.size ?? 0}:${marked?.size ?? 0}:${recapsRevision}:${hostLabels.size}:${fields ? JSON.stringify(fields) : ""}`;
   const topIds = useMemo(() => [...columns.attention, ...columns.running].filter(item => item.row.depth === 0).map(item => item.row.node.agent.id), [columns]);
   const claim = useArrivals(resetKey, topIds);
-  const env: RowEnv = { theme, compact: false, selectedId, expanded, forceExpanded, now, signals, rates, heartbeats, recaps, marked, serverId, navigation, onToggle, onSelect, onContext };
+  const env: RowEnv = { theme, compact: false, selectedId, expanded, forceExpanded, now, signals, rates, heartbeats, recaps, marked, fields, serverId, navigation, onToggle, onSelect, onContext };
   const count = recentColumn ? 3 : 2;
   const geometry = useMemo(() => columnGeometry(width || count * SESSION_COLUMN.min + (count - 1) * SESSION_COLUMN.gap + 2 * SESSION_COLUMN.inset, count), [width, count]);
   const onLayout = (event: LayoutChangeEvent) => setWidth(Math.round(event.nativeEvent.layout.width));

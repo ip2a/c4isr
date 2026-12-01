@@ -6,7 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { usePaseo, useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { FlatList, Icon, useToast } from "@getpaseo/plugin/client/react-native";
-import { HABITS_DEFAULTS, habitsSettings } from "../shared/habits";
+import { HABITS_DEFAULTS, habitsSettings, type CardFields } from "../shared/habits";
 import { acknowledgement, completionReadState, contextPressure, knownCompletionAt, ownTurnRunning, parentServerOf, type AgentRecord, type AgentTodo, type AgentTreeNode } from "../shared/model";
 import { markCompletionRead, type ReadReceipt } from "../shared/read-state";
 import { readReceiptQueryKey } from "./use-read-receipts";
@@ -111,7 +111,7 @@ export function mixHex(a: string, b: string, amount: number): string {
 }
 
 /** Memoized: a clock tick re-renders only rows whose time label or signal changed; running timers tick on their own. */
-export const SessionRow = memo(function SessionRow({ item, theme, compact, selected, expanded, signal, rate, heartbeats, recap, day, now, marked = false, delegatedFrom = null, navigation, serverId, onToggle, onSelect, onContext, pressRef }: {
+export const SessionRow = memo(function SessionRow({ item, theme, compact, selected, expanded, signal, rate, heartbeats, recap, day, now, marked = false, delegatedFrom = null, fields, navigation, serverId, onToggle, onSelect, onContext, pressRef }: {
   item: Extract<SessionItem, { kind: "row" }>; theme: PluginTheme; compact: boolean; selected: boolean; expanded: boolean; signal?: string;
   /** Output tokens per second of a running agent (from the local provider logs), when it is writing. */
   rate?: number;
@@ -119,6 +119,8 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
   heartbeats?: readonly HeartbeatSummary[];
   /** Its 每轮小结, judged here against the turn the row shows. */
   recap?: RecapView | null;
+  /** 使用习惯 卡片显示字段 (shared/habits.ts): which lines/chips the card shows; absent = all on. */
+  fields?: CardFields;
   /** The device's day (a limit's row: the clock): reasons say 明天 / 今天 relative to it. */
   day: number;
   /** Wall clock for relative / stamp labels (timers tick on their own). */
@@ -255,7 +257,7 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
         style={state => ({ paddingTop: space.sm + 2, paddingBottom: children > 0 || workflow.tags.length ? space.xs : space.sm + 2, paddingLeft: space.md, paddingRight: space.md,
           backgroundColor: pressedHot(state as { pressed?: boolean; hovered?: boolean }) ? cardHot : "transparent", ...webTransition })}>
         <View style={{ gap: space.xxs + 1 }}>
-          {pathParts.length ? <Text numberOfLines={1} style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, lineHeight: 17, fontWeight: "400" }}>
+          {fields?.path !== false && pathParts.length ? <Text numberOfLines={1} style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, lineHeight: 17, fontWeight: "400" }}>
             {pathParts.map((part, index) => <Text key={`${part}:${index}`}>{index ? " > " : ""}{part}</Text>)}
           </Text> : null}
           <Text numberOfLines={2} style={{ color: settled ? colors.foregroundMuted : colors.foreground, fontSize: fontSize.body, lineHeight: 20, fontWeight: active ? "600" : "500" }}>{sessionTitle}</Text>
@@ -277,25 +279,25 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
             </> : null}
           </View>
           {/* 每轮小结: the second line, the goal, progress and next step in a few words. */}
-          {look ? <RecapLine theme={theme} look={look} /> : null}
+          {fields?.recap !== false && look ? <RecapLine theme={theme} look={look} /> : null}
           {/* Chips first; when they leave too little room the project and time wrap to their own line instead of vanishing. */}
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space.xs + 1, rowGap: space.xxs + 1, paddingRight: link && !reason ? reserve : 0 }}>
             {agent.background && phase === "running" ? <BackgroundChip theme={theme} agent={agent} /> : null}
             {agent.todo && phase === "running" ? <TodoChip theme={theme} todo={agent.todo} /> : null}
-            {rate && phase === "running" ? <View accessibilityLabel={t("secondarySessionList.outputtingTokensPerSecond", { value1: rate.toFixed(1) })} style={{ flexDirection: "row", alignItems: "center", gap: space.xxs, paddingHorizontal: space.xs + 1, height: 18, borderRadius: radius.sm }}>
+            {rate && phase === "running" && fields?.rate !== false ? <View accessibilityLabel={t("secondarySessionList.outputtingTokensPerSecond", { value1: rate.toFixed(1) })} style={{ flexDirection: "row", alignItems: "center", gap: space.xxs, paddingHorizontal: space.xs + 1, height: 18, borderRadius: radius.sm }}>
               <Icon name="Zap" size={10} color={hueColor(theme, "orange")} />
               <Text style={{ color: hueColor(theme, "orange", "text"), fontSize: fontSize.meta, fontWeight: "500", fontVariant: ["tabular-nums"] }}>{rate >= 100 ? Math.round(rate) : rate.toFixed(1).replace(/\.0$/, "")}{t("secondarySessionList.tokS")}</Text>
             </View> : null}
-            {pressure ? <ContextChip theme={theme} percent={pressure.percent} critical={pressure.level === "critical"} /> : null}
+            {fields?.context !== false && pressure ? <ContextChip theme={theme} percent={pressure.percent} critical={pressure.level === "critical"} /> : null}
             {/* 提示缓存倒计时 (2.17): not on running rows (each request warms it again); a cold cache only where it waits for you. */}
-            {phase !== "running" && phase !== "starting" && !agent.archivedAt ? <CacheChip theme={theme} agentId={agent.id} showCold={active} /> : null}
-            {heartbeats?.length ? <HeartbeatBadge theme={theme} heartbeats={heartbeats} /> : null}
+            {fields?.cache !== false && phase !== "running" && phase !== "starting" && !agent.archivedAt ? <CacheChip theme={theme} agentId={agent.id} showCold={active} /> : null}
+            {fields?.heartbeats !== false && heartbeats?.length ? <HeartbeatBadge theme={theme} heartbeats={heartbeats} /> : null}
             {agent.labels["paseo.schedule-id"] ? <ScheduleBadge theme={theme} /> : null}
-            {delegatedFrom !== null ? <DelegatedChip theme={theme} host={delegatedFrom} /> : null}
-            <View style={{ flex: 1, minWidth: 120, flexDirection: "row", alignItems: "center", gap: space.xs + 1 }}>
+            {fields?.delegated !== false && delegatedFrom !== null ? <DelegatedChip theme={theme} host={delegatedFrom} /> : null}
+            {fields?.meta !== false ? <View style={{ flex: 1, minWidth: 120, flexDirection: "row", alignItems: "center", gap: space.xs + 1 }}>
               {depth === 0 ? <HueDot theme={theme} hue={hueFor(agent.projectName)} size={7} /> : null}
               <View style={{ flex: 1, minWidth: 0 }}><MetaLine theme={theme} parts={[...meta, row.node.cycleBroken ? t("secondarySessionList.aCycleInTheParentRelationship") : null]} /></View>
-            </View>
+            </View> : null}
           </View>
           {reason ? <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs, minWidth: 0, paddingRight: reserve }}>
             <Icon name={reason.icon} size={12} color={hueColor(theme, reason.hue)} />
@@ -419,7 +421,7 @@ export function GroupHeader({ theme, group, title, count }: { theme: PluginTheme
   </View>;
 }
 
-export function SessionList({ items, theme, compact, selectedId, expanded, forceExpanded = false, now, signals, rates, heartbeats, recaps, recapsRevision = "", marked, serverId, navigation, empty, listRef, onScrollEnd, onToggle, onSelect, onContext }: {
+export function SessionList({ items, theme, compact, selectedId, expanded, forceExpanded = false, now, signals, rates, heartbeats, recaps, recapsRevision = "", marked, fields, serverId, navigation, empty, listRef, onScrollEnd, onToggle, onSelect, onContext }: {
   items: readonly SessionItem[]; theme: PluginTheme; compact: boolean; selectedId: string | null; expanded: ReadonlySet<string>; forceExpanded?: boolean; now: number; signals: ReadonlyMap<string, string>;
   rates?: ReadonlyMap<string, number>;
   heartbeats?: ReadonlyMap<string, HeartbeatSummary[]>;
@@ -427,6 +429,8 @@ export function SessionList({ items, theme, compact, selectedId, expanded, force
   recaps?: ReadonlyMap<string, RecapView>; recapsRevision?: string;
   /** Rows waiting for the 归档 confirmation. */
   marked?: ReadonlySet<string>;
+  /** 使用习惯 卡片显示字段 (shared/habits.ts). */
+  fields?: CardFields;
   /** This host's server id: rows delegated from another host say which; hover 标记已读 refreshes its badge. */
   serverId?: string;
   /** Opens the hover footer's 打开 in the conversation tab (`openAgent`). */
@@ -438,26 +442,27 @@ export function SessionList({ items, theme, compact, selectedId, expanded, force
 }) {
   // Rows re-render only when a shown rate changes (rounded to 0.1 tok/s).
   const ratesKey = useMemo(() => [...(rates ?? [])].map(([id, rate]) => `${id}:${rate.toFixed(1)}`).join(","), [rates]);
+  const fieldsKey = useMemo(() => (fields ? JSON.stringify(fields) : ""), [fields]);
   const scrollEnd = onScrollEnd ? (event: NativeSyntheticEvent<NativeScrollEvent>) => onScrollEnd(event.nativeEvent.contentOffset.y) : undefined;
   const hostLabels = useHostLabels();
   const listBg = isDarkTheme(theme) ? theme.colors.surface0 : theme.colors.surface1;
   return <FlatList ref={listRef} data={items as SessionItem[]} keyExtractor={item => item.key} style={{ flex: 1, minHeight: 0, backgroundColor: listBg }} contentContainerStyle={{ paddingHorizontal: space.sm, paddingTop: space.xs, paddingBottom: space.xl }}
     onScrollEndDrag={scrollEnd} onMomentumScrollEnd={scrollEnd}
-    initialNumToRender={18} maxToRenderPerBatch={20} windowSize={7} keyboardShouldPersistTaps="handled" extraData={`${now}:${selectedId}:${expanded.size}:${forceExpanded}:${signals.size}:${ratesKey}:${heartbeats?.size ?? 0}:${marked?.size ?? 0}:${recapsRevision}:${hostLabels.size}`}
+    initialNumToRender={18} maxToRenderPerBatch={20} windowSize={7} keyboardShouldPersistTaps="handled" extraData={`${now}:${selectedId}:${expanded.size}:${forceExpanded}:${signals.size}:${ratesKey}:${heartbeats?.size ?? 0}:${marked?.size ?? 0}:${recapsRevision}:${hostLabels.size}:${fieldsKey}`}
     ListEmptyComponent={<View>{empty}</View>}
     renderItem={({ item }) => {
       if (item.kind === "section") return <GroupHeader theme={theme} group={item.group} title={item.title} count={item.count} />;
-      return <SessionRowItem item={item} theme={theme} compact={compact} selectedId={selectedId} expanded={expanded} forceExpanded={forceExpanded} now={now} signals={signals} rates={rates} heartbeats={heartbeats} recaps={recaps} marked={marked} serverId={serverId} navigation={navigation} onToggle={onToggle} onSelect={onSelect} onContext={onContext} />;
+      return <SessionRowItem item={item} theme={theme} compact={compact} selectedId={selectedId} expanded={expanded} forceExpanded={forceExpanded} now={now} signals={signals} rates={rates} heartbeats={heartbeats} recaps={recaps} marked={marked} fields={fields} serverId={serverId} navigation={navigation} onToggle={onToggle} onSelect={onSelect} onContext={onContext} />;
     }} />;
 }
 /** Midnight of the device's day: rows without a live clock re-render once a day for 明天 / 今天. */
 const dayOf = (now: number) => { const date = new Date(now); return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime(); };
 
 /** One row with its per-item lookups (heartbeats, delegated-from label), shared by the single column and the two-column board. */
-export function SessionRowItem({ item, theme, compact, selectedId, expanded, forceExpanded = false, now, signals, rates, heartbeats, recaps, marked, serverId, navigation, onToggle, onSelect, onContext, pressRef }: {
+export function SessionRowItem({ item, theme, compact, selectedId, expanded, forceExpanded = false, now, signals, rates, heartbeats, recaps, marked, fields, serverId, navigation, onToggle, onSelect, onContext, pressRef }: {
   item: Extract<SessionItem, { kind: "row" }>; theme: PluginTheme; compact: boolean; selectedId: string | null; expanded: ReadonlySet<string>; forceExpanded?: boolean; now: number;
   signals: ReadonlyMap<string, string>; rates?: ReadonlyMap<string, number>; heartbeats?: ReadonlyMap<string, HeartbeatSummary[]>;
-  recaps?: ReadonlyMap<string, RecapView>; marked?: ReadonlySet<string>; serverId?: string; navigation?: PluginSurfaceProps["navigation"];
+  recaps?: ReadonlyMap<string, RecapView>; marked?: ReadonlySet<string>; fields?: CardFields; serverId?: string; navigation?: PluginSurfaceProps["navigation"];
   onToggle: (agentId: string) => void; onSelect: (agentId: string) => void; onContext?: (agentId: string, at: WindowPoint) => void; pressRef?: Ref<ComponentRef<typeof Pressable>>;
 }) {
   const id = item.row.node.agent.id, from = parentServerOf(item.row.node.agent, serverId);
@@ -468,5 +473,5 @@ export function SessionRowItem({ item, theme, compact, selectedId, expanded, for
   const minute = Math.floor(now / 60_000) * 60_000;
   return <SessionRow item={item} theme={theme} compact={compact} selected={id === selectedId} expanded={forceExpanded || expanded.has(id)} now={minute}
     signal={signals.get(id)} rate={rates?.get(id)} heartbeats={heartbeats?.get(id)} recap={recaps?.get(id) ?? null} day={item.row.node.agent.stop ? minute : dayOf(minute)}
-    marked={marked?.has(id) ?? false} delegatedFrom={from ? hostLabels.get(from) ?? "" : null} navigation={navigation} serverId={serverId} onToggle={onToggle} onSelect={onSelect} onContext={onContext} pressRef={pressRef} />;
+    marked={marked?.has(id) ?? false} delegatedFrom={from ? hostLabels.get(from) ?? "" : null} fields={fields} navigation={navigation} serverId={serverId} onToggle={onToggle} onSelect={onSelect} onContext={onContext} pressRef={pressRef} />;
 }

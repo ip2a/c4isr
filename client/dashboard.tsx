@@ -568,10 +568,10 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     requestAnimationFrame(() => { const trigger = compact ? summaryTrigger.current : which === "project" ? projectTrigger.current : rangeTrigger.current; (trigger as { focus?: () => void } | null)?.focus?.(); });
   };
   const sessionList = <SessionList items={items} theme={theme} compact={compact} selectedId={selectedId} expanded={expanded} forceExpanded={revealing} now={now} signals={signals} rates={rates}
-    heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} marked={archiveMarks ?? undefined} serverId={host.id} navigation={navigation} empty={empty} listRef={list} onScrollEnd={onScrollEnd} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} />;
+    heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} marked={archiveMarks ?? undefined} fields={habits.cardFields} serverId={host.id} navigation={navigation} empty={empty} listRef={list} onScrollEnd={onScrollEnd} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} />;
   const boardWidth = columnsBoardWidth(surfaceWidth, habits.recentColumn ? 3 : 2);
   const sessionColumns = columns ? <SessionColumns ref={columnsRef} theme={theme} columns={columns} filtered={filtered} resetKey={resetKey} now={now} selectedId={selectedId} expanded={expanded} forceExpanded={revealing} signals={signals} rates={rates}
-    heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} marked={archiveMarks ?? undefined} serverId={host.id} navigation={navigation} recentLimit={habits.recentThreads} recentColumn={habits.recentColumn} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} undecided={undecided.length} onMarkUndecided={holdAllUndecided} ready={!data.loading} /> : null;
+    heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} marked={archiveMarks ?? undefined} fields={habits.cardFields} serverId={host.id} navigation={navigation} recentLimit={habits.recentThreads} recentColumn={habits.recentColumn} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} undecided={undecided.length} onMarkUndecided={holdAllUndecided} ready={!data.loading} /> : null;
   const pushDetail = compact && !!selected && listTab;
   const chrome = !(compact && tab === "insights" && hubPushed);
   return <View onLayout={onLayout} style={{ flex: 1, minHeight: 0, backgroundColor: isDarkTheme(theme) ? colors.surface0 : colors.surface1 }}>

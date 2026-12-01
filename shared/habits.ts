@@ -27,9 +27,21 @@ export const habitsSettingsSchema = z.object({
   contextCritical: z.number().int().min(60).max(100).default(95),
   /** 快捷回复文案: overrides by `nudge:key` (go-ahead:go / go-ahead:hold / keep-going:finish / keep-going:hold). */
   quickReplies: z.record(z.string().min(1).max(64), z.string().min(1).max(200)).default({}),
+  /** 卡片显示字段 (better-paseo FieldChip 对应物): which lines/chips a session card shows; a hidden field hides everywhere. */
+  cardFields: z.object({
+    path: z.boolean().default(true),
+    recap: z.boolean().default(true),
+    meta: z.boolean().default(true),
+    rate: z.boolean().default(true),
+    context: z.boolean().default(true),
+    cache: z.boolean().default(true),
+    heartbeats: z.boolean().default(true),
+    delegated: z.boolean().default(true),
+  }).prefault({}),
 });
 export const habitsSettings = defineSettings({ id: "habits", scope: "host", version: 1, schema: habitsSettingsSchema });
 export type HabitsSettings = z.output<typeof habitsSettingsSchema>;
+export type CardFields = HabitsSettings["cardFields"];
 export const HABITS_DEFAULTS: HabitsSettings = habitsSettingsSchema.parse({});
 
 /** 稍后处理时长 as words: 「1 小时」. Options are whole hours or minutes, so no fractions show. */

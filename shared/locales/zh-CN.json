@@ -3201,6 +3201,15 @@
     "title": "看板预览",
     "hint": "示例数据按当前设置实时呈现；改下面的选项，预览立即生效",
     "columns": "双列看板",
-    "list": "单列列表"
+    "list": "单列列表",
+    "cardFields": "卡片字段",
+    "fieldPath": "路径",
+    "fieldRecap": "每轮小结",
+    "fieldMeta": "模型行",
+    "fieldRate": "输出速率",
+    "fieldContext": "上下文",
+    "fieldCache": "缓存倒计时",
+    "fieldHeartbeats": "心跳",
+    "fieldDelegated": "委派来源"
   }
 }

@@ -3429,6 +3429,15 @@
     "title": "Board preview",
     "hint": "Sample data rendered with your current settings; options below apply live",
     "columns": "Board (two columns)",
-    "list": "Single list"
+    "list": "Single list",
+    "cardFields": "Card fields",
+    "fieldPath": "Path",
+    "fieldRecap": "Recap",
+    "fieldMeta": "Model line",
+    "fieldRate": "Output rate",
+    "fieldContext": "Context",
+    "fieldCache": "Cache countdown",
+    "fieldHeartbeats": "Heartbeats",
+    "fieldDelegated": "Delegated from"
   }
 }
