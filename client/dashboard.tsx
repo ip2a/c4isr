@@ -7,6 +7,7 @@ import { Text, View, type FlatList as NativeFlatList } from "react-native";
 import { usePaseo, useRpc, useSettings, type PluginSurfaceProps, type PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
 import { ScrollView, copyText, useToast } from "@getpaseo/plugin/client/react-native";
 import { useQueryClient } from "@tanstack/react-query";
+import { useInvalidateAttention } from "./attention-context";
 import { acknowledgement, applyArchiveReadOrigin, applyReadReceipt, completionReadState, heldBySnooze, isUnreadCompletion, knownCompletionAt, matchesAgentStatus, matchesStatus, stopUnseen, waitingKind, type AgentRecord, type AgentStatus } from "../shared/model";
 import { applyLiveExtras, threadAttention } from "../shared/attention";
 import { enrichAgents, type BackgroundState } from "../shared/background";
@@ -16,7 +17,7 @@ import { nextRangeChange, nextWindowExit, rangeSpanDays, withinRange, rangeLabel
 import type { AnalyticsSnapshot } from "../shared/analytics";
 import { decisionSignals } from "../shared/decision-signals";
 import { defaultObservatorySettings, activeSnoozeUntil, isCompletionSnoozed, nextSnoozeExpiry, snoozeToken, type CompletionSnooze, type ViewPreferences } from "../shared/preferences";
-import { setWorkflowDecision, type ReadReceipt } from "../shared/read-state";
+import { markCompletionUnread, setWorkflowDecision, type ReadReceipt } from "../shared/read-state";
 import type { StatsRange } from "../shared/stats";
 import { useObservatory } from "./use-observatory";
 import { telemetryQueryKey, useTelemetry } from "./use-telemetry";
@@ -279,6 +280,9 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   // v2 批量标记（规格 §4.2）：还没有任何人工决定、也不在待我处理认领里的顶层会话，先按已读显示（不写记录）。
   // 这里提供一次性批量落决定：范围就是当前看板范围，逐个按现行事件指纹确认——失败的会话留待重试。
   const decide = useRpc(setWorkflowDecision);
+  const markUnread = useRpc(markCompletionUnread);
+  const cache = useQueryClient();
+  const invalidateAttention = useInvalidateAttention();
   const undecided = useMemo(() => scoped.filter(agent => !agent.parentAgentId && !agent.archivedAt && canFileWorkflow(agent) && !hasWorkflowDecision(agent) && !hasPendingClaim(agent)), [scoped]);
   const markingAll = useRef(false);
   const holdAllUndecided = useCallback(async () => {
@@ -389,6 +393,20 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const openBreakdown = useCallback(() => breakdownRef.current(), []);
   const nextHarvest = (currentId: string) => { const start = harvestQueue.findIndex(item => item.id === currentId); for (let offset = 1; offset <= harvestQueue.length; offset++) { const index = (Math.max(0, start) + offset) % harvestQueue.length; const item = harvestQueue[index]!; const next = agents.find(agent => agent.id === item.id); if (item.id !== currentId && next && isUnreadCompletion(next) && !stopUnseen(next) && knownCompletionAt(next) === item.token && !isCompletionSnoozed(next, snoozes, Date.now())) { setQueuePosition(index); setSelectedId(item.id); return; } } setSelectedId(null); setHarvestQueue([]); toast.show(t("coreDashboard.allUnreadResultsInThisBatchHave"), { variant: "success" }); };
   // A result or a reply that asks you (待回复): the snooze is tied to it, a newer one shows again (opus-F1).
+  // 标为未读: plugin-local mark only (the host's native attention is already clear) — the round's dot and the
+  // 未读 filter come back; lanes never move. Lives in the card context menu; the hover row is workflow-only.
+  const markUnreadAgent = async (agent: AgentRecord) => {
+    try {
+      const answer = await markUnread({ agentId: agent.id });
+      if (answer.status === "unread" && answer.markedAt) {
+        cache.setQueryData(readReceiptQueryKey, (previous: { receipts: ReadReceipt[]; unreads?: Array<{ agentId: string; markedAt: string }>; error: string | null } | undefined) =>
+          ({ ...previous, receipts: (previous?.receipts ?? []).filter(item => item.agentId !== agent.id), unreads: [...(previous?.unreads ?? []).filter(item => item.agentId !== agent.id), { agentId: agent.id, markedAt: answer.markedAt! }], error: null }));
+        toast.show(answer.message, { variant: "success" });
+      } else toast.error(answer.message);
+      void cache.invalidateQueries({ queryKey: readReceiptQueryKey });
+      invalidateAttention(host.id);
+    } catch (error) { toast.error(error instanceof Error ? error.message : t("coreAgentDetail.couldNotSyncReadStatus")); }
+  };
   const snoozeAgent = async (agent: AgentRecord) => { const token = snoozeToken(agent); if (!token) return; await preferences.mutate({ snooze: { agentId: agent.id, completionAt: token, until: new Date(Date.now() + habits.snoozeMinutes * 60_000).toISOString() } }); toast.show(t("coreDashboard.snoozedFor1HourNewResultsWill", { value1: snoozeLabel(habits.snoozeMinutes) })); if (harvestQueue.length) nextHarvest(agent.id); };
   // From the 看板 hero: show exactly the sessions behind the tapped live count. Only local conditions change —
   // the global project/time stay (TODO 第二票: count the pills over the same ranged set as this landing list).
@@ -651,6 +669,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
         { key: "rename", label: t("coreAgentDetail.renameTitle"), icon: "Pencil", shortcut: "r", onPress: () => rename.open(cardAgent) },
         ...(cardAgent.activeTurnStartedAt ? [{ key: "stop", label: t("coreAgentDetail.stopTurn"), icon: "Square", tone: "danger" as const, shortcut: "s", onPress: stopCard }] : []),
         ...(preferences.ready && (isUnreadCompletion(cardAgent) || waitingKind(cardAgent) === "question") ? [{ key: "snooze", label: t("coreAgentDetail.snooze"), icon: "Clock3", shortcut: "z", onPress: () => { void snoozeAgent(cardAgent).catch(error => toast.error(error instanceof Error ? error.message : t("coreAgentDetail.couldNotSnooze"))); } }] : []),
+        ...(!cardAgent.archivedAt && readState === "read" ? [{ key: "unread", label: t("coreAgentDetail.markUnread"), icon: "RotateCcw", onPress: () => { void markUnreadAgent(cardAgent); } }] : []),
         ...(!cardAgent.archivedAt && (readState === "read" || (!ackKind && !cardAgent.activeTurnStartedAt)) ? [{ key: "archive", label: t("coreAgentDetail.archive"), icon: "Archive", shortcut: "a", onPress: () => { void paseo.agents.ref(cardAgent.id).archive().then(() => toast.show(t("coreAgentDetail.archived"), { variant: "success" })).catch(error => toast.error(error instanceof Error ? error.message : t("coreAgentDetail.couldNotArchiveTryAgain"))); } }] : []),
         copyRow("copy-id", t("coreAgentDetail.copyAgentId"), t("coreAgentDetail.agentIdCopied"), cardAgent.id, "i"),
         ...(cardAgent.title ? [copyRow("copy-title", t("coreAgentDetail.copyTitle"), t("coreAgentDetail.titleCopied"), cardAgent.title, "c")] : []),

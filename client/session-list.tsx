@@ -8,7 +8,7 @@ import { usePaseo, useRpc, useSettings, type PluginSurfaceProps } from "@getpase
 import { FlatList, Icon, useToast } from "@getpaseo/plugin/client/react-native";
 import { HABITS_DEFAULTS, habitsSettings } from "../shared/habits";
 import { acknowledgement, completionReadState, contextPressure, knownCompletionAt, ownTurnRunning, parentServerOf, type AgentRecord, type AgentTodo, type AgentTreeNode } from "../shared/model";
-import { markCompletionRead, markCompletionUnread, type ReadReceipt } from "../shared/read-state";
+import { markCompletionRead, type ReadReceipt } from "../shared/read-state";
 import { readReceiptQueryKey } from "./use-read-receipts";
 import { useInvalidateAttention } from "./attention-context";
 import { useWorkflowAction } from "./use-workflow-action";
@@ -177,12 +177,10 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
   // 悬停操作 (the tasks board's card footer): 标记已读 for an unread turn, 归档 for a quiet read one, 打开 always last.
   // The row keeps its height: the footer strip is reserved, buttons only fade in (4px drift) while hovered.
   const paseo = usePaseo(), toast = useToast(), queryCache = useQueryClient(), invalidateAttention = useInvalidateAttention();
-  const markRead = useRpc(markCompletionRead), markUnread = useRpc(markCompletionUnread);
-  const [busy, setBusy] = useState<"read" | "unread" | "archive" | null>(null);
+  const markRead = useRpc(markCompletionRead);
+  const [busy, setBusy] = useState<"read" | "archive" | null>(null);
   const readState = completionReadState(agent), ack = acknowledgement(agent, readState);
   const canRead = !marked && !!ack;
-  // 标为未读 puts a read row back in 需要处理: plugin-local mark (the host's native attention is already clear).
-  const canUnread = !marked && !agent.archivedAt && readState === "read";
   // 归档 is one button in both states: a read row archives as is; an unread one marks read (receipt first) and archives.
   // A session already 叉掉 or failed in Paseo has no receipt to leave (ack null) — archive alone is the whole job, same as Paseo's own ✕.
   const canArchive = !marked && !agent.archivedAt && !active && (readState === "read" || canRead || !ack);
@@ -192,7 +190,7 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
   // keeps its own button, the two concepts never do each other's job. Opening the session never files it.
   const workflow = useWorkflowAction(agent, { serverId, nativeRead: async () => (ack ? markReadCore() : true) });
   const canFile = !marked && workflow.canFile, canBack = !marked && workflow.canUnfile;
-  const showActions = !compact && (canRead || canFile || canBack || canUnread || canArchive || canOpen);
+  const showActions = !compact && (canRead || canFile || canBack || canArchive || canOpen);
   const openConversation = () => {
     if (!navigation?.openAgent) { onSelect(agent.id); return; }
     const failed = (error: unknown) => toast.error(t("coreDashboard.couldNotOpenSession", { value1: error instanceof Error ? error.message : t("coreDashboard.tryAgainLater") }));
@@ -215,21 +213,6 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
       if (serverId) invalidateAttention(serverId);
       return answer.status === "read";
     } catch (error) { toast.error(error instanceof Error ? error.message : t("coreAgentDetail.couldNotSyncReadStatus")); return false; }
-  };
-  const markUnreadOriginal = async () => {
-    if (!canUnread) return;
-    setBusy("unread");
-    try {
-      const answer = await markUnread({ agentId: agent.id });
-      if (answer.status === "unread" && answer.markedAt) {
-        queryCache.setQueryData(readReceiptQueryKey, (previous: { receipts: ReadReceipt[]; unreads?: Array<{ agentId: string; markedAt: string }>; error: string | null } | undefined) =>
-          ({ ...previous, receipts: (previous?.receipts ?? []).filter(item => item.agentId !== agent.id), unreads: [...(previous?.unreads ?? []).filter(item => item.agentId !== agent.id), { agentId: agent.id, markedAt: answer.markedAt! }], error: null }));
-        toast.show(answer.message, { variant: "success" });
-      } else toast.error(answer.message);
-      void queryCache.invalidateQueries({ queryKey: readReceiptQueryKey });
-      if (serverId) invalidateAttention(serverId);
-    } catch (error) { toast.error(error instanceof Error ? error.message : t("coreAgentDetail.couldNotSyncReadStatus")); }
-    finally { setBusy(null); }
   };
   // 归档 is one button in both states: a read row archives as is; an unread one marks read (receipt first), then archives.
   const archiveOriginal = async () => {
@@ -342,10 +325,6 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
           {canFile ? <Pressable accessibilityRole="button" accessibilityLabel={t("workflowActions.moveToHolding")} disabled={busy !== null || workflow.busy !== null} onPress={() => workflow.moveToHolding()} style={actionStyle}>
             <Icon name="CheckCheck" size={12} color={colors.foregroundMuted} />
             <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{t("workflowActions.moveToHolding")}</Text>
-          </Pressable> : null}
-          {canUnread ? <Pressable accessibilityRole="button" accessibilityLabel={t("coreAgentDetail.markUnread")} disabled={busy !== null} onPress={() => void markUnreadOriginal()} style={actionStyle}>
-            <Icon name="RotateCcw" size={12} color={colors.foregroundMuted} />
-            <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{t("coreAgentDetail.markUnread")}</Text>
           </Pressable> : null}
           {canBack ? <Pressable accessibilityRole="button" accessibilityLabel={t("workflowActions.backToPending")} disabled={workflow.busy !== null} onPress={() => void workflow.backToPending()} style={actionStyle}>
             <Icon name="RotateCcw" size={12} color={colors.foregroundMuted} />

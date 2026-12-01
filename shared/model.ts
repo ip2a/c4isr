@@ -582,8 +582,11 @@ export function normalizeAgent(source: AgentSource, options: { workspaceName?: s
   // Retained execution evidence is therefore more reliable for archived history.
   const beforeArchiveUpdate = archivedAt && timestamp(source.updatedAt) !== null && timestamp(source.updatedAt)! < timestamp(archivedAt)!
     ? validDate(source.updatedAt) : null;
+  // Activity = round evidence only (messages, turn bounds, attention). Host `updatedAt` is record-touch time —
+  // delegation child traffic, label writes and status flips all bump it, which let a 5h-completed delegated card
+  // float above a 2h one. The card shows the round time; the sort must use the same thing.
   const activity = archivedAt ? execution ?? beforeArchiveUpdate ?? validDate(source.createdAt)
-    : latestDate([source.updatedAt, execution, source.createdAt]);
+    : execution ?? validDate(source.createdAt);
   const cwd = text(source.cwd);
   const parent = text(source.parentAgentId) ?? text(labels["paseo.parent-agent-id"]);
   const checkout = options.project?.checkout ?? source.checkout;
