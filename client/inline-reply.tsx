@@ -1,18 +1,20 @@
 import { t } from "../shared/text";
 import { useEffect, useRef, useState } from "react";
-import { Text, View, type NativeSyntheticEvent, type TextInput as NativeTextInput, type TextInputKeyPressEventData } from "react-native";
+import { Pressable, Text, View, type NativeSyntheticEvent, type TextInput as NativeTextInput, type TextInputKeyPressEventData } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { usePaseo, useRpc } from "@getpaseo/plugin/client";
-import { TextInput, useToast } from "@getpaseo/plugin/client/react-native";
+import { Icon, TextInput, useToast } from "@getpaseo/plugin/client/react-native";
+import { useQuery } from "@tanstack/react-query";
 import { BUILTIN_SEND } from "../shared/steer";
 import { onItsWay, type DeferredView } from "../shared/deferred-rpc";
-import { Banner, Button, fontSize, radius, space } from "./kit";
+import { aria, Banner, Button, fontSize, hairline, hue, MetaLine, radius, Sheet, Skeleton, space, withAlpha } from "./kit";
 import { PaneLabel } from "./ui";
 import { useSteerableProviders } from "./insight-actions";
 import { DeferredList, useDeferredQueue } from "./deferred";
 import { SOURCES, ledgerNotice, messageKey, onItsWayLabel, rememberUnanswered, requestId, settleRequest, unansweredId } from "./deferred-state";
 import { checkSend, ledgerInput, outgoingMessage, sendChecked, type LedgerAnswer, type OutgoingMessage, type SendCheck, type SendConfirmation } from "./send-check";
 import { forkSend } from "../shared/fork-send";
+import { listProfiles, type ProfileSummary } from "../shared/profiles";
 import { isSlashCommand, type Consent, type SendPlan } from "./send-plan";
 import { SchedulePicker, scheduleWhen } from "./schedule-send";
 
@@ -40,6 +42,12 @@ export function InlineReply({ theme, agentId, agentTitle, compact = false, autoF
   const [text, setText] = useState(""), [busy, setBusy] = useState(false), [problem, setProblem] = useState<Problem | null>(null);
   const [check, setCheck] = useState<SendCheck | null>(null), [confirming, setConfirming] = useState<SendConfirmation | null>(null);
   const [scheduling, setScheduling] = useState(false);
+  // 快捷分支发送's target config: inherit this session's own, or run a configured agent profile (quick-switch).
+  const [forkProfile, setForkProfile] = useState<ProfileSummary | null>(null), [picking, setPicking] = useState(false);
+  const profileList = useRpc(listProfiles);
+  const profiles = useQuery({ queryKey: ["c4isr", "fork", "profiles"], enabled: picking, staleTime: 60_000, refetchOnWindowFocus: false, retry: 1,
+    queryFn: async () => (await profileList({})).profiles as ProfileSummary[] });
+  const violet = hue(theme, "violet");
   const message = useRef<OutgoingMessage | null>(null), slash = isSlashCommand(text), body = text.trim();
   const key = messageKey(SOURCES.reply, body);
   // Brief delay so the detail pane finishes laying out after a list tap (same as sheet fields). Focus without the
@@ -151,12 +159,12 @@ export function InlineReply({ theme, agentId, agentTitle, compact = false, autoF
   };
 
   // 快捷分支发送: forks the session and puts the draft there — this session and its ledger stay out of it entirely.
-  // An error keeps the text (a partial failure means the branch exists; the banner says where).
+  // An error keeps the text; the banner says what went wrong.
   const branch = async () => {
     if (!body || busy) return;
     setBusy(true); setProblem(null);
     try {
-      const result = await forkBranch({ agentId, text: body });
+      const result = await forkBranch({ agentId, text: body, ...(forkProfile ? { profileId: forkProfile.id } : {}) });
       if (result.error || !result.agentId) {
         setProblem({ tone: "danger", retry: false, message: result.error || t("secondaryResultView.forkFailed") });
         return;
@@ -232,6 +240,8 @@ export function InlineReply({ theme, agentId, agentTitle, compact = false, autoF
     <DeferredList theme={theme} queue={deferred} only={isInlineReply} compact={compact} />
     {scheduling && !locked ? <SchedulePicker theme={theme} compact={compact} busy={busy} onClose={() => setScheduling(false)} onPick={at => void schedule(at)} /> : null}
     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm, justifyContent: "flex-end" }}>
+      <Button theme={theme} tone="violet" variant="ghost" icon="UserRoundCog" size={compact ? "md" : "sm"} accessibilityLabel={t("secondaryResultView.forkPick")}
+        label={forkProfile?.name ?? t("secondaryResultView.forkTarget")} disabled={busy} testID="inline-reply-fork-target" onPress={() => setPicking(true)} />
       <Button theme={theme} tone="violet" variant="ghost" label={t("secondaryResultView.forkSend")} size={compact ? "md" : "sm"}
         disabled={busy || !body} testID="inline-reply-fork" onPress={() => void branch()} />
       <Button theme={theme} tone="sky" variant={scheduling ? "secondary" : "ghost"} label={t("secondaryResultView.scheduleSend")} size={compact ? "md" : "sm"}
@@ -244,5 +254,32 @@ export function InlineReply({ theme, agentId, agentTitle, compact = false, autoF
         <Button theme={theme} variant="primary" label={sendLabel} size={compact ? "md" : "sm"} busy={busy} disabled={!sendReady} testID="inline-reply-send" onPress={() => void send()} />
       )}
     </View>
+    {picking ? <Sheet title={t("secondaryResultView.forkPick")} open onClose={() => setPicking(false)}>
+      <Pressable accessibilityRole="radio" accessibilityLabel={t("secondaryResultView.forkTarget")} {...aria({ checked: !forkProfile })}
+        onPress={() => { setForkProfile(null); setPicking(false); }}
+        style={state => forkRow({ selected: !forkProfile, pressed: state.pressed, violet, colors })}>
+        <Icon name={!forkProfile ? "CircleCheck" : "Circle"} size={16} color={!forkProfile ? violet : colors.foregroundMuted} />
+        <Text style={{ flexGrow: 1, color: colors.foreground, fontSize: fontSize.small, fontWeight: !forkProfile ? "700" : "500" }}>{t("secondaryResultView.forkTarget")}</Text>
+      </Pressable>
+      {profiles.isPending ? <Skeleton theme={theme} rows={2} /> : null}
+      {profiles.error ? <Banner theme={theme} tone="danger" message={t("coreHandoverSheet.couldNotLoadProfiles", { value1: profiles.error.message })} /> : null}
+      {profiles.data && !profiles.data.length ? <Banner theme={theme} tone="warning" message={t("coreHandoverSheet.noProfilesOnThisHostYetAdd")} /> : null}
+      {(profiles.data ?? []).map(profile => {
+        const selected = profile.id === forkProfile?.id;
+        return <Pressable key={profile.id} accessibilityRole="radio" accessibilityLabel={profile.name} {...aria({ checked: selected })}
+          onPress={() => { setForkProfile(profile); setPicking(false); }} style={state => forkRow({ selected, pressed: state.pressed, violet, colors })}>
+          <Icon name={selected ? "CircleCheck" : "Circle"} size={16} color={selected ? violet : colors.foregroundMuted} />
+          <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, gap: 2 }}>
+            <Text numberOfLines={1} style={{ color: colors.foreground, fontSize: fontSize.small, fontWeight: selected ? "700" : "500" }}>{profile.name}</Text>
+            <MetaLine theme={theme} parts={[profile.provider, profile.model, profile.modeId ? t("coreHandoverSheet.mode", { value1: profile.modeId }) : null]} />
+          </View>
+        </Pressable>;
+      })}
+    </Sheet> : null}
   </View>;
 }
+
+/** One pickable row of the fork-target sheet: the selected one gets the violet ring, like 交给另一个 Provider's list. */
+const forkRow = ({ selected, pressed, violet, colors }: { selected: boolean; pressed: boolean; violet: string; colors: PluginTheme["colors"] }) =>
+  ({ flexDirection: "row" as const, alignItems: "center" as const, gap: space.sm, padding: space.sm, borderRadius: radius.md, borderWidth: selected ? 1.5 : hairline,
+    borderColor: selected ? violet : colors.border, backgroundColor: selected ? withAlpha(violet, 0.1) : pressed ? colors.surface1 : "transparent" });

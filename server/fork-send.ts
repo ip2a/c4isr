@@ -3,6 +3,7 @@ import type { PluginServerContext } from "@getpaseo/plugin/server";
 import type { PaseoAgentCreateOptions } from "./paseo-types";
 import { providerModelId } from "../shared/provider-model";
 import { forkSend, type ForkSendResult } from "../shared/fork-send";
+import { profileSummaries } from "./profiles";
 import type { ProviderBridge } from "./provider-subagents";
 
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
@@ -16,10 +17,11 @@ const FORK_CONTEXT_TIMEOUT_MS = 30_000;
  * transcript into a chat-history attachment, then a NEW agent is created with it and the draft as its first prompt,
  * so the fork gets a fresh provider sessionId that READS the history instead of RESUMING it. The earlier path
  * (`resume_agent_request`) re-opened the SAME provider sessionId: origin and every fork shared one transcript, and
- * each message bled into all the sibling branches.
+ * each message bled into all the sibling branches. With `profileId` the fork runs that configured agent profile
+ * (provider/model/mode/thinking/features) instead of the source's own setup — quick-switch to a configured agent.
  */
 export function registerForkSend(server: PluginServerContext, bridge: Pick<ProviderBridge, "request">): void {
-  server.handle(forkSend, async ({ agentId, text }, { paseo }) => {
+  server.handle(forkSend, async ({ agentId, text, profileId }, { paseo }) => {
     const fail = (error: string): ForkSendResult => ({ agentId: null, title: null, error });
     const snapshot = await paseo.agents.ref(agentId).refresh().catch(() => null);
     const agent = snapshot?.agent;
@@ -33,9 +35,18 @@ export function registerForkSend(server: PluginServerContext, bridge: Pick<Provi
       if (!forked.attachment || typeof forked.attachment !== "object") return fail(t("serverForkSend.m003"));
       attachment = forked.attachment as typeof attachment;
     } catch (error) { return fail(errorText(error)); }
-    // Same workspace when there is one (分叉到新标签页), else beside the source by cwd — never `parent`, whose
-    // wrapped first prompt hides the draft (see insight-runner). Provider, model, mode and thinking carry over.
-    const create = { config: { provider: providerModelId(agent.provider, agent.model), ...(agent.currentModeId ? { modeId: agent.currentModeId } : {}), ...(agent.thinkingOptionId ? { thinkingOptionId: agent.thinkingOptionId } : {}) }, title, prompt: text, attachments: [attachment] };
+    // Config comes from the picked profile when there is one, else the source's own. Never `parent` — its wrapped
+    // first prompt hides the draft (see insight-runner). Same workspace when there is one (分叉到新标签页).
+    let config: PaseoAgentCreateOptions["config"];
+    if (profileId) {
+      const profile = profileSummaries((await paseo.config.get()).config.agentProfiles).find(entry => entry.id === profileId);
+      if (!profile) return fail(t("serverForkSend.m004"));
+      config = { provider: providerModelId(profile.provider, profile.model), ...(profile.modeId ? { modeId: profile.modeId } : {}),
+        ...(profile.thinkingOptionId ? { thinkingOptionId: profile.thinkingOptionId } : {}), ...(profile.featureValues ? { featureValues: profile.featureValues } : {}) };
+    } else {
+      config = { provider: providerModelId(agent.provider, agent.model), ...(agent.currentModeId ? { modeId: agent.currentModeId } : {}), ...(agent.thinkingOptionId ? { thinkingOptionId: agent.thinkingOptionId } : {}) };
+    }
+    const create = { config, title, prompt: text, attachments: [attachment] };
     try {
       const handle = agent.workspaceId
         ? await paseo.workspaces.ref(agent.workspaceId).agents.create(create)

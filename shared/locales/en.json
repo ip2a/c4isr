@@ -618,6 +618,9 @@
     "forExampleUnreadPaymentProjectResults": "For example: unread payment project results",
     "saveView": "Save view",
     "reset": "Reset",
+    "resetProjectAndTime": "Reset project & time",
+    "projectAndTime": "Project & time",
+    "loadedSessionCountsOnly": "Counts here are the sessions loaded so far, not lifetime totals",
     "done": "Done",
     "projects": "Projects",
     "allProjects": "All projects",
@@ -1305,7 +1308,9 @@
     "sendWithEnter": "Send · Enter",
     "scheduleSend": "Send later",
     "forkSend": "Fork send",
+    "forkTarget": "Inherit this session",
     "forkSent": "Forked to \"{value1}\" and sent",
+    "forkPick": "Which profile should the branch run?",
     "forkFailed": "Fork send failed"
   },
   "secondaryScheduleBoard": {
@@ -1538,6 +1543,7 @@
   "secondarySessionColumns": {
     "emptyAttention": "No sessions need you",
     "emptyRunning": "Nothing is running",
+    "emptyRecent": "No recent sessions",
     "emptyFiltered": "No sessions match the current filters",
     "recentLimit": "Showing the {count} most recent threads",
     "expandRecent": "Show recent",
@@ -2314,7 +2320,8 @@
   "serverForkSend": {
     "m001": "Session not found. It may have been closed.",
     "m002": "An archived session cannot fork a branch. Restore it first.",
-    "m003": "This session has no conversation record to branch from."
+    "m003": "This session has no conversation record to branch from.",
+    "m004": "That profile no longer exists. It may have been deleted."
   },
   "serverInsightAnalysis": {
     "m001": "At least {turnsNeeded} user turns are required. The visible trajectory has only {turnCount}.",
@@ -3163,6 +3170,7 @@
     "m001": "24 hours",
     "m002": "Past 7 days",
     "m003": "Past 30 days",
+    "m005": "Past 90 days",
     "m004": "All time"
   },
   "sharedTimelineFind": {
@@ -3371,6 +3379,7 @@
     "range24h": "Last 24 hours",
     "range7d": "Last 7 days",
     "range30d": "Last 30 days",
+    "range90d": "Last 90 days",
     "rangeAll": "All",
     "defaultSort": "Default sort",
     "sortAttention": "Needs you first",
@@ -3379,7 +3388,11 @@
     "viewTree": "Tree (with subagents)",
     "viewList": "List",
     "recentThreads": "Recent fold limit",
-    "recentThreadsHint": "At most this many top-level threads in the board's Recent fold",
+    "recentThreadsHint": "At most this many top-level threads in the board's Recent fold (no limit when Recent is its own column)",
+    "recentColumn": "Recent layout",
+    "recentColumnHint": "Recent as a third standing column, or folded at the tail of Needs you",
+    "recentFold": "Folded under Needs you",
+    "recentAsColumn": "Its own column",
     "contextHigh": "Context amber threshold",
     "contextCritical": "Context red threshold",
     "contextHint": "How full a session's context gets before the warning tightens",

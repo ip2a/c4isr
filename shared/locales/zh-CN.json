@@ -558,6 +558,9 @@
     "forExampleUnreadPaymentProjectResults": "例如：支付项目未读",
     "saveView": "保存视图",
     "reset": "重置",
+    "resetProjectAndTime": "重置项目与时间",
+    "projectAndTime": "项目与时间",
+    "loadedSessionCountsOnly": "这里的数量是当前已加载的会话数，不是历史总数",
     "done": "完成",
     "projects": "项目",
     "allProjects": "全部项目",
@@ -1203,7 +1206,9 @@
     "sendWithEnter": "发送 · Enter",
     "scheduleSend": "定时发送",
     "forkSend": "快捷分支发送",
+    "forkTarget": "沿用本会话",
     "forkSent": "已分支到「{value1}」并发送",
+    "forkPick": "分支到哪个配置？",
     "forkFailed": "分支发送失败"
   },
   "secondaryScheduleBoard": {
@@ -1412,6 +1417,7 @@
   "secondarySessionColumns": {
     "emptyAttention": "暂无需要处理的会话",
     "emptyRunning": "暂无执行中的会话",
+    "emptyRecent": "暂无最近的会话",
     "emptyFiltered": "当前筛选下无匹配会话",
     "recentLimit": "仅显示最近 {count} 个线程",
     "expandRecent": "展开最近",
@@ -2101,7 +2107,8 @@
   "serverForkSend": {
     "m001": "找不到这个会话，可能已被关闭。",
     "m002": "已归档的会话不能分支，请先还原它。",
-    "m003": "这个会话没有可以分支的会话记录。"
+    "m003": "这个会话没有可以分支的会话记录。",
+    "m004": "这个配置档案不存在，可能已被删除。"
   },
   "serverInsightAnalysis": {
     "m001": "至少需要 {turnsNeeded} 轮用户交互，当前可见轨迹只有 {turnCount} 轮。",
@@ -2929,6 +2936,7 @@
     "m001": "24 小时",
     "m002": "最近 7 天",
     "m003": "最近 30 天",
+    "m005": "最近 90 天",
     "m004": "全部时间"
   },
   "sharedTimelineFind": {
@@ -3134,6 +3142,7 @@
     "range24h": "近 24 小时",
     "range7d": "近 7 天",
     "range30d": "近 30 天",
+    "range90d": "近 90 天",
     "rangeAll": "全部",
     "defaultSort": "默认排序",
     "sortAttention": "需要处理优先",
@@ -3142,7 +3151,11 @@
     "viewTree": "树形（含子 Agent）",
     "viewList": "列表",
     "recentThreads": "「最近」折叠条数",
-    "recentThreadsHint": "需要处理列尾「最近」段最多展示的线程数",
+    "recentThreadsHint": "需要处理列尾「最近」段最多展示的线程数（「最近」单独成列时不限条数）",
+    "recentColumn": "「最近」列布局",
+    "recentColumnHint": "「最近」单独成为第三条立柱，或折在「需要处理」列尾",
+    "recentFold": "折叠在需要处理列尾",
+    "recentAsColumn": "单独一列",
     "contextHigh": "上下文标黄阈值",
     "contextCritical": "上下文标红阈值",
     "contextHint": "会话上下文用量到达多少时提醒变紧",
