@@ -252,9 +252,10 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
   const actionStyle = (state: { pressed?: boolean }) => ({ flexDirection: "row" as const, alignItems: "center" as const, gap: 4, paddingVertical: 4, opacity: state.pressed ? 0.6 : 1 });
   const pressedHot = (state: { pressed?: boolean; hovered?: boolean }) => !!state.pressed;
   // Hover rides native `onMouseEnter/Leave` (forwarded by RN-web's View; `onHoverIn` only exists on Pressable, so it
-  // never fired on a plain View). Touch web lacks `(hover: hover)` — skip the handlers there so a tap can't stick them.
+  // never fired on a plain View). Skip only on genuine touch surfaces; hybrids that report `hover: none` but carry a
+  // fine pointer (touch webviews + mouse, iPad + trackpad) still get handlers — a mouse there worked pre-1b6a761.
   const media = (globalThis as { matchMedia?: (query: string) => { matches: boolean } }).matchMedia;
-  const hoverable = Platform.OS !== "web" || (media?.("(hover: hover)").matches ?? true);
+  const hoverable = Platform.OS !== "web" || !media || ["(hover: hover)", "(any-hover: hover)", "(any-pointer: fine)"].some(q => media(q).matches);
   const hoverHandlers = hoverable ? { onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false) } : undefined;
   return <View ref={bindCard} style={{ marginBottom: space.sm, ...(depth ? { marginLeft: 16 + (depth - 1) * 22, paddingLeft: 6, borderLeftWidth: hairline, borderLeftColor: colors.border } : undefined) }}>
     {/* One card shell wraps the row, the 子 Agent toggle and the hover actions (sibling buttons — web must not nest them).
@@ -338,7 +339,7 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
       {showActions ? <View style={{ minHeight: 34, paddingHorizontal: space.md, paddingBottom: space.xs + 1, justifyContent: "flex-end" }}>
         <Animated.View style={{ pointerEvents: hover ? "auto" : "none", flexDirection: "row", justifyContent: "flex-end", alignItems: "center", columnGap: space.lg,
           opacity: rise, transform: [{ translateY: rise.interpolate({ inputRange: [0, 1], outputRange: [4, 0] }) }] }}>
-          {canRead || canFile ? <Pressable accessibilityRole="button" accessibilityLabel={t("workflowActions.moveToHolding")} disabled={busy !== null || workflow.busy !== null} onPress={() => workflow.moveToHolding()} style={actionStyle}>
+          {canFile ? <Pressable accessibilityRole="button" accessibilityLabel={t("workflowActions.moveToHolding")} disabled={busy !== null || workflow.busy !== null} onPress={() => workflow.moveToHolding()} style={actionStyle}>
             <Icon name="CheckCheck" size={12} color={colors.foregroundMuted} />
             <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{t("workflowActions.moveToHolding")}</Text>
           </Pressable> : null}
