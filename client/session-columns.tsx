@@ -8,6 +8,7 @@ import { columnGeometry, RECENT_THREAD_LIMIT, SESSION_COLUMN } from "../shared/d
 import { GroupHeader, SessionRowItem, groupTitles, mixHex, type SessionItem } from "./session-list";
 import { aria, fontSize, hairline, isDarkTheme, radius, space, webTransition } from "./kit";
 import { Breathe, useReducedMotion } from "./motion";
+import { Spinner, hueColor } from "./status";
 import { useHostLabels } from "./hosts";
 import type { WindowPoint } from "./web";
 import type { HeartbeatSummary } from "../shared/schedules";
@@ -127,21 +128,51 @@ function SkeletonCard({ theme, index }: { theme: PluginTheme; index: number }) {
   </View>;
 }
 
-function Column({ group, title, threads, rows, empty, footer, env, claim, extraData, width, flex, ready = true }: {
+function Column({ group, title, threads, rows, empty, footer, env, claim, extraData, width, flex, ready = true, collapsed = false, onToggleCollapsed }: {
   group: "attention" | "running" | "recent"; title: string; threads: number; rows: RowItem[]; empty: string; footer?: ReactElement | null; env: RowEnv;
   claim: (id: string) => boolean; extraData: string; width?: number; flex?: boolean;
   /** 首轮数据未就绪：画三张呼吸骨架卡，不画「空」文案（空是结论，骨架是进行时）。 */
   ready?: boolean;
+  /** 泳道折叠（better-paseo 移植）：true 时整列收成 40px 竖条，点竖条展开。 */
+  collapsed?: boolean;
+  /** 折叠按钮（列头右侧）与竖条的共同开关。 */
+  onToggleCollapsed?: () => void;
 }) {
   const { theme } = env;
   const { colors } = theme;
+  const dark = isDarkTheme(theme);
   // Linear 泳道面板（better-paseo boardPalette 定值）：亮色取 surface1↔surface2 中点（比 surface1 深半档，
   // 白卡浮得上），暗色 surface1；面板圆角、overflow 裁掉卡片阴影出界。
-  const panel = isDarkTheme(theme) ? colors.surface1 : mixHex(colors.surface1, colors.surface2, 0.5);
+  const panel = dark ? colors.surface1 : mixHex(colors.surface1, colors.surface2, 0.5);
+  const iconColor = group === "recent" ? colors.foregroundMuted : hueColor(theme, group === "attention" ? "warn" : "run");
+  const titleColor = group === "recent" ? colors.foregroundMuted : hueColor(theme, group === "attention" ? "warn" : "run", "text");
+  if (collapsed) {
+    // 折叠竖条（better-paseo LANES.collapsed = 40）：整条是一个可点按钮，hover 只给阴影（卡片同款），按下微热。
+    const stripHot = mixHex(panel, colors.foreground, dark ? 0.06 : 0.04);
+    return <View style={[{ width: 40, minHeight: 0, borderRadius: radius.sm, backgroundColor: panel, overflow: "hidden" }, flex ? { flex: 1 } : undefined]}>
+      <Pressable accessibilityRole="button" accessibilityLabel={t("secondarySessionColumns.expandColumn", { value1: title })} onPress={onToggleCollapsed}
+        style={state => ({ flex: 1, alignItems: "center", gap: space.sm, paddingTop: space.sm + 4, paddingBottom: space.sm + 4,
+          backgroundColor: (state as { pressed?: boolean }).pressed ? stripHot : "transparent",
+          boxShadow: (state as { hovered?: boolean }).hovered ? `0px 2px 6px rgba(0, 0, 0, ${dark ? 0.38 : 0.14})` : undefined, ...webTransition })}>
+        {group === "running" ? <Spinner size={12} color={iconColor} active={threads > 0} /> : <Icon name={group === "attention" ? "BellRing" : "History"} size={12} color={iconColor} />}
+        {/* CJK 列名竖排：宽度收到一个字，自然一字一行（竞品 VerticalLabel 的拉丁旋转用不上）。 */}
+        <Text numberOfLines={6} style={{ width: fontSize.meta + 1, fontSize: fontSize.meta, lineHeight: 18, fontWeight: "600", textAlign: "center", color: titleColor }}>{title}</Text>
+        {ready ? <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontVariant: ["tabular-nums"] }}>{threads}</Text> : null}
+      </Pressable>
+    </View>;
+  }
   // better-paseo 定值（FlatList）：首屏 8 张、每批补 4 张——一次 mount 二十张不可见卡在切换帧上卡出一个 60 ms 长帧（iPad 实测）。
   return <View style={[{ minHeight: 0, borderRadius: radius.sm, backgroundColor: panel, overflow: "hidden", paddingTop: space.xs, paddingHorizontal: space.xs },
     flex ? { flex: 1 } : { width }]}>
-    <GroupHeader theme={theme} group={group} title={title} count={threads} />
+    <View style={{ position: "relative" }}>
+      <GroupHeader theme={theme} group={group} title={title} count={threads} />
+      <Pressable accessibilityRole="button" accessibilityLabel={t("secondarySessionColumns.collapseColumn", { value1: title })} onPress={onToggleCollapsed}
+        style={state => ({ position: "absolute", top: space.sm, right: space.xs + 2, width: 24, height: 24, borderRadius: 6, alignItems: "center", justifyContent: "center",
+          backgroundColor: (state as { pressed?: boolean }).pressed ? mixHex(panel, colors.foreground, dark ? 0.08 : 0.05) : "transparent",
+          boxShadow: (state as { hovered?: boolean }).hovered ? `0px 2px 6px rgba(0, 0, 0, ${dark ? 0.38 : 0.14})` : undefined, ...webTransition })}>
+        <Icon name="FoldHorizontal" size={14} color={colors.foregroundMuted} />
+      </Pressable>
+    </View>
     {!ready ? <Breathe>
       <View style={{ paddingTop: space.xs, paddingBottom: space.sm, gap: space.sm }}>
         {[0, 1, 2].map(index => <SkeletonCard key={index} theme={theme} index={index} />)}
@@ -180,6 +211,13 @@ export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, c
   const { colors } = theme;
   const [width, setWidth] = useState(0);
   const [recentOpen, setRecentOpen] = useState(true);
+  // 泳道折叠（better-paseo 移植）：会话内状态，重载即忘；要跨会话记忆再进 habits。
+  const [foldedColumns, setFoldedColumns] = useState<ReadonlySet<"running" | "attention" | "recent">>(() => new Set());
+  const toggleColumn = useCallback((group: "running" | "attention" | "recent") => setFoldedColumns(current => {
+    const next = new Set(current);
+    if (next.has(group)) next.delete(group); else next.add(group);
+    return next;
+  }), []);
   const rows = useRef<Map<string, PressableRef>>(new Map());
   useImperativeHandle(ref, () => ({
     focusRow: (agentId: string) => { const node = rows.current.get(agentId) as { focus?: () => void } | undefined; node?.focus?.(); },
@@ -201,20 +239,20 @@ export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, c
       onToggle={() => setRecentOpen(value => !value)} env={env} limit={recentLimit} undecided={undecided} onMarkUndecided={onMarkUndecided} />
     : null;
   const recentColumnView = (fit: { flex?: boolean; width?: number }) => recentColumn
-    ? <Column group="recent" title={groupTitles.recent} threads={columns.threads.recent} rows={columns.recent} empty={emptyOf("recent")} footer={undecided && onMarkUndecided ? <UndecidedHint theme={theme} count={undecided} onMark={onMarkUndecided} /> : null} {...fit} {...shared} />
+    ? <Column group="recent" title={groupTitles.recent} threads={columns.threads.recent} rows={columns.recent} empty={emptyOf("recent")} footer={undecided && onMarkUndecided ? <UndecidedHint theme={theme} count={undecided} onMark={onMarkUndecided} /> : null} collapsed={foldedColumns.has("recent")} onToggleCollapsed={() => toggleColumn("recent")} {...fit} {...shared} />
     : null;
   const shared = { env, claim, extraData, ready };
   // 页面即 surface0，层次交给泳道面板（Linear 式）；亮色 surface1 与白卡几乎不可分，弃用。
   return <View onLayout={onLayout} style={{ flex: 1, minHeight: 0, backgroundColor: colors.surface0 }}>
     {geometry.sideBySide
       ? <View style={{ flex: 1, minHeight: 0, flexDirection: "row", gap: space.sm, paddingHorizontal: SESSION_COLUMN.inset }}>
-        <Column group="running" title={groupTitles.running} threads={columns.threads.running} rows={columns.running} empty={emptyOf("running")} flex {...shared} />
-        <Column group="attention" title={groupTitles.attention} threads={columns.threads.attention} rows={columns.attention} empty={emptyOf("attention")} footer={recent} flex {...shared} />
+        <Column group="running" title={groupTitles.running} threads={columns.threads.running} rows={columns.running} empty={emptyOf("running")} collapsed={foldedColumns.has("running")} onToggleCollapsed={() => toggleColumn("running")} flex {...shared} />
+        <Column group="attention" title={groupTitles.attention} threads={columns.threads.attention} rows={columns.attention} empty={emptyOf("attention")} footer={recent} collapsed={foldedColumns.has("attention")} onToggleCollapsed={() => toggleColumn("attention")} flex {...shared} />
         {recentColumnView({ flex: true })}
       </View>
       : <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={{ flexDirection: "row", gap: space.sm, paddingHorizontal: SESSION_COLUMN.inset, minHeight: "100%" }}>
-        <Column group="running" title={groupTitles.running} threads={columns.threads.running} rows={columns.running} empty={emptyOf("running")} width={geometry.columnWidth} {...shared} />
-        <Column group="attention" title={groupTitles.attention} threads={columns.threads.attention} rows={columns.attention} empty={emptyOf("attention")} footer={recent} width={geometry.columnWidth} {...shared} />
+        <Column group="running" title={groupTitles.running} threads={columns.threads.running} rows={columns.running} empty={emptyOf("running")} collapsed={foldedColumns.has("running")} onToggleCollapsed={() => toggleColumn("running")} width={geometry.columnWidth} {...shared} />
+        <Column group="attention" title={groupTitles.attention} threads={columns.threads.attention} rows={columns.attention} empty={emptyOf("attention")} footer={recent} collapsed={foldedColumns.has("attention")} onToggleCollapsed={() => toggleColumn("attention")} width={geometry.columnWidth} {...shared} />
         {recentColumnView({ width: geometry.columnWidth })}
       </ScrollView>}
   </View>;

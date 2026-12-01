@@ -1543,6 +1543,8 @@
     "recentLimit": "Showing the {count} latest held threads",
     "expandRecent": "Show holding box",
     "collapseRecent": "Hide holding box",
+    "collapseColumn": "Collapse {value1}",
+    "expandColumn": "Expand {value1}",
     "undecidedHint": "{count} sessions have no holding decision yet; they show here for now",
     "markUndecided": "Hold all",
     "markUndecidedDone": "Moved {count} sessions to the holding box",

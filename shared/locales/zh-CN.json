@@ -1426,6 +1426,8 @@
     "recentLimit": "仅显示前 {count} 个暂存线程",
     "expandRecent": "展开暂存箱",
     "collapseRecent": "收起暂存箱",
+    "collapseColumn": "收起{value1}",
+    "expandColumn": "展开{value1}",
     "undecidedHint": "{count} 个会话还没有暂存记录，先显示在这里",
     "markUndecided": "全部暂存",
     "markUndecidedDone": "已暂存 {count} 个会话",
