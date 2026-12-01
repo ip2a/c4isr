@@ -219,13 +219,11 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
 
   // A question is answered and a plan read in the conversation itself (opus-F12).
   const open: Action | null = navigation ? { key: "open", label: waiting === "question" ? t("coreAgentDetail.answer") : waiting === "plan" ? t("coreAgentDetail.viewPlan") : pending ? t("coreAgentDetail.reviewApproval") : t("coreAgentDetail.openSession"), icon: "ArrowUpRight", onPress: openConversation } : null;
-  const read: Action | null = ackKind === "result" ? { key: onReadNext ? "next" : "read", label: workflow.canFile ? t(onReadNext ? "workflowActions.holdAndNext" : "workflowActions.moveToHolding") : t(onReadNext ? "coreAgentDetail.markReadAndNext" : "coreAgentDetail.markRead"), icon: onReadNext ? "ListChecks" : "Check", onPress: () => void acknowledge(!!onReadNext), busy: reading || workflow.busy === "hold", disabled: result.isPending }
+  const read: Action | null = ackKind === "result" ? { key: onReadNext ? "next" : "read", label: workflow.canFile ? t("workflowActions.moveToHolding") : t(onReadNext ? "coreAgentDetail.markReadAndNext" : "coreAgentDetail.markRead"), icon: onReadNext ? "ListChecks" : "Check", onPress: () => void acknowledge(!!onReadNext), busy: reading || workflow.busy === "hold", disabled: result.isPending }
     : ackKind === "question" ? { key: "read", label: t(workflow.canFile ? "workflowActions.moveToHolding" : "coreAgentDetail.markRead"), icon: "Check", onPress: () => void acknowledge(false), busy: reading || workflow.busy === "hold", disabled: result.isPending }
     : ackKind === "problem" ? { key: "read", label: t("coreAgentDetail.gotIt"), icon: "Check", onPress: () => void acknowledge(false), busy: reading || workflow.busy === "hold" } : null;
   // A session already 叉掉/failed in Paseo has no receipt to leave (ackKind null) — archive alone, the same as Paseo's own ✕.
   const archive: Action | null = !agent.archivedAt && (readState === "read" || !ackKind && !agent.activeTurnStartedAt) ? { key: "archive", label: t("coreAgentDetail.archive"), icon: "Archive", onPress: () => void archiveOriginal(), busy: archiving } : null;
-  // 未读 view: one tap = 已读 + 归档, for every unread kind. Reads first (waits for the result on screen, like 已读), archives only on success.
-  const readArchive: Action | null = !agent.archivedAt && !!ackKind ? { key: "read-archive", label: t("coreAgentDetail.readArchive"), icon: "Archive", onPress: () => { void acknowledge(false).then(ok => { if (ok) void archiveOriginal(); }); }, busy: reading || workflow.busy === "hold" || archiving, disabled: result.isPending && ackKind !== "problem" } : null;
   const restoreAction: Action | null = agent.archivedAt ? { key: "restore", label: restoring.restoring ? t("coreAgentDetail.restoring") : t("coreAgentDetail.restoreSession"), icon: "History", onPress: () => void restoreOriginal(), busy: restoring.restoring } : null;
   const snoozeAction: Action | null = (ackKind === "result" || ackKind === "question") && snooze ? { key: "snooze", label: t("coreAgentDetail.snooze"), icon: "Clock3", onPress: snooze } : null;
   // 暂存并搁置 lives in the detail, not on the board card: filing with a tag is a considered move, not a hover tap.
@@ -234,7 +232,7 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
   // 标为未读: a plugin-local mark (the host's native attention is already clear), so the row rejoins 需要处理 until read again.
   // 移回待我处理 (un-filing the workflow read) stays in the menus — the two concepts are independent.
   const unreadAction: Action | null = !agent.archivedAt && readState === "read" ? { key: "unread", label: t("coreAgentDetail.markUnread"), icon: "RotateCcw", onPress: () => void markUnreadOriginal(), busy: unreading } : null;
-  const ordered = (agent.archivedAt ? [restoreAction, open] : [open, read, shelveAction, readArchive, unreadAction, compact ? null : snoozeAction, archive]).filter((item): item is Action => !!item);
+  const ordered = (agent.archivedAt ? [restoreAction, open] : [open, read, shelveAction, unreadAction, compact ? null : snoozeAction, archive]).filter((item): item is Action => !!item);
   // Detail actions share the outlined secondary look (no filled accent); restore stays primary when it leads.
   const variantOf = (action: Action, _index: number): ButtonVariant => action.key === "restore" ? "primary" : "secondary";
   const menu: MenuAction[] = [
@@ -348,7 +346,7 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
     {renameSheet}
     {workflow.tagSheet(theme)}
   </View>;
-  const bottom = (agent.archivedAt ? [open, restoreAction] : read ? [read, readArchive, open] : readState === "read" ? [unreadAction, archive, open] : archive ? [archive, open] : [open]).filter((item): item is Action => !!item);
+  const bottom = (agent.archivedAt ? [open, restoreAction] : read ? [read, open] : readState === "read" ? [unreadAction, archive, open] : archive ? [archive, open] : [open]).filter((item): item is Action => !!item);
   return <View ref={bindHeader} testID="agent-detail" style={{ flex: 1, minHeight: 0 }}>
     <Toolbar theme={theme}>
       {onClose ? <IconButton theme={theme} icon="ChevronLeft" label={t("coreAgentDetail.backToList")} onPress={onClose} /> : null}

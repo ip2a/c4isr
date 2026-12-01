@@ -79,8 +79,7 @@
     "openSession": "Open session",
     "markReadAndNext": "Mark read and next",
     "markRead": "Mark read",
-    "readArchive": "Mark read & archive",
-    "gotIt": "Got it",
+        "gotIt": "Got it",
     "archive": "Archive",
     "restoring": "Restoring…",
     "restoreSession": "Restore session",
@@ -3415,7 +3414,6 @@
     "minutes": "{value1} minutes"
   },
   "workflowActions": {
-    "holdAndNext": "Hold and view next",
     "moveToHolding": "Move to holding box",
     "holdAndShelve": "Hold and tag as shelved",
     "backToPending": "Move back to Needs me",
