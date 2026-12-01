@@ -24,6 +24,7 @@
   "exclude": [
     "node_modules",
     "local/ref",
+    "参考项目",
     "preview",
     "preview-dist",
     "tests/*.spec.ts"
