@@ -35,7 +35,7 @@ export function SettingsPage({ theme, childCompletions, backgroundWorkspaces, re
     </View>;
   const sections = <>
     <LanguageSettings />
-    <HabitSettingsSection />
+    <HabitSettingsSection theme={theme} />
     <RecapSettingsSection theme={theme} />
     {switchRow(t("coreDashboard.countCompletedSubagentsAsNeedsAttention"), t("coreDashboard.offByDefaultTheParentAgentAlready"),
       t("coreDashboard.countCompletedSubagentsAsNeedingAttention"), childCompletions, onChildCompletions)}

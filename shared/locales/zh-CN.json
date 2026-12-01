@@ -3180,7 +3180,16 @@
     "replyGoAheadGo": "它在问要不要继续 —— 「继续」",
     "replyGoAheadHold": "它在问要不要继续 —— 「先别动」",
     "replyKeepGoingFinish": "它说接下来做什么 —— 「继续做完」",
-    "replyKeepGoingHold": "它说接下来做什么 —— 「先别动」"
+    "replyKeepGoingHold": "它说接下来做什么 —— 「先别动」",
+    "tagManager": "工作流标签",
+    "tagManagerHint": "「暂存并搁置」打默认标签；常驻标签在会话的「编辑标签」里一键打/摘；改名会同步到已打标的会话",
+    "tagName": "标签名",
+    "tagPinned": "常驻",
+    "tagDelete": "删除标签",
+    "tagDefault": "默认标签",
+    "tagDefaultHint": "「暂存并搁置」打这个标签",
+    "tagDuplicate": "已有同名标签",
+    "tagRenamed": "已更新 {value1} 个会话上的标签"
   },
   "sharedHabits": {
     "days": "{value1} 天",

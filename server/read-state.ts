@@ -5,8 +5,9 @@ import { join } from "node:path";
 import type { PaseoApi } from "./paseo-types";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { z } from "zod";
-import { archiveReadOriginSchema, getReadReceipts, markCompletionRead, markCompletionUnread, readReceiptSchema, setWorkflowDecision, unreadMarkSchema, workflowEntrySchema, type ArchiveReadOrigin, type MarkCompletionReadInput, type MarkCompletionReadResult, type MarkCompletionUnreadResult, type ReadReceipt, type ReadReceiptsResponse, type SetWorkflowDecisionInput, type SetWorkflowDecisionResult, type UnreadMark, type WorkflowEntry } from "../shared/read-state";
+import { archiveReadOriginSchema, getReadReceipts, markCompletionRead, markCompletionUnread, readReceiptSchema, setWorkflowDecision, renameWorkflowTag, unreadMarkSchema, workflowEntrySchema, type ArchiveReadOrigin, type MarkCompletionReadInput, type MarkCompletionReadResult, type MarkCompletionUnreadResult, type ReadReceipt, type ReadReceiptsResponse, type RenameWorkflowTagInput, type SetWorkflowDecisionInput, type SetWorkflowDecisionResult, type UnreadMark, type WorkflowEntry } from "../shared/read-state";
 import { canFileWorkflow, workflowToken } from "../shared/workflow";
+import { workflowTagLabel } from "../shared/workflow-tags";
 import { applyTelemetry, normalizeAgent, type AgentSource } from "../shared/model";
 import type { AgentTelemetry } from "../shared/telemetry";
 import { object } from "../shared/timeline";
@@ -124,6 +125,22 @@ export class ReadReceiptStore {
     });
     if (!ok) throw new Error(t("serverReadState.m003"));
     return { ...entry, tags: [...entry.tags] };
+  }
+  /** 标签改名：按显示名匹配（legacy shelved 与 搁置 同显），重写已存条目；不创建条目。revision 随内容重算，轮询端自动拿到。 */
+  async renameTag(from: string, to: string): Promise<number> {
+    await this.ready;
+    let renamed = 0;
+    const ok = await this.persist(() => {
+      const updated = new Map(this.workflows);
+      for (const [agentId, entry] of this.workflows) {
+        if (!entry.tags.some(tag => workflowTagLabel(tag) === from)) continue;
+        updated.set(agentId, { ...entry, tags: [...new Set(entry.tags.map(tag => workflowTagLabel(tag) === from ? to : tag))] });
+        renamed++;
+      }
+      return updated;
+    });
+    if (!ok) throw new Error(t("serverReadState.m003"));
+    return renamed;
   }
   /**
    * 轮次结束的待处理认领（turn-end 钩子）：插件亲眼看到一轮结束、还没有人工决定 → 记 null 认领，新一轮由此把
@@ -352,6 +369,7 @@ export function registerReadState(server: PluginServerContext, bridge: Pick<Prov
     if (!canFileWorkflow(record) || input.readToken !== workflowToken(record)) throw new Error(t("serverReadState.m015"));
     return { entry: await store.setWorkflow(input.agentId, { ...tags, readToken: input.readToken }) };
   });
+  server.handle(renameWorkflowTag, async (input: RenameWorkflowTagInput): Promise<{ renamed: number }> => ({ renamed: await store.renameTag(input.from, input.to) }));
   // 标为未读 is plugin-local: no host round-trip, no attention to raise back — the mark alone is the unread state.
   server.handle(markCompletionUnread, async (input): Promise<MarkCompletionUnreadResult> => {
     try {

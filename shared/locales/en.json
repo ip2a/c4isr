@@ -3408,7 +3408,16 @@
     "replyGoAheadGo": "It asks whether to go on — \"go\"",
     "replyGoAheadHold": "It asks whether to go on — \"hold\"",
     "replyKeepGoingFinish": "It says what it will do next — \"finish\"",
-    "replyKeepGoingHold": "It says what it will do next — \"hold\""
+    "replyKeepGoingHold": "It says what it will do next — \"hold\"",
+    "tagManager": "Workflow tags",
+    "tagManagerHint": "Hold-and-shelve files the default tag; pinned tags are one tap in a session's Edit tags; renames rewrite sessions carrying the tag",
+    "tagName": "Tag name",
+    "tagPinned": "Pinned",
+    "tagDelete": "Delete tag",
+    "tagDefault": "Default tag",
+    "tagDefaultHint": "The tag hold-and-shelve applies",
+    "tagDuplicate": "Tag already exists",
+    "tagRenamed": "Updated the tag on {value1} sessions"
   },
   "sharedHabits": {
     "days": "{value1} days",
