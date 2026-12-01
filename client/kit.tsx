@@ -21,6 +21,14 @@ export const fontSize = { meta: 12, small: 13, body: 14, content: 15, title: 16,
 export const radius = { sm: 6, md: 8, lg: 12, full: 999 } as const;
 export const control = { sm: 28, md: 32 } as const;
 export const hairline = Platform.OS === "web" ? 1 : StyleSheet.hairlineWidth;
+/**
+ * Web 状态色过渡（better-paseo 验证定值）：hover/选中/按压的 border、阴影、底色变化交给
+ * 合成器 120 ms ease-out，替代逐帧 JS 动画；native 无此机制，展开为空。
+ * 只挂纯样式切换的元素——同属性被 RN Animated 逐帧驱动的元素挂了会双重插值变糊。
+ */
+export const webTransition = (Platform.OS === "web"
+  ? { transitionProperty: "background-color, border-color, box-shadow, color, opacity", transitionDuration: "120ms", transitionTimingFunction: "ease-out" }
+  : {}) as ViewStyle;
 /** Extends 28–32 px controls to a comfortable touch target without changing their look. */
 const touchSlop = { top: 8, bottom: 8, left: 6, right: 6 };
 /**

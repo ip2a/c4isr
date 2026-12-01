@@ -19,7 +19,7 @@ import { RecapLine } from "./recap";
 import type { DashboardGroup, DashboardRow } from "../shared/dashboard-model";
 import { reasonLine, type AttentionPhase, type ReasonLine } from "../shared/attention";
 import type { HeartbeatSummary } from "../shared/schedules";
-import { HueDot, MetaLine, aria, fontSize, hairline, hueFor, isDarkTheme, radius, relativeTime, space } from "./kit";
+import { HueDot, MetaLine, aria, fontSize, hairline, hueFor, isDarkTheme, radius, relativeTime, space, webTransition } from "./kit";
 import { providerLine, readLabel, shortDuration, stateName } from "./ui";
 import { Pop, useChangeCount, useReducedMotion } from "./motion";
 import { LiveTimer, PhasePill, PhaseTag, SnoozeCountdown, Spinner, StatusGlyph, activePhases, clock, hueColor, phaseOf, phases, tint, tintAlpha, type Hue, type Phase } from "./status";
@@ -103,7 +103,7 @@ function rowReason(agent: AgentRecord, phase: Phase, now: number): ReasonLine | 
 }
 
 /** Mix two `#rgb`/`#rrggbb` colors (the tasks board's `borderStrong` = border stepped 35% toward a muted foreground). */
-function mixHex(a: string, b: string, amount: number): string {
+export function mixHex(a: string, b: string, amount: number): string {
   const parse = (hex: string) => { const raw = hex.replace(/^#/, ""); const full = raw.length === 3 ? raw.split("").map(c => c + c).join("") : raw; return [0, 2, 4].map(i => parseInt(full.slice(i, i + 2), 16)); };
   const from = parse(a), to = parse(b);
   const channel = (index: number) => Math.round(from[index]! + (to[index]! - from[index]!) * amount).toString(16).padStart(2, "0");
@@ -166,20 +166,14 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
   const sessionTitle = agent.title || t("secondarySessionList.unnamedAgent");
   const workspace = agent.workspaceName && agent.workspaceName !== agent.projectName ? agent.workspaceName : null;
   const pathParts = depth === 0 ? [agent.projectName, workspace].filter((part): part is string => !!part) : [];
-  // Light: white card on gray list. Dark: raised surface on the darker wash (shadcn-like card bounds).
-  const dark = isDarkTheme(theme), card = dark ? colors.surface1 : colors.surface0, cardHot = dark ? colors.surface2 : colors.surface1;
+  // Light: white card on the lane panel. Dark: raised surface2 card on the surface1 panel (Linear 卡片界线).
+  const dark = isDarkTheme(theme), card = dark ? colors.surface2 : colors.surface0,
+    cardHot = dark ? mixHex(colors.surface2, colors.foreground, 0.05) : colors.surface1;
   // 外壳 state: hover lifts the card the tasks board's way (`surfaceLift`): no fill — the line steps stronger and the
   // shadow rises; keyboard focus draws a muted outline. `!hover` keeps the pointer click (which focuses too) ring-free.
+  // 选中/按压底色走纯样式切换 + `webTransition`（外壳上不用 Animated 驱动颜色，否则 web 双重插值）。
   const [hover, setHover] = useState(false), [focused, setFocused] = useState(false);
-  // 选中底色 100 ms 过渡（审美定值）；reduced motion lands on the end state at once.
   const reduce = useReducedMotion();
-  const heat = useRef(new Animated.Value(selected ? 1 : 0)).current;
-  useEffect(() => {
-    if (reduce) { heat.setValue(selected ? 1 : 0); return; }
-    const animation = Animated.timing(heat, { toValue: selected ? 1 : 0, duration: 100, easing: Easing.out(Easing.quad), useNativeDriver: false });
-    animation.start();
-    return () => animation.stop();
-  }, [selected, reduce, heat]);
   // 悬停操作 (the tasks board's card footer): 标记已读 for an unread turn, 归档 for a quiet read one, 打开 always last.
   // The row keeps its height: the footer strip is reserved, buttons only fade in (4px drift) while hovered.
   const paseo = usePaseo(), toast = useToast(), queryCache = useQueryClient(), invalidateAttention = useInvalidateAttention();
@@ -265,16 +259,17 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
   return <View ref={bindCard} style={{ marginBottom: space.sm, ...(depth ? { marginLeft: 16 + (depth - 1) * 22, paddingLeft: 6, borderLeftWidth: hairline, borderLeftColor: colors.border } : undefined) }}>
     {/* One card shell wraps the row, the 子 Agent toggle and the hover actions (sibling buttons — web must not nest them).
         The shell owns the hover state: crossing between children keeps the footer out (no per-child flicker). */}
-    <Animated.View {...hoverHandlers} style={{ borderRadius: radius.md, borderWidth: hairline,
+    <View {...hoverHandlers} style={{ borderRadius: radius.md, borderWidth: hairline,
       borderColor: selected ? colors.foreground : hover ? mixHex(colors.border, colors.foregroundMuted, 0.35) : colors.border,
-      backgroundColor: heat.interpolate({ inputRange: [0, 1], outputRange: [card, cardHot] }), opacity: row.context ? 0.62 : 1, overflow: "hidden",
+      backgroundColor: selected ? cardHot : card, opacity: row.context ? 0.62 : 1, overflow: "hidden",
       // The tasks board's card shadow: a hair of rest shadow, rising to `0 2px 6px` on hover (no fill — the line carries it).
       boxShadow: hover ? `0px 2px 6px rgba(0, 0, 0, ${dark ? 0.38 : 0.14})` : `0px 1px 2px rgba(0, 0, 0, ${dark ? 0.18 : 0.06})`,
+      ...webTransition,
       ...(focused && !hover ? { outlineColor: colors.foregroundMuted, outlineWidth: hairline, outlineStyle: "solid", outlineOffset: 2 } : null) }}>
       <Pressable ref={pressRef} accessibilityRole="button" accessibilityLabel={t("secondarySessionList.view", { value1: sessionTitle, value2: stateName(agent), value3: marked ? t("secondarySessionList.awaitingArchive") : "" })} accessibilityState={{ selected }} {...aria({ selected })} onPress={() => onSelect(agent.id)}
         onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
         style={state => ({ paddingTop: space.sm + 2, paddingBottom: children > 0 || workflow.tags.length ? space.xs : space.sm + 2, paddingLeft: space.md, paddingRight: space.md,
-          backgroundColor: pressedHot(state as { pressed?: boolean; hovered?: boolean }) ? cardHot : "transparent" })}>
+          backgroundColor: pressedHot(state as { pressed?: boolean; hovered?: boolean }) ? cardHot : "transparent", ...webTransition })}>
         <View style={{ gap: space.xxs + 1 }}>
           {pathParts.length ? <Text numberOfLines={1} style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, lineHeight: 17, fontWeight: "400" }}>
             {pathParts.map((part, index) => <Text key={`${part}:${index}`}>{index ? " > " : ""}{part}</Text>)}
@@ -365,7 +360,7 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
           </Pressable> : null}
         </Animated.View>
       </View> : null}
-    </Animated.View>
+    </View>
     {workflow.tagSheet(theme)}
   </View>;
 });

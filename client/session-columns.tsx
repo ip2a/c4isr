@@ -5,8 +5,8 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { FlatList, Icon, ScrollView } from "@getpaseo/plugin/client/react-native";
 import { columnGeometry, RECENT_THREAD_LIMIT, SESSION_COLUMN } from "../shared/dashboard-model";
-import { GroupHeader, SessionRowItem, groupTitles, type SessionItem } from "./session-list";
-import { aria, fontSize, hairline, isDarkTheme, space } from "./kit";
+import { GroupHeader, SessionRowItem, groupTitles, mixHex, type SessionItem } from "./session-list";
+import { aria, fontSize, hairline, isDarkTheme, radius, space, webTransition } from "./kit";
 import { useReducedMotion } from "./motion";
 import { useHostLabels } from "./hosts";
 import type { WindowPoint } from "./web";
@@ -93,7 +93,7 @@ function UndecidedHint({ theme, count, onMark }: { theme: PluginTheme; count: nu
       {t("secondarySessionColumns.undecidedHint", { count })}
     </Text>
     <Pressable accessibilityRole="button" accessibilityLabel={t("secondarySessionColumns.markUndecided")} onPress={onMark}
-      style={state => ({ minHeight: 24, paddingHorizontal: space.sm - 2, borderRadius: 999, justifyContent: "center", borderWidth: hairline, borderColor: colors.border, backgroundColor: (state as { hovered?: boolean }).hovered ? colors.surface1 : "transparent" })}>
+      style={state => ({ minHeight: 24, paddingHorizontal: space.sm - 2, borderRadius: 999, justifyContent: "center", borderWidth: hairline, borderColor: colors.border, backgroundColor: (state as { hovered?: boolean }).hovered ? colors.surface1 : "transparent", ...webTransition })}>
       <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta }}>{t("secondarySessionColumns.markUndecided")}</Text>
     </Pressable>
   </View>;
@@ -104,7 +104,12 @@ function Column({ group, title, threads, rows, empty, footer, env, claim, extraD
   claim: (id: string) => boolean; extraData: string; width?: number; flex?: boolean;
 }) {
   const { theme } = env;
-  return <View style={[{ minHeight: 0 }, flex ? { flex: 1 } : { width }]}>
+  const { colors } = theme;
+  // Linear 泳道面板（better-paseo boardPalette 定值）：亮色取 surface1↔surface2 中点（比 surface1 深半档，
+  // 白卡浮得上），暗色 surface1；面板圆角、overflow 裁掉卡片阴影出界。
+  const panel = isDarkTheme(theme) ? colors.surface1 : mixHex(colors.surface1, colors.surface2, 0.5);
+  return <View style={[{ minHeight: 0, borderRadius: radius.sm, backgroundColor: panel, overflow: "hidden", paddingTop: space.xs, paddingHorizontal: space.xs },
+    flex ? { flex: 1 } : { width }]}>
     <GroupHeader theme={theme} group={group} title={title} count={threads} />
     <FlatList data={rows} keyExtractor={item => item.key} style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ paddingTop: space.xs, paddingBottom: space.xl }}
       initialNumToRender={18} maxToRenderPerBatch={20} windowSize={7} keyboardShouldPersistTaps="handled" extraData={extraData}
@@ -121,7 +126,7 @@ function Column({ group, title, threads, rows, empty, footer, env, claim, extraD
 /**
  * 方案 A 的会话板：左「执行中」右「待我处理」等宽竖排，列头（GroupHeader）钉在各自顶部；「暂存箱」默认折在待我处理
  * 列尾（使用习惯 recentColumn 开启时升为第三条立柱，使用习惯 recentThreads 只约束折叠形态）。可用宽度容不下全部
- * 320 px 列时板区横向滚动，单列不缩。列底亮色 surface1、暗色 surface0。
+ * 320 px 列时板区横向滚动，单列不缩。页面 surface0，各列为 Linear 式泳道面板（亮色 surface1↔surface2 中点、暗色 surface1）。
  */
 export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, columns, filtered, resetKey, now, selectedId, expanded, forceExpanded, signals, rates, heartbeats, recaps, recapsRevision, marked, serverId, navigation, recentLimit = RECENT_THREAD_LIMIT, recentColumn = false, undecided = 0, onMarkUndecided, onToggle, onSelect, onContext }: {
   theme: PluginTheme; columns: SessionColumnsData; filtered: boolean; resetKey: string; now: number; selectedId: string | null; expanded: ReadonlySet<string>;
@@ -162,7 +167,8 @@ export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, c
     ? <Column group="recent" title={groupTitles.recent} threads={columns.threads.recent} rows={columns.recent} empty={emptyOf("recent")} footer={undecided && onMarkUndecided ? <UndecidedHint theme={theme} count={undecided} onMark={onMarkUndecided} /> : null} {...fit} {...shared} />
     : null;
   const shared = { env, claim, extraData };
-  return <View onLayout={onLayout} style={{ flex: 1, minHeight: 0, backgroundColor: isDarkTheme(theme) ? colors.surface0 : colors.surface1 }}>
+  // 页面即 surface0，层次交给泳道面板（Linear 式）；亮色 surface1 与白卡几乎不可分，弃用。
+  return <View onLayout={onLayout} style={{ flex: 1, minHeight: 0, backgroundColor: colors.surface0 }}>
     {geometry.sideBySide
       ? <View style={{ flex: 1, minHeight: 0, flexDirection: "row", gap: space.sm, paddingHorizontal: SESSION_COLUMN.inset }}>
         <Column group="running" title={groupTitles.running} threads={columns.threads.running} rows={columns.running} empty={emptyOf("running")} flex {...shared} />
