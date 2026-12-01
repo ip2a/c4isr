@@ -128,6 +128,44 @@ function SkeletonCard({ theme, index }: { theme: PluginTheme; index: number }) {
   </View>;
 }
 
+/** 泳道折叠的宽度过渡（better-paseo useLaneWidth）：220ms cubic-bezier(0.2,0,0,1)，只动外层 clip，内容一次就位
+ * （卡片只布局一次，不逐帧重排）。只有折叠开关触发过渡（seq 变化），窗口缩放直接就位；中途反折从当前帧继续。
+ * 减少动效时不播。 */
+function useFoldWidth(target: number, seq: number): { width: number | Animated.Value; moving: boolean } {
+  const reduced = useReducedMotion();
+  const [seen, setSeen] = useState({ target, seq });
+  const [resize, setResize] = useState<{ from: number; to: number; id: number } | null>(null);
+  const now = useRef(target);
+  if (seen.seq !== seq || seen.target !== target) {
+    const easing = seen.seq !== seq && seq > 0 && !reduced;
+    setSeen({ target, seq });
+    setResize(easing ? { from: resize ? now.current : seen.target, to: target, id: (resize?.id ?? 0) + 1 } : null);
+  }
+  const value = useMemo(() => (resize ? new Animated.Value(resize.from) : null), [resize?.id]);
+  useEffect(() => {
+    if (!resize || !value) return;
+    now.current = resize.from;
+    const listener = value.addListener(({ value: width }) => { now.current = width; });
+    const animation = Animated.timing(value, { toValue: resize.to, duration: 220, easing: Easing.bezier(0.2, 0, 0, 1), useNativeDriver: false });
+    animation.start(({ finished }) => { if (finished) setResize(current => current === resize ? null : current); });
+    return () => { animation.stop(); value.removeListener(listener); };
+  }, [resize, value]);
+  return { width: value ?? target, moving: resize !== null };
+}
+
+/** 过渡中换入的内容淡入（better-paseo LaneSwap，160ms）：remount 决定是否播——只有折叠切换换入的才淡，重排不闪。 */
+function Swap({ fade, children }: { fade: boolean; children: ReactNode }) {
+  const play = useRef(fade).current;
+  const opacity = useRef(new Animated.Value(play ? 0 : 1)).current;
+  useEffect(() => {
+    if (!play) return;
+    const animation = Animated.timing(opacity, { toValue: 1, duration: 160, easing: Easing.bezier(0.2, 0, 0, 1), useNativeDriver: Platform.OS !== "web" });
+    animation.start();
+    return () => animation.stop();
+  }, [play, opacity]);
+  return <Animated.View style={{ flex: 1, minHeight: 0, opacity }}>{children}</Animated.View>;
+}
+
 function Column({ group, title, threads, rows, empty, footer, env, claim, extraData, width, flex, ready = true, collapsed = false, onToggleCollapsed }: {
   group: "attention" | "running" | "recent"; title: string; threads: number; rows: RowItem[]; empty: string; footer?: ReactElement | null; env: RowEnv;
   claim: (id: string) => boolean; extraData: string; width?: number; flex?: boolean;
@@ -146,25 +184,35 @@ function Column({ group, title, threads, rows, empty, footer, env, claim, extraD
   const panel = dark ? colors.surface1 : mixHex(colors.surface1, colors.surface2, 0.5);
   const iconColor = group === "recent" ? colors.foregroundMuted : hueColor(theme, group === "attention" ? "warn" : "run");
   const titleColor = group === "recent" ? colors.foregroundMuted : hueColor(theme, group === "attention" ? "warn" : "run", "text");
-  if (collapsed) {
-    // 折叠竖条（better-paseo LANES.collapsed = 40）：整条是一个可点按钮，hover 只给阴影（卡片同款），按下微热。
-    // 不给 flex：Yoga 里 flex-basis 0% 压过 width，竖条会被拉回半幅宽（宿主真机踩过，preview 的 RN-web 恰好反着遮住了）。
-    const stripHot = mixHex(panel, colors.foreground, dark ? 0.06 : 0.04);
-    return <View style={{ width: 40, minHeight: 0, borderRadius: radius.sm, backgroundColor: panel, overflow: "hidden" }}>
-      <Pressable accessibilityRole="button" accessibilityLabel={t("secondarySessionColumns.expandColumn", { value1: title })} onPress={onToggleCollapsed}
-        style={state => ({ flex: 1, alignItems: "center", gap: space.sm, paddingTop: space.sm + 4, paddingBottom: space.sm + 4,
-          backgroundColor: (state as { pressed?: boolean }).pressed ? stripHot : "transparent",
-          boxShadow: (state as { hovered?: boolean }).hovered ? `0px 2px 6px rgba(0, 0, 0, ${dark ? 0.38 : 0.14})` : undefined, ...webTransition })}>
-        {group === "running" ? <Spinner size={12} color={iconColor} active={threads > 0} /> : <Icon name={group === "attention" ? "BellRing" : "History"} size={12} color={iconColor} />}
-        {/* CJK 列名竖排：宽度收到一个字，自然一字一行（竞品 VerticalLabel 的拉丁旋转用不上）。 */}
-        <Text numberOfLines={6} style={{ width: fontSize.meta + 1, fontSize: fontSize.meta, lineHeight: 18, fontWeight: "600", textAlign: "center", color: titleColor }}>{title}</Text>
-        {ready ? <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontVariant: ["tabular-nums"] }}>{threads}</Text> : null}
-      </Pressable>
-    </View>;
-  }
+  // 折叠竖条（better-paseo LANES.collapsed = 40、gap 10、paddingVertical 11）：整条是一个可点按钮，hover 只给
+  // 阴影（卡片同款），按下微热；列名竖排 = 竞品 VerticalLabel 的 zh 路径，一字一个 Text。
+  const stripHot = mixHex(panel, colors.foreground, dark ? 0.06 : 0.04);
+  const strip = <Pressable accessibilityRole="button" accessibilityLabel={t("secondarySessionColumns.expandColumn", { value1: title })} onPress={onToggleCollapsed}
+    style={state => ({ flex: 1, width: 40, alignItems: "center", gap: 10, paddingVertical: 11,
+      backgroundColor: (state as { pressed?: boolean }).pressed ? stripHot : "transparent",
+      boxShadow: (state as { hovered?: boolean }).hovered ? `0px 2px 6px rgba(0, 0, 0, ${dark ? 0.38 : 0.14})` : undefined, ...webTransition })}>
+    {group === "running" ? <Spinner size={14} color={iconColor} active={threads > 0} /> : <Icon name={group === "attention" ? "BellRing" : "History"} size={14} color={iconColor} />}
+    <View style={{ alignItems: "center" }}>
+      {Array.from(title).map((char, index) => <Text key={index} style={{ fontSize: fontSize.small, lineHeight: 19, fontWeight: "500", color: titleColor }}>{char}</Text>)}
+    </View>
+    {ready ? <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontVariant: ["tabular-nums"] }}>{threads}</Text>
+      : <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta }}>{""}</Text>}
+  </Pressable>;
+  // 宽度过渡（better-paseo useLaneWidth）：clip 在折叠宽度 ↔ 展开宽度之间缓动。flex 列的展开宽度由 onLayout
+  // 量得（窗口缩放时跟着更新）；不掺 flex 进动画容器（Yoga flex-basis 0% 压过 width，宿主踩过）。
+  const [clipWidth, setClipWidth] = useState<number | null>(null);
+  const foldCount = useRef(0);
+  const wasCollapsed = useRef(collapsed);
+  if (wasCollapsed.current !== collapsed) { wasCollapsed.current = collapsed; foldCount.current += 1; }
+  const expandedTarget = flex ? clipWidth ?? 0 : width ?? 0;
+  const { width: foldWidth, moving } = useFoldWidth(collapsed ? 40 : expandedTarget, foldCount.current);
+  const onClipLayout = (event: LayoutChangeEvent) => {
+    if (collapsed || moving) return;
+    const w = Math.round(event.nativeEvent.layout.width);
+    if (w > 0 && w !== clipWidth) setClipWidth(w);
+  };
   // better-paseo 定值（FlatList）：首屏 8 张、每批补 4 张——一次 mount 二十张不可见卡在切换帧上卡出一个 60 ms 长帧（iPad 实测）。
-  return <View style={[{ minHeight: 0, borderRadius: radius.sm, backgroundColor: panel, overflow: "hidden", paddingTop: space.xs, paddingHorizontal: space.xs },
-    flex ? { flex: 1 } : { width }]}>
+  const body = collapsed ? strip : <>
     <View style={{ position: "relative" }}>
       <GroupHeader theme={theme} group={group} title={title} count={threads} />
       <Pressable accessibilityRole="button" accessibilityLabel={t("secondarySessionColumns.collapseColumn", { value1: title })} onPress={onToggleCollapsed}
@@ -187,7 +235,15 @@ function Column({ group, title, threads, rows, empty, footer, env, claim, extraD
         // 只有新顶层线程的首卡入场；子行、滚动重挂载、树展开都直接就位。
         return item.row.depth === 0 ? <Arrive claim={() => claim(item.key)}>{row}</Arrive> : row;
       }} />}
-  </View>;
+  </>;
+  // 外层 clip 缓动宽度；内层 surface 一次就位到目标宽（内容只重排一次），换入的整块淡入。
+  return <Animated.View onLayout={onClipLayout} style={[{ minHeight: 0, borderRadius: radius.sm, backgroundColor: panel, overflow: "hidden" },
+    collapsed || moving ? { width: foldWidth, flexShrink: 0 } : flex ? { flex: 1 } : { width }]}>
+    <View style={{ width: collapsed || moving ? (collapsed ? 40 : expandedTarget) : undefined, flex: 1, minHeight: 0,
+      paddingTop: collapsed ? 0 : space.xs, paddingHorizontal: collapsed ? 0 : space.xs }}>
+      <Swap key={collapsed ? "strip" : "list"} fade={moving}>{body}</Swap>
+    </View>
+  </Animated.View>;
 }
 
 /**
