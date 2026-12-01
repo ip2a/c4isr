@@ -7,7 +7,7 @@ import { FlatList, Icon, ScrollView } from "@getpaseo/plugin/client/react-native
 import { columnGeometry, RECENT_THREAD_LIMIT, SESSION_COLUMN } from "../shared/dashboard-model";
 import { GroupHeader, SessionRowItem, groupTitles, mixHex, type SessionItem } from "./session-list";
 import { aria, fontSize, hairline, isDarkTheme, radius, space, webTransition } from "./kit";
-import { useReducedMotion } from "./motion";
+import { Breathe, useReducedMotion } from "./motion";
 import { useHostLabels } from "./hosts";
 import type { WindowPoint } from "./web";
 import type { HeartbeatSummary } from "../shared/schedules";
@@ -99,27 +99,62 @@ function UndecidedHint({ theme, count, onMark }: { theme: PluginTheme; count: nu
   </View>;
 }
 
-function Column({ group, title, threads, rows, empty, footer, env, claim, extraData, width, flex }: {
+/** 骨架卡第二行宽度轮换（better-paseo SKELETON_WIDTHS）：一样的三张卡，一眼读出「还没好」而不是「空的」。 */
+const SKELETON_WIDTHS = ["58%", "72%", "46%"] as const;
+
+/** 首载骨架卡（better-paseo SkeletonCard 移植）：假卡轮廓——图标块、标题条、meta 条、三颗 pill。 */
+function SkeletonCard({ theme, index }: { theme: PluginTheme; index: number }) {
+  const { colors } = theme;
+  const dark = isDarkTheme(theme);
+  const surface = dark ? colors.surface2 : colors.surface0;
+  const bar = mixHex(surface, colors.foreground, dark ? 0.1 : 0.06);
+  const pill = 16;
+  return <View style={{ paddingHorizontal: space.md, paddingTop: space.sm, paddingBottom: space.sm + 2, borderWidth: hairline, borderColor: colors.border,
+    borderRadius: radius.md, backgroundColor: surface }}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, height: 14 }}>
+      <View style={{ width: 14, height: 14, borderRadius: 4, backgroundColor: bar }} />
+      <View style={{ width: "48%", height: 8, borderRadius: 2, backgroundColor: bar }} />
+    </View>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 5, height: 10 }}>
+      <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: bar }} />
+      <View style={{ width: SKELETON_WIDTHS[index % SKELETON_WIDTHS.length], height: 10, borderRadius: 2, backgroundColor: bar }} />
+    </View>
+    <View style={{ flexDirection: "row", gap: 4, marginTop: 10 }}>
+      <View style={{ width: "42%", height: pill, borderRadius: pill / 2, backgroundColor: bar }} />
+      <View style={{ width: "16%", height: pill, borderRadius: pill / 2, backgroundColor: bar }} />
+      <View style={{ width: "12%", height: pill, borderRadius: pill / 2, backgroundColor: bar }} />
+    </View>
+  </View>;
+}
+
+function Column({ group, title, threads, rows, empty, footer, env, claim, extraData, width, flex, ready = true }: {
   group: "attention" | "running" | "recent"; title: string; threads: number; rows: RowItem[]; empty: string; footer?: ReactElement | null; env: RowEnv;
   claim: (id: string) => boolean; extraData: string; width?: number; flex?: boolean;
+  /** 首轮数据未就绪：画三张呼吸骨架卡，不画「空」文案（空是结论，骨架是进行时）。 */
+  ready?: boolean;
 }) {
   const { theme } = env;
   const { colors } = theme;
   // Linear 泳道面板（better-paseo boardPalette 定值）：亮色取 surface1↔surface2 中点（比 surface1 深半档，
   // 白卡浮得上），暗色 surface1；面板圆角、overflow 裁掉卡片阴影出界。
   const panel = isDarkTheme(theme) ? colors.surface1 : mixHex(colors.surface1, colors.surface2, 0.5);
+  // better-paseo 定值（FlatList）：首屏 8 张、每批补 4 张——一次 mount 二十张不可见卡在切换帧上卡出一个 60 ms 长帧（iPad 实测）。
   return <View style={[{ minHeight: 0, borderRadius: radius.sm, backgroundColor: panel, overflow: "hidden", paddingTop: space.xs, paddingHorizontal: space.xs },
     flex ? { flex: 1 } : { width }]}>
     <GroupHeader theme={theme} group={group} title={title} count={threads} />
-    <FlatList data={rows} keyExtractor={item => item.key} style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ paddingTop: space.xs, paddingBottom: space.xl }}
-      initialNumToRender={18} maxToRenderPerBatch={20} windowSize={7} keyboardShouldPersistTaps="handled" extraData={extraData}
+    {!ready ? <Breathe>
+      <View style={{ paddingTop: space.xs, paddingBottom: space.sm, gap: space.sm }}>
+        {[0, 1, 2].map(index => <SkeletonCard key={index} theme={theme} index={index} />)}
+      </View>
+    </Breathe> : <FlatList data={rows} keyExtractor={item => item.key} style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ paddingTop: space.xs, paddingBottom: space.xl }}
+      initialNumToRender={8} maxToRenderPerBatch={4} windowSize={7} keyboardShouldPersistTaps="handled" extraData={extraData}
       ListEmptyComponent={<Text style={{ color: theme.colors.foregroundMuted, fontSize: fontSize.small, lineHeight: 19, paddingHorizontal: space.md, paddingTop: space.xs }}>{empty}</Text>}
       ListFooterComponent={footer}
       renderItem={({ item }) => {
         const row = <SessionRowItem item={item} {...env} />;
         // 只有新顶层线程的首卡入场；子行、滚动重挂载、树展开都直接就位。
         return item.row.depth === 0 ? <Arrive claim={() => claim(item.key)}>{row}</Arrive> : row;
-      }} />
+      }} />}
   </View>;
 }
 
@@ -128,7 +163,7 @@ function Column({ group, title, threads, rows, empty, footer, env, claim, extraD
  * 列尾（使用习惯 recentColumn 开启时升为第三条立柱，使用习惯 recentThreads 只约束折叠形态）。可用宽度容不下全部
  * 320 px 列时板区横向滚动，单列不缩。页面 surface0，各列为 Linear 式泳道面板（亮色 surface1↔surface2 中点、暗色 surface1）。
  */
-export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, columns, filtered, resetKey, now, selectedId, expanded, forceExpanded, signals, rates, heartbeats, recaps, recapsRevision, marked, serverId, navigation, recentLimit = RECENT_THREAD_LIMIT, recentColumn = false, undecided = 0, onMarkUndecided, onToggle, onSelect, onContext }: {
+export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, columns, filtered, resetKey, now, selectedId, expanded, forceExpanded, signals, rates, heartbeats, recaps, recapsRevision, marked, serverId, navigation, recentLimit = RECENT_THREAD_LIMIT, recentColumn = false, undecided = 0, onMarkUndecided, onToggle, onSelect, onContext, ready = true }: {
   theme: PluginTheme; columns: SessionColumnsData; filtered: boolean; resetKey: string; now: number; selectedId: string | null; expanded: ReadonlySet<string>;
   forceExpanded?: boolean; signals: ReadonlyMap<string, string>; rates?: ReadonlyMap<string, number>; heartbeats?: ReadonlyMap<string, HeartbeatSummary[]>;
   recaps?: ReadonlyMap<string, RecapView>; recapsRevision?: string; marked?: ReadonlySet<string>; serverId?: string; navigation?: PluginSurfaceProps["navigation"];
@@ -139,6 +174,8 @@ export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, c
   onToggle: (agentId: string) => void; onSelect: (agentId: string) => void;
   /** A right click on a card opens the board's context menu (web). */
   onContext?: (agentId: string, at: WindowPoint) => void;
+  /** 首轮数据未就绪（dashboard 的 `!data.loading`）：各列画呼吸骨架卡而不是空文案。 */
+  ready?: boolean;
 }, ref) {
   const { colors } = theme;
   const [width, setWidth] = useState(0);
@@ -166,7 +203,7 @@ export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, c
   const recentColumnView = (fit: { flex?: boolean; width?: number }) => recentColumn
     ? <Column group="recent" title={groupTitles.recent} threads={columns.threads.recent} rows={columns.recent} empty={emptyOf("recent")} footer={undecided && onMarkUndecided ? <UndecidedHint theme={theme} count={undecided} onMark={onMarkUndecided} /> : null} {...fit} {...shared} />
     : null;
-  const shared = { env, claim, extraData };
+  const shared = { env, claim, extraData, ready };
   // 页面即 surface0，层次交给泳道面板（Linear 式）；亮色 surface1 与白卡几乎不可分，弃用。
   return <View onLayout={onLayout} style={{ flex: 1, minHeight: 0, backgroundColor: colors.surface0 }}>
     {geometry.sideBySide
