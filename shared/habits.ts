@@ -11,13 +11,15 @@ import { t } from "./text";
 export const habitsSettingsSchema = z.object({
   /** 稍后处理时长: how long a snoozed result waits before it returns to 需要处理. */
   snoozeMinutes: z.number().int().min(1).max(43_200).default(60),
-  /** 默认时间范围: a fresh page's time window (reset 筛选 uses it too). */
-  defaultRange: z.enum(["24h", "7d", "30d", "all"]).default("7d"),
+  /** 默认时间范围: a fresh page's time window (重置项目与时间 uses it too). */
+  defaultRange: z.enum(["24h", "7d", "30d", "90d", "all"]).default("7d"),
   /** 默认排序 / 默认视图: a fresh overview page's list order and shape (归档 keeps its own). */
   defaultSort: z.enum(["attention", "recent"]).default("attention"),
   defaultViewMode: z.enum(["tree", "list"]).default("tree"),
   /** 「最近」折叠条数: the board's 最近 fold shows at most this many top-level threads. */
   recentThreads: z.number().int().min(5).max(200).default(20),
+  /** 「最近」单独一列: the board shows 最近 as a third standing column instead of the fold at 需要处理's tail. */
+  recentColumn: z.boolean().default(false),
   /** 上下文提示阈值: the percent where a session's context use turns amber, then red. */
   contextHigh: z.number().int().min(50).max(99).default(85),
   contextCritical: z.number().int().min(60).max(100).default(95),

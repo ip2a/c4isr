@@ -12,13 +12,18 @@ import { ensurePrivateDirectory } from "./paseo-home";
 
 const storedViewSchema = z.object({ key: z.string().min(1).max(256), updatedAt: z.iso.datetime({ offset: true }), view: viewPreferencesSchema, savedViews: z.array(savedViewSchema).max(12) });
 // `settings` is optional: files written before 2.13 have none (and 2.12 ignores the key).
-const fileSchema = z.object({ version: z.literal(1), revision: z.number().int().nonnegative(), views: z.array(storedViewSchema).max(32), snoozes: z.array(completionSnoozeSchema).max(2000),
+// v1 is the pre-scope file (range enum without 90 天); older plugin versions can still read it, so it is
+// kept untouched once the v2 file exists (first successful write) and never written again.
+const v1FileSchema = z.object({ version: z.literal(1), revision: z.number().int().nonnegative(), views: z.array(storedViewSchema).max(32), snoozes: z.array(completionSnoozeSchema).max(2000),
+  settings: observatorySettingsSchema.partial().optional() });
+const v2FileSchema = z.object({ version: z.literal(2), revision: z.number().int().nonnegative(), views: z.array(storedViewSchema).max(32), snoozes: z.array(completionSnoozeSchema).max(2000),
   settings: observatorySettingsSchema.partial().optional() });
 type StoredView = z.infer<typeof storedViewSchema>;
 
 export class PreferencesStore {
   private readonly directory: string;
   private readonly file: string;
+  private readonly legacyFile: string;
   private readonly now: () => number;
   private readonly habits: () => Partial<Pick<HabitsSettings, "defaultRange" | "defaultSort" | "defaultViewMode">>;
   private revision = 0;
@@ -26,28 +31,34 @@ export class PreferencesStore {
   private snoozes: CompletionSnooze[] = [];
   private settings: ObservatorySettings = { ...defaultObservatorySettings };
   private error: string | null = null;
-  private corrupt = false;
+  private corrupt: string | null = null;
   private closed = false;
   private mutations: Promise<void>;
 
   constructor(options: { directory?: string; now?: () => number; habits?: () => Partial<Pick<HabitsSettings, "defaultRange" | "defaultSort" | "defaultViewMode">> } = {}) {
-    this.directory = options.directory ?? telemetryDirectory(); this.file = join(this.directory, "preferences.json");
+    this.directory = options.directory ?? telemetryDirectory();
+    this.file = join(this.directory, "preferences-v2.json");
+    this.legacyFile = join(this.directory, "preferences.json");
     this.now = options.now ?? Date.now; this.habits = options.habits ?? (() => ({ defaultRange: undefined, defaultSort: undefined, defaultViewMode: undefined }));
     this.mutations = this.load();
   }
 
   private async load() {
-    try {
-      if ((await stat(this.file)).size > 32_000_000) throw new Error("preferences exceed storage limit");
-      const data = fileSchema.parse(JSON.parse(await readFile(this.file, "utf8")));
-      this.revision = data.revision;
-      for (const view of data.views) this.views.set(view.key, view);
-      this.snoozes = data.snoozes;
-      this.settings = { ...defaultObservatorySettings, ...data.settings };
-    } catch (error) {
-      if ((error as { code?: string }).code !== "ENOENT") {
-        this.corrupt = true;
-        this.error = t("serverPreferences.m001");
+    // The v2 file wins once it exists; an unreadable v2 falls back to the untouched v1 (its data predates the upgrade).
+    for (const [file, schema] of [[this.file, v2FileSchema], [this.legacyFile, v1FileSchema]] as const) {
+      try {
+        if ((await stat(file)).size > 32_000_000) throw new Error("preferences exceed storage limit");
+        const data = schema.parse(JSON.parse(await readFile(file, "utf8")));
+        this.revision = data.revision;
+        for (const view of data.views) this.views.set(view.key, view);
+        this.snoozes = data.snoozes;
+        this.settings = { ...defaultObservatorySettings, ...data.settings };
+        return;
+      } catch (error) {
+        if ((error as { code?: string }).code !== "ENOENT" && file === this.legacyFile) {
+          this.corrupt = file;
+          this.error = t("serverPreferences.m001");
+        }
       }
     }
   }
@@ -68,7 +79,28 @@ export class PreferencesStore {
   async get(viewKey: string): Promise<PreferencesSnapshot> {
     getPreferences.input.parse({ viewKey });
     await this.mutations;
+    // 第一票: the global project/time scope (`<host>:<workspace|global>:scope`) is created once, inheriting the
+    // stored overview values, else the archived ones, else defaults. Writing it here keeps the migration idempotent —
+    // later overview/archives edits never rewrite it.
+    if (viewKey.endsWith(":scope") && !this.views.has(viewKey)) await this.migrateScope(viewKey);
     return this.current(viewKey);
+  }
+
+  /** First read of a scope key: seed it from the普通视图, then the归档视图, then defaults, and persist once. */
+  private async migrateScope(viewKey: string) {
+    const from = this.views.get(viewKey.replace(/:scope$/, ":overview"))?.view ?? this.views.get(viewKey.replace(/:scope$/, ":archives"))?.view;
+    const view: ViewPreferences = { ...defaultViewPreferences(viewKey, this.habits()), query: "", ...(from ? { project: from.project, range: from.range } : {}) };
+    if (this.views.size >= 32) this.evictForNewView();
+    this.views.set(viewKey, { key: viewKey, updatedAt: new Date(this.now()).toISOString(), view, savedViews: [] });
+    this.revision += 1;
+    await this.persist();
+  }
+
+  /** Make room for one more view: drop the oldest view without saved views. */
+  private evictForNewView() {
+    const oldest = [...this.views.values()].filter(view => view.savedViews.length === 0).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))[0];
+    if (!oldest) throw new Error(t("serverPreferences.m009"));
+    this.views.delete(oldest.key);
   }
 
   async update(input: PreferencesUpdate): Promise<PreferencesUpdateResult> {
@@ -111,11 +143,7 @@ export class PreferencesStore {
       || JSON.stringify(old?.savedViews ?? []) !== JSON.stringify(savedViews) || JSON.stringify(this.snoozes) !== JSON.stringify(snoozes)
       || JSON.stringify(this.settings) !== JSON.stringify(settings);
     if (!changed) return { status: "updated", ...this.current(input.viewKey) };
-    if (!old && this.views.size >= 32) {
-      const oldest = [...this.views.values()].filter(view => view.savedViews.length === 0).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))[0];
-      if (!oldest) throw new Error(t("serverPreferences.m009"));
-      this.views.delete(oldest.key);
-    }
+    if (!old && this.views.size >= 32) this.evictForNewView();
     this.views.set(input.viewKey, { key: input.viewKey, updatedAt: at, view, savedViews });
     this.snoozes = snoozes; this.settings = settings; this.revision += 1;
     await this.persist();
@@ -126,10 +154,11 @@ export class PreferencesStore {
     const temporary = `${this.file}.${randomUUID()}.tmp`;
     try {
       await ensurePrivateDirectory(this.directory);
-      if (this.corrupt) { try { await rename(this.file, `${this.file}.corrupt`); } catch { /* unreadable/absent original */ } this.corrupt = false; }
+      // Only the unreadable original is set aside; the v1 file a rollback needs is never rewritten.
+      if (this.corrupt) { try { await rename(this.corrupt, `${this.corrupt}.corrupt`); } catch { /* unreadable/absent original */ } this.corrupt = null; }
       const handle = await open(temporary, "wx", 0o600);
       try {
-        await handle.writeFile(JSON.stringify({ version: 1, revision: this.revision, views: [...this.views.values()], snoozes: this.snoozes, settings: this.settings }), "utf8");
+        await handle.writeFile(JSON.stringify({ version: 2 as const, revision: this.revision, views: [...this.views.values()], snoozes: this.snoozes, settings: this.settings }), "utf8");
         await handle.sync();
       } finally { await handle.close(); }
       await rename(temporary, this.file); this.error = null;

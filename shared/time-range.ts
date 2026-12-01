@@ -2,9 +2,11 @@ import { onTextChange } from "./i18n";
 import { t } from "./text";
 import type { AgentRecord } from "./model";
 import { isUnreadCompletion, stopUnseen, timestamp } from "./model";
-export type TimeRange = "24h" | "7d" | "30d" | "all";
+export type TimeRange = "24h" | "7d" | "30d" | "90d" | "all";
 export const DEFAULT_TIME_RANGE: TimeRange = "7d";
-export let rangeLabels: Record<TimeRange, string> = { "24h": t("sharedTimeRange.m001"), "7d": t("sharedTimeRange.m002"), "30d": t("sharedTimeRange.m003"), all: t("sharedTimeRange.m004") };
+export let rangeLabels: Record<TimeRange, string> = { "24h": t("sharedTimeRange.m001"), "7d": t("sharedTimeRange.m002"), "30d": t("sharedTimeRange.m003"), "90d": t("sharedTimeRange.m005"), all: t("sharedTimeRange.m004") };
+/** Rolling window length in days; a relative window that includes its start and the present moment. */
+export const rangeSpanDays = (range: TimeRange): number => range === "all" ? Number.POSITIVE_INFINITY : range === "24h" ? 1 : range === "7d" ? 7 : range === "30d" ? 30 : 90;
 /** Best known execution timestamp; archival metadata alone is never execution. */
 export function historyActivityTimestamp(agent: AgentRecord): number | null {
   if (!agent.archivedAt) return timestamp(agent.lastActivityAt) ?? timestamp(agent.updatedAt) ?? timestamp(agent.createdAt);
@@ -29,15 +31,14 @@ export function withinRange(agent: AgentRecord, range: TimeRange = DEFAULT_TIME_
   if (range === "all") return true;
   if (pinned(agent)) return true;
   if (!Number.isFinite(now)) return false;
-  const since = now - (range === "24h" ? 1 : range === "7d" ? 7 : 30) * 86400_000;
+  const since = now - rangeSpanDays(range) * 86400_000;
   const time = historyActivityTimestamp(agent);
   return time !== null && time >= since && time <= now;
 }
-const rangeSpan = (range: TimeRange) => (range === "24h" ? 1 : range === "7d" ? 7 : 30) * 86400_000;
 /** The earliest instant after `now` at which `withinRange` can change for one of these agents; Infinity if none. */
 export function nextRangeChange(agents: readonly AgentRecord[], range: TimeRange, now: number): number {
   if (range === "all" || !Number.isFinite(now)) return Infinity;
-  const span = rangeSpan(range);
+  const span = rangeSpanDays(range) * 86400_000;
   let next = Infinity;
   for (const agent of agents) {
     if (pinned(agent)) continue;
@@ -51,7 +52,7 @@ export function nextRangeChange(agents: readonly AgentRecord[], range: TimeRange
 /** The earliest instant after `now` at which one of these timestamps leaves the range window; Infinity if none. */
 export function nextWindowExit(times: readonly number[], range: TimeRange, now: number): number {
   if (range === "all" || !Number.isFinite(now)) return Infinity;
-  const span = rangeSpan(range);
+  const span = rangeSpanDays(range) * 86400_000;
   let next = Infinity;
   for (const time of times) if (Number.isFinite(time) && time + span + 1 > now) next = Math.min(next, time + span + 1);
   return next;
@@ -59,5 +60,5 @@ export function nextWindowExit(times: readonly number[], range: TimeRange, now: 
 
 // Refresh module-level display text when the selected language changes.
 onTextChange(() => {
-  rangeLabels = { "24h": t("sharedTimeRange.m001"), "7d": t("sharedTimeRange.m002"), "30d": t("sharedTimeRange.m003"), all: t("sharedTimeRange.m004") };
+  rangeLabels = { "24h": t("sharedTimeRange.m001"), "7d": t("sharedTimeRange.m002"), "30d": t("sharedTimeRange.m003"), "90d": t("sharedTimeRange.m005"), all: t("sharedTimeRange.m004") };
 });

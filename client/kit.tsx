@@ -395,10 +395,42 @@ export function TextField({ theme, label, value, onChangeText, placeholder, mult
 }
 
 /** Host-styled modal: a bottom sheet on phones, a dialog on desktop. */
-export function Sheet({ title, open, onClose, children, scrollable = true }: { title: string; open: boolean; onClose: () => void; children: ReactNode; scrollable?: boolean }) {
+export function Sheet({ title, open, onClose, children, scrollable = true, style, contentStyle }: {
+  title: string; open: boolean; onClose: () => void; children: ReactNode; scrollable?: boolean;
+  style?: StyleProp<ViewStyle>; contentStyle?: StyleProp<ViewStyle>;
+}) {
   return <Modal title={title} open={open} onOpenChange={next => { if (!next) onClose(); }}>
-    <Modal.Content scrollable={scrollable} contentContainerStyle={{ padding: space.lg, gap: space.md }}>{children}</Modal.Content>
+    <Modal.Content scrollable={scrollable} style={style} contentContainerStyle={[{ padding: space.lg, gap: space.md }, contentStyle]}>{children}</Modal.Content>
   </Modal>;
+}
+
+const overlayFill = { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 } as const;
+/**
+ * Plugin-owned wide dialog. Host Modal caps desktop cards at 520 px; use this when a sheet
+ * needs a real left/right layout (filters + legend) that cannot fit that width.
+ */
+export function WideSheet({ theme, title, open, onClose, children, width = 880 }: {
+  theme: PluginTheme; title: string; open: boolean; onClose: () => void; children: ReactNode; width?: number;
+}) {
+  useEffect(() => {
+    if (!open || Platform.OS !== "web") return;
+    const document = (globalThis as { document?: { addEventListener(type: string, listener: (event: { key?: string; defaultPrevented?: boolean }) => void): void; removeEventListener(type: string, listener: unknown): void } }).document;
+    if (!document) return;
+    const onKey = (event: { key?: string; defaultPrevented?: boolean }) => { if (event.key === "Escape" && !event.defaultPrevented) onClose(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+  if (!open) return null;
+  return <View pointerEvents="box-none" style={[overlayFill, { zIndex: 1000, justifyContent: "center", alignItems: "center", backgroundColor: "rgba(0,0,0,0.55)", padding: space.xl }]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={t("kitUi.dismiss")} onPress={onClose} style={overlayFill} />
+    <View style={{ width, maxWidth: "100%", maxHeight: "85%", flexShrink: 1, minHeight: 0, backgroundColor: theme.colors.surface1, borderRadius: radius.lg, borderWidth: hairline, borderColor: theme.colors.border, overflow: "hidden" }}>
+      <View style={{ flexDirection: "row", alignItems: "center", minHeight: 48, paddingLeft: space.lg, paddingRight: space.sm, borderBottomWidth: hairline, borderBottomColor: theme.colors.border }}>
+        <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: theme.colors.foreground, fontSize: fontSize.title, fontWeight: "500" }}>{title}</Text>
+        <IconButton theme={theme} icon="X" label={t("kitUi.dismiss")} onPress={onClose} />
+      </View>
+      <ScrollView style={{ flexShrink: 1, minHeight: 0 }} contentContainerStyle={{ padding: space.lg }}>{children}</ScrollView>
+    </View>
+  </View>;
 }
 
 export type MenuAction = { key: string; label: string; icon?: string; onPress: () => void; tone?: Tone; disabled?: boolean; hint?: string };

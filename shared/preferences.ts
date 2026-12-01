@@ -8,7 +8,7 @@ export const viewPreferencesSchema = z.object({
   query: z.string().max(1000), status: z.enum(["all", ...AGENT_STATUSES]),
   readFilter: z.enum(["all", "unread", "read"]),
   workspace: z.string().max(512), project: z.string().max(1024), checkout: z.string().max(2048), provider: z.string().max(128),
-  range: z.enum(["24h", "7d", "30d", "all"]), sessionScope: z.enum(["all", "current", "history"]),
+  range: z.enum(["24h", "7d", "30d", "90d", "all"]), sessionScope: z.enum(["all", "current", "history"]),
   view: z.enum(["tree", "list"]), sort: z.enum(["attention", "recent"]),
   expanded: z.array(z.string().min(1).max(256)).max(2000), scrollOffset: z.number().finite().min(0).max(100_000_000),
   // 2.2 quick scope「需要处理」. Optional so views stored by older versions still parse; older servers strip it.

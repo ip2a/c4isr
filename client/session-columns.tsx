@@ -83,7 +83,7 @@ function RecentFold({ theme, threads, rows, hidden, open, onToggle, env, limit }
 }
 
 function Column({ group, title, threads, rows, empty, footer, env, claim, extraData, width, flex }: {
-  group: "attention" | "running"; title: string; threads: number; rows: RowItem[]; empty: string; footer?: ReactElement | null; env: RowEnv;
+  group: "attention" | "running" | "recent"; title: string; threads: number; rows: RowItem[]; empty: string; footer?: ReactElement | null; env: RowEnv;
   claim: (id: string) => boolean; extraData: string; width?: number; flex?: boolean;
 }) {
   const { theme } = env;
@@ -102,15 +102,18 @@ function Column({ group, title, threads, rows, empty, footer, env, claim, extraD
 }
 
 /**
- * 方案 A 的会话板：左「执行中」右「需要处理」等宽竖排，列头（GroupHeader）钉在各自顶部；「最近」只在需要处理
- * 列尾默认展开。可用宽度容不下两列 320 px 时板区横向滚到第二列，单列不缩。列底亮色 surface1、暗色 surface0。
+ * 方案 A 的会话板：左「执行中」右「需要处理」等宽竖排，列头（GroupHeader）钉在各自顶部；「最近」默认折在需要处理
+ * 列尾（使用习惯 recentColumn 开启时升为第三条立柱，使用习惯 recentThreads 只约束折叠形态）。可用宽度容不下全部
+ * 320 px 列时板区横向滚动，单列不缩。列底亮色 surface1、暗色 surface0。
  */
-export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, columns, filtered, resetKey, now, selectedId, expanded, forceExpanded, signals, rates, heartbeats, recaps, recapsRevision, marked, serverId, navigation, recentLimit = RECENT_THREAD_LIMIT, onToggle, onSelect, onContext }: {
+export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, columns, filtered, resetKey, now, selectedId, expanded, forceExpanded, signals, rates, heartbeats, recaps, recapsRevision, marked, serverId, navigation, recentLimit = RECENT_THREAD_LIMIT, recentColumn = false, onToggle, onSelect, onContext }: {
   theme: PluginTheme; columns: SessionColumnsData; filtered: boolean; resetKey: string; now: number; selectedId: string | null; expanded: ReadonlySet<string>;
   forceExpanded?: boolean; signals: ReadonlyMap<string, string>; rates?: ReadonlyMap<string, number>; heartbeats?: ReadonlyMap<string, HeartbeatSummary[]>;
   recaps?: ReadonlyMap<string, RecapView>; recapsRevision?: string; marked?: ReadonlySet<string>; serverId?: string; navigation?: PluginSurfaceProps["navigation"];
   /** 使用习惯 「最近」折叠条数 (shared/habits.ts); the default stands until the host setting is read. */
   recentLimit?: number;
+  /** 使用习惯 「最近」单独一列: render the recent rows as a third standing column instead of the fold. */
+  recentColumn?: boolean;
   onToggle: (agentId: string) => void; onSelect: (agentId: string) => void;
   /** A right click on a card opens the board's context menu (web). */
   onContext?: (agentId: string, at: WindowPoint) => void;
@@ -129,13 +132,17 @@ export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, c
   const topIds = useMemo(() => [...columns.attention, ...columns.running].filter(item => item.row.depth === 0).map(item => item.row.node.agent.id), [columns]);
   const claim = useArrivals(resetKey, topIds);
   const env: RowEnv = { theme, compact: false, selectedId, expanded, forceExpanded, now, signals, rates, heartbeats, recaps, marked, serverId, navigation, onToggle, onSelect, onContext };
-  const geometry = useMemo(() => columnGeometry(width || 2 * SESSION_COLUMN.min + SESSION_COLUMN.gap + 2 * SESSION_COLUMN.inset), [width]);
+  const count = recentColumn ? 3 : 2;
+  const geometry = useMemo(() => columnGeometry(width || count * SESSION_COLUMN.min + (count - 1) * SESSION_COLUMN.gap + 2 * SESSION_COLUMN.inset, count), [width, count]);
   const onLayout = (event: LayoutChangeEvent) => setWidth(Math.round(event.nativeEvent.layout.width));
-  const emptyOf = (group: "attention" | "running") => filtered ? t("secondarySessionColumns.emptyFiltered")
-    : group === "attention" ? t("secondarySessionColumns.emptyAttention") : t("secondarySessionColumns.emptyRunning");
-  const recent = columns.threads.recent > 0
+  const emptyOf = (group: "attention" | "running" | "recent") => filtered ? t("secondarySessionColumns.emptyFiltered")
+    : group === "attention" ? t("secondarySessionColumns.emptyAttention") : group === "running" ? t("secondarySessionColumns.emptyRunning") : t("secondarySessionColumns.emptyRecent");
+  const recent = recentColumn ? null : columns.threads.recent > 0
     ? <RecentFold theme={theme} threads={columns.threads.recent} rows={columns.recent} hidden={columns.recentHidden} open={recentOpen}
       onToggle={() => setRecentOpen(value => !value)} env={env} limit={recentLimit} />
+    : null;
+  const recentColumnView = (fit: { flex?: boolean; width?: number }) => recentColumn
+    ? <Column group="recent" title={groupTitles.recent} threads={columns.threads.recent} rows={columns.recent} empty={emptyOf("recent")} {...fit} {...shared} />
     : null;
   const shared = { env, claim, extraData };
   return <View onLayout={onLayout} style={{ flex: 1, minHeight: 0, backgroundColor: isDarkTheme(theme) ? colors.surface0 : colors.surface1 }}>
@@ -143,10 +150,12 @@ export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, c
       ? <View style={{ flex: 1, minHeight: 0, flexDirection: "row", gap: space.sm, paddingHorizontal: SESSION_COLUMN.inset }}>
         <Column group="running" title={groupTitles.running} threads={columns.threads.running} rows={columns.running} empty={emptyOf("running")} flex {...shared} />
         <Column group="attention" title={groupTitles.attention} threads={columns.threads.attention} rows={columns.attention} empty={emptyOf("attention")} footer={recent} flex {...shared} />
+        {recentColumnView({ flex: true })}
       </View>
       : <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={{ flexDirection: "row", gap: space.sm, paddingHorizontal: SESSION_COLUMN.inset, minHeight: "100%" }}>
         <Column group="running" title={groupTitles.running} threads={columns.threads.running} rows={columns.running} empty={emptyOf("running")} width={geometry.columnWidth} {...shared} />
         <Column group="attention" title={groupTitles.attention} threads={columns.threads.attention} rows={columns.attention} empty={emptyOf("attention")} footer={recent} width={geometry.columnWidth} {...shared} />
+        {recentColumnView({ width: geometry.columnWidth })}
       </ScrollView>}
   </View>;
 }));

@@ -33,7 +33,7 @@ export function HabitSettingsSection() {
         options={[{ value: "30", label: t("habitsSettings.m30") }, { value: "60", label: t("habitsSettings.h1") }, { value: "240", label: t("habitsSettings.h4") }, { value: "1440", label: t("habitsSettings.h24") }]} />
       <SettingsSelect label={t("habitsSettings.defaultRange")} hint={t("habitsSettings.defaultRangeHint")} disabled={!ready}
         value={values.defaultRange} onValueChange={defaultRange => save({ defaultRange: defaultRange as HabitsSettings["defaultRange"] })}
-        options={[{ value: "24h", label: t("habitsSettings.range24h") }, { value: "7d", label: t("habitsSettings.range7d") }, { value: "30d", label: t("habitsSettings.range30d") }, { value: "all", label: t("habitsSettings.rangeAll") }]} />
+        options={[{ value: "24h", label: t("habitsSettings.range24h") }, { value: "7d", label: t("habitsSettings.range7d") }, { value: "30d", label: t("habitsSettings.range30d") }, { value: "90d", label: t("habitsSettings.range90d") }, { value: "all", label: t("habitsSettings.rangeAll") }]} />
       <SettingsSelect label={t("habitsSettings.defaultSort")} disabled={!ready}
         value={values.defaultSort} onValueChange={defaultSort => save({ defaultSort: defaultSort as HabitsSettings["defaultSort"] })}
         options={[{ value: "attention", label: t("habitsSettings.sortAttention") }, { value: "recent", label: t("habitsSettings.sortRecent") }]} />
@@ -43,6 +43,9 @@ export function HabitSettingsSection() {
       <SettingsSelect label={t("habitsSettings.recentThreads")} hint={t("habitsSettings.recentThreadsHint")} disabled={!ready}
         value={String(values.recentThreads)} onValueChange={recentThreads => save({ recentThreads: Number(recentThreads) })}
         options={["10", "20", "50", "200"].map(value => ({ value, label: value }))} />
+      <SettingsSelect label={t("habitsSettings.recentColumn")} hint={t("habitsSettings.recentColumnHint")} disabled={!ready}
+        value={values.recentColumn ? "column" : "fold"} onValueChange={value => save({ recentColumn: value === "column" })}
+        options={[{ value: "fold", label: t("habitsSettings.recentFold") }, { value: "column", label: t("habitsSettings.recentAsColumn") }]} />
       <SettingsSelect label={t("habitsSettings.contextHigh")} hint={t("habitsSettings.contextHint")} disabled={!ready}
         value={String(values.contextHigh)} onValueChange={contextHigh => save({ contextHigh: Number(contextHigh) })}
         options={["80", "85", "90"].map(value => ({ value, label: `${value}%` }))} />

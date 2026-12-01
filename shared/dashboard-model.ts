@@ -146,21 +146,21 @@ export function sessionColumnsLayout(options: { archiveMode?: boolean; compact?:
   return !options.archiveMode && !options.compact && options.view !== "list" && options.sort !== "recent";
 }
 
-/** Session board width: the surface beside the reserved detail half, capped so columns never exceed 360 px. */
-export function columnsBoardWidth(surfaceWidth: number): number {
-  const two = (width: number) => 2 * width + SESSION_COLUMN.gap + 2 * SESSION_COLUMN.inset;
-  // Before the first layout measurement, show the two columns at their minimum.
-  if (!Number.isFinite(surfaceWidth) || surfaceWidth <= 0) return two(SESSION_COLUMN.min);
-  // Below the two-column threshold one column keeps its 320 px and the board scrolls sideways instead of shrinking it.
-  return Math.max(SESSION_COLUMN.min + 2 * SESSION_COLUMN.inset, Math.min(surfaceWidth - DETAIL_RESERVE, two(SESSION_COLUMN.max)));
+/** Session board width: the surface beside the reserved detail half, capped so no column exceeds 360 px. */
+export function columnsBoardWidth(surfaceWidth: number, columnCount = 2): number {
+  const board = (width: number) => columnCount * width + (columnCount - 1) * SESSION_COLUMN.gap + 2 * SESSION_COLUMN.inset;
+  // Before the first layout measurement, show the columns at their minimum.
+  if (!Number.isFinite(surfaceWidth) || surfaceWidth <= 0) return board(SESSION_COLUMN.min);
+  // Below the one-column threshold a column keeps its 320 px and the board scrolls sideways instead of shrinking it.
+  return Math.max(SESSION_COLUMN.min + 2 * SESSION_COLUMN.inset, Math.min(surfaceWidth - DETAIL_RESERVE, board(SESSION_COLUMN.max)));
 }
 
-/** Two equal columns once both fit at ≥ 320 px; below that the board scrolls sideways with columns held at 320 px. */
-export function columnGeometry(boardWidth: number): { sideBySide: boolean; columnWidth: number } {
+/** Standing columns once all fit at ≥ 320 px each; below that the board scrolls sideways with columns held at 320 px. */
+export function columnGeometry(boardWidth: number, columnCount = 2): { sideBySide: boolean; columnWidth: number } {
   const inner = Math.max(0, boardWidth - 2 * SESSION_COLUMN.inset);
-  const sideBySide = inner >= 2 * SESSION_COLUMN.min + SESSION_COLUMN.gap;
-  // Sideways-scroll columns stay at 320 px (672 = 320 × 2 + 8 + 12 × 2), so a column never shrinks.
-  return { sideBySide, columnWidth: sideBySide ? (inner - SESSION_COLUMN.gap) / 2 : SESSION_COLUMN.min };
+  const sideBySide = inner >= columnCount * SESSION_COLUMN.min + (columnCount - 1) * SESSION_COLUMN.gap;
+  // Sideways-scroll columns stay at 320 px, so a column never shrinks.
+  return { sideBySide, columnWidth: sideBySide ? (inner - (columnCount - 1) * SESSION_COLUMN.gap) / columnCount : SESSION_COLUMN.min };
 }
 
 export interface DashboardColumns {
