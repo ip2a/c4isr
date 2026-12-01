@@ -148,8 +148,9 @@ function Column({ group, title, threads, rows, empty, footer, env, claim, extraD
   const titleColor = group === "recent" ? colors.foregroundMuted : hueColor(theme, group === "attention" ? "warn" : "run", "text");
   if (collapsed) {
     // 折叠竖条（better-paseo LANES.collapsed = 40）：整条是一个可点按钮，hover 只给阴影（卡片同款），按下微热。
+    // 不给 flex：Yoga 里 flex-basis 0% 压过 width，竖条会被拉回半幅宽（宿主真机踩过，preview 的 RN-web 恰好反着遮住了）。
     const stripHot = mixHex(panel, colors.foreground, dark ? 0.06 : 0.04);
-    return <View style={[{ width: 40, minHeight: 0, borderRadius: radius.sm, backgroundColor: panel, overflow: "hidden" }, flex ? { flex: 1 } : undefined]}>
+    return <View style={{ width: 40, minHeight: 0, borderRadius: radius.sm, backgroundColor: panel, overflow: "hidden" }}>
       <Pressable accessibilityRole="button" accessibilityLabel={t("secondarySessionColumns.expandColumn", { value1: title })} onPress={onToggleCollapsed}
         style={state => ({ flex: 1, alignItems: "center", gap: space.sm, paddingTop: space.sm + 4, paddingBottom: space.sm + 4,
           backgroundColor: (state as { pressed?: boolean }).pressed ? stripHot : "transparent",
