@@ -111,6 +111,9 @@
     "renameCancel": "Cancel",
     "renameSave": "Save",
     "titleRenamed": "Title updated",
+    "aiGenerateTitle": "AI-generate title",
+    "aiTitleGenerating": "AI generating…",
+    "titleUpdated": "Title updated: {value1}",
     "couldNotRename": "Could not rename",
     "unread": "Unread {value1} / {value2}",
     "couldNotOpenNewAgent": "Could not open new agent: {value1}",
@@ -2514,6 +2517,14 @@
     "m002": "Renaming timed out. Try again later.",
     "m003": "The CLI did not perform the rename (possibly a desktop wrapper script). Update the Paseo CLI and try again."
   },
+  "serverTitle": {
+    "m001": "AI title failed: {value1}",
+    "m002": "The helper did not return a usable title.",
+    "m003": "The session is archived. No title can be generated.",
+    "m004": "Title generation · {value1}",
+    "m005": "Session not found. The title could not be applied.",
+    "m006": "Applying the title failed."
+  },
   "serverStop": {
     "m001": "No usable Paseo CLI was found. The turn cannot be stopped.",
     "m002": "The stop command timed out. Try again later.",
@@ -3448,5 +3459,24 @@
     "fieldCache": "Cache countdown",
     "fieldHeartbeats": "Heartbeats",
     "fieldDelegated": "Delegated from"
+  },
+  "titleSettings": {
+    "title": "AI title generation",
+    "info": "A helper agent reads the conversation and proposes a short title. Generate from the card menu or the rename dialog. The conversation is sent to the selected model",
+    "afterFirstReply": "Auto-title new tasks",
+    "afterFirstReplyHint": "Generate a title when a new task's first turn starts; cards with a real title are left alone",
+    "disableThinking": "Disable thinking",
+    "disableThinkingHint": "The helper runs at the lowest thinking tier (or none): faster and cheaper",
+    "customModel": "Custom model",
+    "customModelHint": "Off: title with the card session's model. On: use the model picked below",
+    "provider": "Provider",
+    "providerHint": "The provider that titles your tasks",
+    "model": "Model",
+    "thinking": "Thinking",
+    "thinkingDefault": "Follow default",
+    "prompt": "Generation prompt",
+    "promptHint": "The instruction the helper follows; the conversation is appended as JSON",
+    "resetPrompt": "Reset to default",
+    "helperNote": "Generation runs a restricted helper session in a neutral directory and archives it afterwards."
   }
 }

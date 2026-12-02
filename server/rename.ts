@@ -89,7 +89,8 @@ export function resolveCli(): Promise<CliCommand | null> {
   return cliPromise;
 }
 
-async function rename(agentId: string, title: string): Promise<{ ok: boolean; error: string | null }> {
+/** Shared with AI 生成标题 (title-generation.ts): the apply step renames through the same CLI path. */
+export async function rename(agentId: string, title: string): Promise<{ ok: boolean; error: string | null }> {
   const cli = await resolveCli();
   if (!cli) return { ok: false, error: t("serverRename.m001") };
   try {

@@ -99,6 +99,9 @@
     "renameCancel": "取消",
     "renameSave": "保存",
     "titleRenamed": "标题已更新",
+    "aiGenerateTitle": "AI 生成标题",
+    "aiTitleGenerating": "AI 生成中…",
+    "titleUpdated": "标题已更新：{value1}",
     "couldNotRename": "更改标题失败",
     "unread": "未读 {value1} / {value2}",
     "couldNotOpenNewAgent": "新 Agent 打开失败：{value1}",
@@ -2310,6 +2313,14 @@
     "m002": "更改标题超时，请稍后重试。",
     "m003": "CLI 没有执行更改（可能是桌面版包装脚本），请更新 Paseo CLI 后重试。"
   },
+  "serverTitle": {
+    "m001": "AI 起名失败：{value1}",
+    "m002": "助手没有返回有效标题。",
+    "m003": "会话已归档，无法生成标题。",
+    "m004": "标题生成 · {value1}",
+    "m005": "找不到会话，无法应用标题。",
+    "m006": "应用标题失败。"
+  },
   "serverStop": {
     "m001": "没有找到可用的 Paseo CLI，无法停止。",
     "m002": "停止指令超时，请稍后重试。",
@@ -3220,5 +3231,24 @@
     "fieldCache": "缓存倒计时",
     "fieldHeartbeats": "心跳",
     "fieldDelegated": "委派来源"
+  },
+  "titleSettings": {
+    "title": "AI 生成标题",
+    "info": "起名助手读完对话后给出一个短标题；右键卡片或改名框里点「AI 生成标题」。对话内容会发送给所选模型",
+    "afterFirstReply": "新任务自动起名",
+    "afterFirstReplyHint": "新任务的第一轮开始时自动生成标题；已有正式标题的卡片不再改动",
+    "disableThinking": "关闭思考",
+    "disableThinkingHint": "起名助手按最低思考档（或无思考）运行，更快更省",
+    "customModel": "自定义模型",
+    "customModelHint": "关：跟随卡片会话的模型起名；开：用下面选择的模型",
+    "provider": "提供方",
+    "providerHint": "负责起名的模型提供方",
+    "model": "模型",
+    "thinking": "思考",
+    "thinkingDefault": "跟随默认",
+    "prompt": "生成提示词",
+    "promptHint": "助手收到的指令；对话会以 JSON 附在提示词后面",
+    "resetPrompt": "恢复默认",
+    "helperNote": "生成时会在中性目录里临时运行一个受限助手会话，用完即归档。"
   }
 }

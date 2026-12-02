@@ -53,6 +53,7 @@ import { ContextMenu } from "./context-menu";
 import { useWorkflowAction, withWorkflow } from "./use-workflow-action";
 import type { WindowPoint } from "./web";
 import { useRenameAgent } from "./use-rename";
+import { onTitleEvent, useTitleUpdate } from "./title-update";
 import { stopAgentRpc } from "../shared/stop";
 import { DetailDrawer } from "./detail-drawer";
 import { HABITS_DEFAULTS, habitsSettings, snoozeLabel } from "../shared/habits";
@@ -382,6 +383,13 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   // 预览卡片右键 (web): the board's context menu — 打开会话 / 更改标题 / 稍后处理 / 归档 / 复制 Agent ID.
   const [cardMenu, setCardMenu] = useState<{ id: string; at: WindowPoint | null } | null>(null);
   const rename = useRenameAgent();
+  // AI 生成标题 (better-paseo 移植): menu entry applies directly; results toast through the shared bridge
+  // (the rename itself lands via the daemon's push, so success is also visible on the card).
+  const titleApply = useTitleUpdate("apply", cardMenu?.id ?? null);
+  useEffect(() => onTitleEvent(event => {
+    if (event.state.state === "done") toast.show(t("coreAgentDetail.titleUpdated", { value1: event.state.title }), { variant: "success" });
+    else if (event.state.state === "error") toast.error(event.state.error);
+  }), [toast]);
   const onCardContext = useCallback((id: string, at: WindowPoint) => setCardMenu({ id, at }), []);
   // Stable identity (the ref pattern above): StatsBoard/TokenBoard/LiveRateCard put it behind memo walls, and a
   // fresh inline closure here would re-render those subtrees on every dashboard render.
@@ -667,6 +675,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       return <WorkflowCardMenu key={cardAgent.id} agent={cardAgent} hostId={host.id} theme={theme} point={cardMenu.at} onClose={() => setCardMenu({ id: cardAgent.id, at: null })} actions={[
         { key: "open", label: t("coreAgentDetail.openSession"), icon: "ArrowUpRight", shortcut: "Enter", onPress: openSession },
         { key: "rename", label: t("coreAgentDetail.renameTitle"), icon: "Pencil", shortcut: "r", onPress: () => rename.open(cardAgent) },
+        { key: "auto-title", label: titleApply.state.state === "running" ? t("coreAgentDetail.aiTitleGenerating") : t("coreAgentDetail.aiGenerateTitle"), icon: "Sparkles", shortcut: "t", disabled: titleApply.state.state === "running", onPress: () => titleApply.start() },
         ...(cardAgent.activeTurnStartedAt ? [{ key: "stop", label: t("coreAgentDetail.stopTurn"), icon: "Square", tone: "danger" as const, shortcut: "s", onPress: stopCard }] : []),
         ...(preferences.ready && (isUnreadCompletion(cardAgent) || waitingKind(cardAgent) === "question") ? [{ key: "snooze", label: t("coreAgentDetail.snooze"), icon: "Clock3", shortcut: "z", onPress: () => { void snoozeAgent(cardAgent).catch(error => toast.error(error instanceof Error ? error.message : t("coreAgentDetail.couldNotSnooze"))); } }] : []),
         ...(!cardAgent.archivedAt && readState === "read" ? [{ key: "unread", label: t("coreAgentDetail.markUnread"), icon: "RotateCcw", onPress: () => { void markUnreadAgent(cardAgent); } }] : []),

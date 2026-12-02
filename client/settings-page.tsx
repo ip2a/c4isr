@@ -9,6 +9,7 @@ import { LanguageSettings } from "./language-settings";
 import { AlertSettingsSections } from "./alert-settings";
 import { RecapSettingsSection } from "./recap-settings";
 import { HabitSettingsSection } from "./habits-settings";
+import { TitleSettingsSection } from "./title-settings";
 import { BoardPreview } from "./settings-preview";
 
 /**
@@ -36,6 +37,7 @@ export function SettingsPage({ theme, childCompletions, backgroundWorkspaces, re
   const sections = <>
     <LanguageSettings />
     <HabitSettingsSection theme={theme} />
+    <TitleSettingsSection theme={theme} />
     <RecapSettingsSection theme={theme} />
     {switchRow(t("coreDashboard.countCompletedSubagentsAsNeedsAttention"), t("coreDashboard.offByDefaultTheParentAgentAlready"),
       t("coreDashboard.countCompletedSubagentsAsNeedingAttention"), childCompletions, onChildCompletions)}

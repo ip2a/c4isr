@@ -16,6 +16,7 @@ import { registerResults } from "./server/results";
 import { registerPreferences } from "./server/preferences";
 import { registerReadState } from "./server/read-state";
 import { registerRename } from "./server/rename";
+import { registerTitleGeneration } from "./server/title-generation";
 import { registerStop } from "./server/stop";
 import { StatsStore } from "./server/stats-store";
 import { StatsDirectory } from "./server/stats-directory";
@@ -245,6 +246,8 @@ export default function contribute(host: PluginServerContext) {
   server.handle(getAnalytics, (input, { paseo }) => { zones.note(input.timeZone); analytics.refreshRecent(paseo); return telemetry.analyticsRead(input); });
   // 更改标题 (`observatory.agent.rename`), through the host install's own CLI.
   registerRename(server);
+  // AI 生成标题 (`observatory.title.update`, better-paseo 移植): helper-agent titles + 「新任务自动起名」.
+  const removeTitleGeneration = registerTitleGeneration(server);
   registerStop(server);
   return async () => {
     locales.dispose();
@@ -259,7 +262,7 @@ export default function contribute(host: PluginServerContext) {
     analytics.close();
     removeHistory();
     stopInsightSweeps();
-    await Promise.all([removeInsights(), recaps.close(), readState.close(), preferences.close(), Promise.resolve(removeResults()), telemetry.close(), stats.close(), tokens.close(), removeDigest(), schedules.close(), background.close(), removeQuota(), resume.close(), zones.close(), labels.close()]);
+    await Promise.all([removeInsights(), removeTitleGeneration(), recaps.close(), readState.close(), preferences.close(), Promise.resolve(removeResults()), telemetry.close(), stats.close(), tokens.close(), removeDigest(), schedules.close(), background.close(), removeQuota(), resume.close(), zones.close(), labels.close()]);
     bridge.dispose();
   };
 }
