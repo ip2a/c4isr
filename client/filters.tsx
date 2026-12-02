@@ -278,7 +278,7 @@ export function RunningProjectsBar({ theme, projects, onSelectProject }: {
       {projects.map(item => <View key={item.key} style={{ flexDirection: "row", alignItems: "center", gap: space.xs + 1, minHeight: control.sm }}>
         <Pressable accessibilityRole="link" accessibilityLabel={item.name} onPress={() => onSelectProject(item.key)} hitSlop={{ top: 6, bottom: 6 }}
           style={state => ({ maxWidth: 140, opacity: state.pressed ? 0.75 : 1 })}>
-          {(state: { hovered?: boolean }) => <Text numberOfLines={1} style={{ color: nameColor, fontSize: fontSize.small, fontWeight: "500", textDecorationLine: state.hovered ? "underline" : "none" }}>{item.name}</Text>}
+          {(state) => <Text numberOfLines={1} style={{ color: nameColor, fontSize: fontSize.small, fontWeight: "500", textDecorationLine: (state as { hovered?: boolean }).hovered ? "underline" : "none" }}>{item.name}</Text>}
         </Pressable>
         {metric(item, "running", item.count, run, "info", <StatusGlyph theme={theme} phase="running" size={12} />, t("coreDashboard.running"))}
         {metric(item, "attention", item.attention, warn, "warning", <Icon name="Megaphone" size={12} color={warn} />, t("coreDashboard.needsAttention"))}
