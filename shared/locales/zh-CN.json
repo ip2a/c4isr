@@ -992,6 +992,8 @@
     "min": "−{value1} 分",
     "now": "现在",
     "tokS2": " tok/s",
+    "perMinUnit": "/分",
+    "callsMinUnit": " 次/分",
     "untitledAgent": "未命名 Agent",
     "sessionNotLinkedToPaseo": "未关联 Paseo 的会话",
     "value10MinuteOutput": "10 分钟输出 {value1}",

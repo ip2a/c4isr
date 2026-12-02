@@ -1073,6 +1073,8 @@
     "min": "−{value1} min",
     "now": "Now",
     "tokS2": " tok/s",
+    "perMinUnit": "/min",
+    "callsMinUnit": " calls/min",
     "untitledAgent": "Untitled agent",
     "sessionNotLinkedToPaseo": "Session not linked to Paseo",
     "value10MinuteOutput": "10-minute output {value1}",

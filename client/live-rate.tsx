@@ -2,7 +2,7 @@ import { TextParts } from "./core-text";
 import { currentLanguage } from "../shared/i18n";
 import { t } from "../shared/text";
 import { memo, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Platform, Pressable, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { TokenLive, TokenLiveAgent } from "../shared/tokens";
 import { vendorOf } from "../shared/stats";
@@ -102,17 +102,20 @@ export function LiveRateCard({ theme, live, error, windowMinutes, onWindow, onOp
   return <Card theme={theme} title={t("coreLiveRate.liveRate")} icon="Zap" color="orange" trailing={<Segmented theme={theme} size="sm" value={String(windowMinutes) as "30" | "60"} onChange={value => onWindow(Number(value) as 30 | 60)} accessibilityLabel={t("coreLiveRate.rateTimeWindow")} options={[{ value: "30", label: t("coreLiveRate.value30Minutes") }, { value: "60", label: t("coreLiveRate.value60Minutes") }]} />}>
     {!live ? <Text style={{ color: error ? hue(theme, "red", "text") : theme.colors.foregroundMuted, fontSize: fontSize.small }}>{error ? t("coreLiveRate.liveRateIsTemporarilyUnavailable", { value1: error }) : t("coreLiveRate.connectingToLiveRate")}</Text> : <>
       <View style={{ flexDirection: "row", alignItems: "flex-end", flexWrap: "wrap", columnGap: space.xl, rowGap: space.sm }}>
-        <View>
-          <Text style={{ color: theme.colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{t("coreLiveRate.currentOutput")}</Text>
-          <Text accessibilityLabel={t("coreLiveRate.currentlyTokensPerSecond", { value1: perSecond(now!.outputPerSec) })} style={{ color: theme.colors.foreground, fontSize: fontSize.heading, lineHeight: 24, fontWeight: "600", fontVariant: ["tabular-nums"] }}>
-            {perSecond(now!.outputPerSec)}<Text style={{ fontSize: fontSize.small, fontWeight: "400", color: theme.colors.foregroundMuted }}>{t("coreLiveRate.tokS2")}</Text></Text>
-        </View>
-        {[[t("coreLiveRate.peak"), live.peak ? t("coreLiveRate.outputPerSecond", { rate: perSecond(live.peak.outputPerSec) }) : "—", live.peak ? clock(Date.parse(live.peak.at)) : t("coreLiveRate.noOutputInThisWindow")],
-          [t("coreLiveRate.contextRead"), t("coreLiveRate.min2", { value1: bigNumber(now!.inputPerSec * 60) }), t("coreLiveRate.includesCacheReads")], [t("coreLiveRate.calls2"), t("coreLiveRate.callsMin", { value1: perSecond(now!.callsPerMin) }), t("coreLiveRate.lastMinute")]].map(([label, value, sub]) => <View key={label}>
-          <Text style={{ color: theme.colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{label}</Text>
-          <Text style={{ color: theme.colors.foreground, fontSize: fontSize.title, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{value}</Text>
-          <Text style={{ color: theme.colors.foregroundMuted, fontSize: fontSize.meta }}>{sub}</Text>
-        </View>)}
+        {([
+          { label: t("coreLiveRate.currentOutput"), value: perSecond(now!.outputPerSec), unit: t("coreLiveRate.tokS2"), speak: t("coreLiveRate.currentlyTokensPerSecond", { value1: perSecond(now!.outputPerSec) }) },
+          { label: t("coreLiveRate.peak"), value: live.peak ? perSecond(live.peak.outputPerSec) : "—", unit: live.peak ? t("coreLiveRate.tokS2") : null, tip: live.peak ? clock(Date.parse(live.peak.at)) : t("coreLiveRate.noOutputInThisWindow"), speak: live.peak ? t("coreLiveRate.outputPerSecond", { rate: perSecond(live.peak.outputPerSec) }) : t("coreLiveRate.noOutputInThisWindow") },
+          { label: t("coreLiveRate.contextRead"), value: bigNumber(now!.inputPerSec * 60), unit: t("coreLiveRate.perMinUnit"), tip: t("coreLiveRate.includesCacheReads"), speak: t("coreLiveRate.min2", { value1: bigNumber(now!.inputPerSec * 60) }) },
+          { label: t("coreLiveRate.calls2"), value: perSecond(now!.callsPerMin), unit: t("coreLiveRate.callsMinUnit"), tip: t("coreLiveRate.lastMinute"), speak: t("coreLiveRate.callsMin", { value1: perSecond(now!.callsPerMin) }) },
+        ] as const).map(metric =>
+          <View key={metric.label} accessibilityLabel={metric.speak} accessibilityHint={"tip" in metric ? metric.tip : undefined}
+            {...(Platform.OS === "web" && "tip" in metric ? { title: metric.tip } as { title: string } : null)}
+            style={{ flex: 1, minWidth: 96, ...(Platform.OS === "web" && "tip" in metric ? { cursor: "help" as const } : null) }}>
+            <Text style={{ color: theme.colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{metric.label}</Text>
+            <Text style={{ color: theme.colors.foreground, fontSize: fontSize.heading, lineHeight: 24, fontWeight: "600", fontVariant: ["tabular-nums"] }}>
+              {metric.value}{metric.unit ? <Text style={{ fontSize: fontSize.small, fontWeight: "400", color: theme.colors.foregroundMuted }}>{metric.unit}</Text> : null}
+            </Text>
+          </View>)}
       </View>
       <LiveRateChart theme={theme} live={live} />
       {live.agents.length ? <View style={{ borderTopWidth: hairline, borderTopColor: theme.colors.border, paddingTop: space.xs }}>
