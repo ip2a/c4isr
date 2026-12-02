@@ -8,9 +8,10 @@ import type { TokenLive, TokenLiveAgent } from "../shared/tokens";
 import { vendorOf } from "../shared/stats";
 import { bigNumber } from "../shared/stats-view";
 import { Segmented, fontSize, hairline, hue, isDarkTheme, radius, relativeTime, space, withAlpha } from "./kit";
-import { ScrollView } from "@getpaseo/plugin/client/react-native";
+import { Icon, ScrollView } from "@getpaseo/plugin/client/react-native";
 import { Card } from "./charts";
 import { Ping } from "./motion";
+import { Spinner } from "./status";
 import { vendorHue } from "./stats-common";
 
 /** Tokens per second: one decimal below 100. */
@@ -79,15 +80,18 @@ function MiniBars({ theme, values, color }: { theme: PluginTheme; values: readon
 }
 
 function LiveAgentRow({ theme, agent, onOpenAgent }: { theme: PluginTheme; agent: TokenLiveAgent; onOpenAgent?: (agentId: string) => void }) {
-  const color = hue(theme, vendorHue(vendorOf(agent.model, null))), active = agent.outputPerSec > 0;
+  const mark = vendorHue(vendorOf(agent.model, null)), color = hue(theme, mark), text = hue(theme, mark, "text"), active = agent.outputPerSec > 0;
   const title = agent.title ?? (agent.agentId ? t("coreLiveRate.untitledAgent") : t("coreLiveRate.sessionNotLinkedToPaseo"));
   const body = <>
     <View style={{ flex: 1, minWidth: 0 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
+        {active ? <Spinner size={12} color={color} /> : <Icon name="Sofa" size={12} color={color} />}
         <Text numberOfLines={1} style={{ flexShrink: 1, color: agent.title ? theme.colors.foreground : theme.colors.foregroundMuted, fontSize: fontSize.small, fontWeight: "500" }}>{title}</Text>
-        <View style={{ width: 10, height: 10, flexShrink: 0, alignItems: "center", justifyContent: "center" }}><Ping size={10} color={color} active={active} /><View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} /></View>
       </View>
-      <Text numberOfLines={1} style={{ color: theme.colors.foregroundMuted, fontSize: fontSize.meta }}>{[agent.model ?? agent.source, t("coreLiveRate.value10MinuteOutput", { value1: bigNumber(agent.output10m) }), relativeTime(agent.lastCallAt)].join(" · ")}</Text>
+      <Text numberOfLines={1} style={{ color: theme.colors.foregroundMuted, fontSize: fontSize.meta }}>
+        <Text style={{ color: text }}>{agent.model ?? agent.source}</Text>
+        {` · ${t("coreLiveRate.value10MinuteOutput", { value1: bigNumber(agent.output10m) })} · ${relativeTime(agent.lastCallAt)}`}
+      </Text>
     </View>
     <MiniBars theme={theme} values={agent.recent} color={color} />
     <Text style={{ width: 84, textAlign: "right", color: active ? theme.colors.foreground : theme.colors.foregroundMuted, fontSize: fontSize.small, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{perSecond(agent.outputPerSec)}<Text style={{ fontSize: fontSize.meta, fontWeight: "400", color: theme.colors.foregroundMuted }}>{agent.arrival ? t("coreLiveRate.arrivalTokS") : t("coreLiveRate.tokS2")}</Text></Text>
