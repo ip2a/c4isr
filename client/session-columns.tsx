@@ -1,9 +1,10 @@
 import { t } from "../shared/text";
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ComponentProps, type ComponentRef, type ReactElement, type ReactNode, type Ref } from "react";
-import { Animated, Easing, Platform, Pressable, Text, View, type LayoutChangeEvent } from "react-native";
+import { Animated, Easing, Platform, Pressable, Text, View, type FlatList as NativeFlatList, type LayoutChangeEvent } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { FlatList, Icon, ScrollView } from "@getpaseo/plugin/client/react-native";
+import { LaneMotionLayer, LaneMotionProvider, scrollNode, useLaneCovered, useLaneMotion, useLaneTarget } from "./lane-motion";
 import { columnGeometry, RECENT_THREAD_LIMIT, SESSION_COLUMN } from "../shared/dashboard-model";
 import type { CardFields } from "../shared/habits";
 import { GroupHeader, SessionRowItem, groupTitles, mixHex, type SessionItem } from "./session-list";
@@ -180,6 +181,12 @@ function Column({ group, title, threads, rows, empty, footer, env, claim, extraD
   const { theme } = env;
   const { colors } = theme;
   const dark = isDarkTheme(theme);
+  // 泳道动效（better-paseo）：列的落点注册（展开列 → 列表节点，可无动画滚动补偿；
+  // 折叠列 → 竖条），native 上内容变化时列表藏成透明、副本替它出场。
+  const listRef = useRef<NativeFlatList<RowItem> | null>(null);
+  const pillRef = useRef<PressableRef | null>(null);
+  const covered = useLaneCovered(group);
+  useLaneTarget(group, () => (collapsed ? pillRef.current : scrollNode(listRef.current)), (offset) => listRef.current?.scrollToOffset({ offset, animated: false }));
   // Linear 泳道面板（better-paseo boardPalette 定值）：亮色取 surface1↔surface2 中点（比 surface1 深半档，
   // 白卡浮得上），暗色 surface1；面板圆角、overflow 裁掉卡片阴影出界。
   const panel = dark ? colors.surface1 : mixHex(colors.surface1, colors.surface2, 0.5);
@@ -188,7 +195,7 @@ function Column({ group, title, threads, rows, empty, footer, env, claim, extraD
   // 折叠竖条（better-paseo LANES.collapsed = 40、gap 10、paddingVertical 11）：整条是一个可点按钮，hover 只给
   // 阴影（卡片同款），按下微热；列名竖排 = 竞品 VerticalLabel 的 zh 路径，一字一个 Text。
   const stripHot = mixHex(panel, colors.foreground, dark ? 0.06 : 0.04);
-  const strip = <Pressable accessibilityRole="button" accessibilityLabel={t("secondarySessionColumns.expandColumn", { value1: title })} onPress={onToggleCollapsed}
+  const strip = <Pressable ref={pillRef} accessibilityRole="button" accessibilityLabel={t("secondarySessionColumns.expandColumn", { value1: title })} onPress={onToggleCollapsed}
     style={state => ({ flex: 1, width: 40, alignItems: "center", gap: 10, paddingVertical: 11,
       backgroundColor: (state as { pressed?: boolean }).pressed ? stripHot : "transparent",
       boxShadow: (state as { hovered?: boolean }).hovered ? `0px 2px 6px rgba(0, 0, 0, ${dark ? 0.38 : 0.14})` : undefined, ...webTransition })}>
@@ -227,7 +234,8 @@ function Column({ group, title, threads, rows, empty, footer, env, claim, extraD
       <View style={{ paddingTop: space.xs, paddingBottom: space.sm, gap: space.sm }}>
         {[0, 1, 2].map(index => <SkeletonCard key={index} theme={theme} index={index} />)}
       </View>
-    </Breathe> : <FlatList data={rows} keyExtractor={item => item.key} style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ paddingTop: space.xs, paddingBottom: space.xl }}
+    </Breathe> : <FlatList ref={listRef} data={rows} keyExtractor={item => item.key}
+      style={covered ? { flex: 1, minHeight: 0, opacity: 0 } : { flex: 1, minHeight: 0 }} contentContainerStyle={{ paddingTop: space.xs, paddingBottom: space.xl }}
       initialNumToRender={8} maxToRenderPerBatch={4} windowSize={7} keyboardShouldPersistTaps="handled" extraData={extraData}
       ListEmptyComponent={<Text style={{ color: theme.colors.foregroundMuted, fontSize: fontSize.small, lineHeight: 19, paddingHorizontal: space.md, paddingTop: space.xs }}>{empty}</Text>}
       ListFooterComponent={footer}
@@ -287,6 +295,17 @@ export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, c
   const topIds = useMemo(() => [...columns.attention, ...columns.running].filter(item => item.row.depth === 0).map(item => item.row.node.agent.id), [columns]);
   const claim = useArrivals(resetKey, topIds);
   const env: RowEnv = { theme, compact: false, selectedId, expanded, forceExpanded, now, signals, rates, heartbeats, recaps, marked, fields, serverId, navigation, onToggle, onSelect, onContext };
+  // 泳道动效（better-paseo useLaneMotion 移植）：卡换列时旧列合拢、新列让位、卡本身飞过去。
+  // scope=resetKey：筛选/搜索这类用户主动的整板重排直接就位，不播动画；native 一次变化跨列的卡
+  // 超过 6 张也整批放弃（每张在屏卡都要出副本，量产动画会拖垮那一帧）。
+  const reduced = useReducedMotion();
+  const laneModels = useMemo(() => ({
+    running: { cards: columns.running.map(item => ({ id: item.row.node.agent.id, card: item })) },
+    attention: { cards: columns.attention.map(item => ({ id: item.row.node.agent.id, card: item })) },
+    recent: { cards: columns.recent.map(item => ({ id: item.row.node.agent.id, card: item })) },
+  }), [columns]);
+  const motion = useLaneMotion(laneModels, { enabled: ready && !reduced, scope: resetKey, flights: true, churnLimit: Platform.OS === "web" ? undefined : 6 });
+  const renderCopy = useCallback((item: RowItem) => <SessionRowItem item={item} {...env} copy />, [env]);
   const count = recentColumn ? 3 : 2;
   const geometry = useMemo(() => columnGeometry(width || count * SESSION_COLUMN.min + (count - 1) * SESSION_COLUMN.gap + 2 * SESSION_COLUMN.inset, count), [width, count]);
   const onLayout = (event: LayoutChangeEvent) => setWidth(Math.round(event.nativeEvent.layout.width));
@@ -301,17 +320,21 @@ export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, c
     : null;
   const shared = { env, claim, extraData, ready };
   // 页面即 surface0，层次交给泳道面板（Linear 式）；亮色 surface1 与白卡几乎不可分，弃用。
+  // 泳道动效：Provider 供列/卡读取 store；幽灵层垫在最后（绝对定位盖住列区，pointerEvents none），副本画在列上方。
   return <View onLayout={onLayout} style={{ flex: 1, minHeight: 0, backgroundColor: colors.surface0 }}>
-    {geometry.sideBySide
-      ? <View style={{ flex: 1, minHeight: 0, flexDirection: "row", gap: space.sm, paddingHorizontal: SESSION_COLUMN.inset }}>
-        <Column group="running" title={groupTitles.running} threads={columns.threads.running} rows={columns.running} empty={emptyOf("running")} collapsed={foldedColumns.has("running")} onToggleCollapsed={() => toggleColumn("running")} flex {...shared} />
-        <Column group="attention" title={groupTitles.attention} threads={columns.threads.attention} rows={columns.attention} empty={emptyOf("attention")} footer={recent} collapsed={foldedColumns.has("attention")} onToggleCollapsed={() => toggleColumn("attention")} flex {...shared} />
-        {recentColumnView({ flex: true })}
-      </View>
-      : <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={{ flexDirection: "row", gap: space.sm, paddingHorizontal: SESSION_COLUMN.inset, minHeight: "100%" }}>
-        <Column group="running" title={groupTitles.running} threads={columns.threads.running} rows={columns.running} empty={emptyOf("running")} collapsed={foldedColumns.has("running")} onToggleCollapsed={() => toggleColumn("running")} width={geometry.columnWidth} {...shared} />
-        <Column group="attention" title={groupTitles.attention} threads={columns.threads.attention} rows={columns.attention} empty={emptyOf("attention")} footer={recent} collapsed={foldedColumns.has("attention")} onToggleCollapsed={() => toggleColumn("attention")} width={geometry.columnWidth} {...shared} />
-        {recentColumnView({ width: geometry.columnWidth })}
-      </ScrollView>}
+    <LaneMotionProvider value={motion}>
+      {geometry.sideBySide
+        ? <View style={{ flex: 1, minHeight: 0, flexDirection: "row", gap: space.sm, paddingHorizontal: SESSION_COLUMN.inset }}>
+          <Column group="running" title={groupTitles.running} threads={columns.threads.running} rows={columns.running} empty={emptyOf("running")} collapsed={foldedColumns.has("running")} onToggleCollapsed={() => toggleColumn("running")} flex {...shared} />
+          <Column group="attention" title={groupTitles.attention} threads={columns.threads.attention} rows={columns.attention} empty={emptyOf("attention")} footer={recent} collapsed={foldedColumns.has("attention")} onToggleCollapsed={() => toggleColumn("attention")} flex {...shared} />
+          {recentColumnView({ flex: true })}
+        </View>
+        : <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={{ flexDirection: "row", gap: space.sm, paddingHorizontal: SESSION_COLUMN.inset, minHeight: "100%" }}>
+          <Column group="running" title={groupTitles.running} threads={columns.threads.running} rows={columns.running} empty={emptyOf("running")} collapsed={foldedColumns.has("running")} onToggleCollapsed={() => toggleColumn("running")} width={geometry.columnWidth} {...shared} />
+          <Column group="attention" title={groupTitles.attention} threads={columns.threads.attention} rows={columns.attention} empty={emptyOf("attention")} footer={recent} collapsed={foldedColumns.has("attention")} onToggleCollapsed={() => toggleColumn("attention")} width={geometry.columnWidth} {...shared} />
+          {recentColumnView({ width: geometry.columnWidth })}
+        </ScrollView>}
+      <LaneMotionLayer store={motion} renderCard={renderCopy} />
+    </LaneMotionProvider>
   </View>;
 }));

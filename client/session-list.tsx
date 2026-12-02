@@ -16,6 +16,7 @@ import { WorkflowTagChips } from "./workflow-tags";
 import { bindContextMenu, type WindowPoint } from "./web";
 import { recapLook, type RecapView } from "../shared/recap";
 import { RecapLine } from "./recap";
+import { useCardMotion } from "./lane-motion";
 import type { DashboardGroup, DashboardRow } from "../shared/dashboard-model";
 import { reasonLine, type AttentionPhase, type ReasonLine } from "../shared/attention";
 import type { HeartbeatSummary } from "../shared/schedules";
@@ -474,10 +475,12 @@ export function SessionList({ items, theme, compact, selectedId, expanded, force
 const dayOf = (now: number) => { const date = new Date(now); return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime(); };
 
 /** One row with its per-item lookups (heartbeats, delegated-from label), shared by the single column and the two-column board. */
-export function SessionRowItem({ item, theme, compact, selectedId, expanded, forceExpanded = false, now, signals, rates, heartbeats, recaps, marked, fields, serverId, navigation, onToggle, onSelect, onContext, pressRef }: {
+export function SessionRowItem({ item, theme, compact, selectedId, expanded, forceExpanded = false, now, signals, rates, heartbeats, recaps, marked, fields, serverId, navigation, copy = false, onToggle, onSelect, onContext, pressRef }: {
   item: Extract<SessionItem, { kind: "row" }>; theme: PluginTheme; compact: boolean; selectedId: string | null; expanded: ReadonlySet<string>; forceExpanded?: boolean; now: number;
   signals: ReadonlyMap<string, string>; rates?: ReadonlyMap<string, number>; heartbeats?: ReadonlyMap<string, HeartbeatSummary[]>;
   recaps?: ReadonlyMap<string, RecapView>; marked?: ReadonlySet<string>; fields?: CardFields; serverId?: string; navigation?: PluginSurfaceProps["navigation"];
+  /** 泳道动效的副本卡（better-paseo copy）：不向板的 store 注册自己。 */
+  copy?: boolean;
   onToggle: (agentId: string) => void; onSelect: (agentId: string) => void; onContext?: (agentId: string, at: WindowPoint) => void; pressRef?: Ref<ComponentRef<typeof Pressable>>;
 }) {
   const id = item.row.node.agent.id, from = parentServerOf(item.row.node.agent, serverId);
@@ -486,7 +489,15 @@ export function SessionRowItem({ item, theme, compact, selectedId, expanded, for
   // timer and snooze countdown tick on their own. Bucket `now` to the minute so a tick is a memo no-op for every
   // row; labels settle at the minute boundary (up to a minute coarser than before — ponytail: per-row label diffing if that shows).
   const minute = Math.floor(now / 60_000) * 60_000;
-  return <SessionRow item={item} theme={theme} compact={compact} selected={id === selectedId} expanded={forceExpanded || expanded.has(id)} now={minute}
-    signal={signals.get(id)} rate={rates?.get(id)} heartbeats={heartbeats?.get(id)} recap={recaps?.get(id) ?? null} day={item.row.node.agent.stop ? minute : dayOf(minute)}
-    marked={marked?.has(id) ?? false} delegatedFrom={from ? hostLabels.get(from) ?? "" : null} fields={fields} navigation={navigation} serverId={serverId} onToggle={onToggle} onSelect={onSelect} onContext={onContext} pressRef={pressRef} />;
+  // 泳道动效（better-paseo useCardMotion）：槽位（本 View）向板的 store 注册，量的是它；卡自己动。
+  // 板外（单列列表）、native、副本：无值，纯包裹。collapsable={false} 挡住 Yoga 折叠空 View，否则量不到。
+  const nodeRef = useRef<View>(null);
+  const motion = useCardMotion(id, nodeRef, copy);
+  return <View ref={nodeRef} collapsable={false}>
+    <Animated.View style={motion ? { opacity: motion.opacity, transform: [{ translateX: motion.x }, { translateY: motion.y }] } : undefined}>
+      <SessionRow item={item} theme={theme} compact={compact} selected={id === selectedId} expanded={forceExpanded || expanded.has(id)} now={minute}
+        signal={signals.get(id)} rate={rates?.get(id)} heartbeats={heartbeats?.get(id)} recap={recaps?.get(id) ?? null} day={item.row.node.agent.stop ? minute : dayOf(minute)}
+        marked={marked?.has(id) ?? false} delegatedFrom={from ? hostLabels.get(from) ?? "" : null} fields={fields} navigation={navigation} serverId={serverId} onToggle={onToggle} onSelect={onSelect} onContext={onContext} pressRef={pressRef} />
+    </Animated.View>
+  </View>;
 }
