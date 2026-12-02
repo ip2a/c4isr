@@ -7,7 +7,7 @@ import { boot as bootZh } from "./shared/locales/zh-CN.json";
 import { t, type MessageId } from "./shared/text";
 import { getClientChunk } from "./shared/ui-chunk";
 import { UI_CHUNK } from "./shared/generated/ui-chunk-manifest";
-import { ObservatorySidebarItem, ScheduleSidebarItem, TodoSidebarItem } from "./client/sidebar";
+import { ObservatorySidebarItem, ScheduleSidebarItem } from "./client/sidebar";
 import { createAttentionStores } from "./client/use-attention";
 import { createChime } from "./client/chime";
 
@@ -22,10 +22,9 @@ export default function contribute(client: PluginClientContext) {
   const surface = (id: string): ComponentType<any> => { const Surface = lazy(id); return (props: any) => <Surface {...props} attentionStores={attentionStores} />; };
   const Sidebar = (props: PluginSidebarItemProps) => <ObservatorySidebarItem {...props} stores={attentionStores} />;
   const Schedules = (props: PluginSidebarItemProps) => <ScheduleSidebarItem {...props} stores={attentionStores} />;
-  const Todos = (props: PluginSidebarItemProps) => <TodoSidebarItem {...props} />;
-  // 已归档 is a tab on observatory (not a sidebar item). The archives screen stays for deep links / command center.
+  // 代办 (2.21) is a tab on observatory (not a sidebar item). The todo screen stays for deep links / command center.
   const screenList: Array<[string, MessageId, ComponentType<PluginSidebarItemProps> | null]> = [
-    ["observatory", "boot.screenTitle", Sidebar], ["archives", "boot.archivesTitle", null], ["schedule-runs", "boot.schedulesTitle", Schedules], ["todo-board", "boot.todosTitle", Todos],
+    ["observatory", "boot.screenTitle", Sidebar], ["archives", "boot.archivesTitle", null], ["schedule-runs", "boot.schedulesTitle", Schedules], ["todo-board", "boot.todosTitle", null],
   ];
   const panels = [["workspace-observatory", "boot.screenTitle", "Ship", "workspace", "inspect-workspace", "boot.inspectWorkspace"], ["agent-inspector", "boot.inspectorTitle", "ScanLine", "agent", "inspect-agent", "boot.inspectAgent"]] as const;
   const cleanups: Array<() => void> = [];
@@ -47,13 +46,15 @@ export default function contribute(client: PluginClientContext) {
   cleanups.push(client.addSettingsScreen({ id: "language", title: t("boot.settingsTitle"), icon: "Languages", Component: surface("language") }));
   cleanups.push(i18n.localized(() => {
     const commands: Array<() => void> = [];
-    const screens = [["open-observatory", "boot.open", "Ship", "observatory"], ["open-attention", "boot.openAttention", "BellRing", "observatory"], ["open-schedule-runs", "boot.openSchedules", "CalendarClock", "schedule-runs"], ["open-archives", "boot.openArchives", "Archive", "observatory"], ["open-todos", "boot.openTodos", "Inbox", "todo-board"]] as const;
+    const screens = [["open-observatory", "boot.open", "Ship", "observatory"], ["open-attention", "boot.openAttention", "BellRing", "observatory"], ["open-schedule-runs", "boot.openSchedules", "CalendarClock", "schedule-runs"], ["open-archives", "boot.openArchives", "Archive", "observatory"], ["open-todos", "boot.openTodos", "Inbox", "observatory"]] as const;
     screens.forEach(([id, titleId, icon, screenId]) => {
       const attention = id === "open-attention";
       const archives = id === "open-archives";
+      const todos = id === "open-todos";
       commands.push(client.addCommandCenterItem({ id, title: t(titleId), icon, context: "global", keywords: attention ? [t("boot.attentionKeyword"), t("boot.approvalKeyword"), t("boot.unreadKeyword")] : undefined, onSelect(context) {
         context.openScreen(attention ? { screenId, params: { focus: "attention", t: Date.now().toString(36) } }
           : archives ? { screenId, params: { tab: "archives", t: Date.now().toString(36) } }
+          : todos ? { screenId, params: { tab: "todos", t: Date.now().toString(36) } }
           : { screenId });
       } }));
     });
