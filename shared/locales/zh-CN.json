@@ -14,6 +14,8 @@
     "openAttention": "查看待我处理的会话",
     "openSchedules": "打开定时运行",
     "openArchives": "打开已归档会话",
+    "todosTitle": "代办",
+    "openTodos": "打开代办",
     "attentionKeyword": "待我处理",
     "approvalKeyword": "审批",
     "unreadKeyword": "未读",
@@ -24,6 +26,37 @@
     "secondaryScheduledRunsFailedInTheLast": "近 24 小时 {count} 次定时运行失败",
     "secondaryAttentionCacheExpired": "待我处理缓存已失效",
     "secondaryAttentionIsTemporarilyUnavailable": "待我处理暂时无法读取"
+  },
+  "todo": {
+    "capturePlaceholder": "记一条想法…",
+    "capture": "记下",
+    "sectionBacklog": "驻留",
+    "sectionDispatched": "进行中",
+    "sectionDone": "已完成",
+    "empty": "随手记一条想法",
+    "dispatch": "派发",
+    "assignTitle": "指派并派发",
+    "targetWorkspace": "工作区",
+    "noWorkspace": "不进工作区 — 用目录",
+    "cwdLabel": "目录",
+    "modelLabel": "模型",
+    "modelDefault": "宿主默认",
+    "promptPreview": "将发送的工单",
+    "confirmDispatch": "确认派发",
+    "saveOnly": "只保存不派发",
+    "cancel": "取消",
+    "complete": "完成",
+    "drop": "不再跟进",
+    "delete": "删除",
+    "save": "保存",
+    "notePlaceholder": "备注（可选）",
+    "assignFirst": "先指派目标"
+  },
+  "serverTodo": {
+    "m001": "指派需要工作区或目录。",
+    "m002": "这条代办不存在，可能已被删除。",
+    "m003": "先指派目标再派发。",
+    "m004": "没有可用的模型 provider。"
   },
   "language": {
     "description": "查看所有 agent 的进展、结果、用量与定时运行。"
