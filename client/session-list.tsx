@@ -162,8 +162,8 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
   const since = statusSinceLabel(statusSinceAt(agent, phase), now);
   const depth = Math.min(row.depth, compact ? 3 : 6);
   const checkout = agent.branch ?? (agent.checkoutKind === "worktree" ? agent.worktreeName : null);
-  // Project/workspace and the status-line clock already cover place and time; meta keeps branch + provider.
-  const meta = depth === 0 ? [checkout, providerLine(agent)] : [providerLine(agent)];
+  // Project/workspace and the status-line clock already cover place and time; branch is its own line, provider sits below.
+  const provider = providerLine(agent);
   const settled = phase === "closed" || phase === "canceled" || phase === "snoozed";
   const sessionTitle = agent.title || t("secondarySessionList.unnamedAgent");
   const workspace = agent.workspaceName && agent.workspaceName !== agent.projectName ? agent.workspaceName : null;
@@ -258,7 +258,7 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
           backgroundColor: pressedHot(state as { pressed?: boolean; hovered?: boolean }) ? cardHot : "transparent", ...webTransition })}>
         <View style={{ gap: space.xxs + 1 }}>
           {fields?.path !== false && pathParts.length ? <Text numberOfLines={1} style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, lineHeight: 17, fontWeight: "400" }}>
-            {pathParts.map((part, index) => <Text key={`${part}:${index}`}>{index ? " > " : ""}{part}</Text>)}
+            {pathParts.map((part, index) => <Text key={`${part}:${index}`} style={index === 0 ? { color: hueColor(theme, "blue", "text") } : undefined}>{index ? " > " : ""}{part}</Text>)}
           </Text> : null}
           <Text numberOfLines={2} style={{ color: settled ? colors.foregroundMuted : colors.foreground, fontSize: fontSize.body, lineHeight: 20, fontWeight: active ? "600" : "500" }}>{sessionTitle}</Text>
           <View accessibilityLabel={readLabel(agent)} style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: space.xxs + 1, minHeight: 18 }}>
@@ -294,9 +294,12 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
             {fields?.heartbeats !== false && heartbeats?.length ? <HeartbeatBadge theme={theme} heartbeats={heartbeats} /> : null}
             {agent.labels["paseo.schedule-id"] ? <ScheduleBadge theme={theme} /> : null}
             {fields?.delegated !== false && delegatedFrom !== null ? <DelegatedChip theme={theme} host={delegatedFrom} /> : null}
-            {fields?.meta !== false ? <View style={{ flex: 1, minWidth: 120, flexDirection: "row", alignItems: "center", gap: space.xs + 1 }}>
-              {depth === 0 ? <HueDot theme={theme} hue={hueFor(agent.projectName)} size={7} /> : null}
-              <View style={{ flex: 1, minWidth: 0 }}><MetaLine theme={theme} parts={[...meta, row.node.cycleBroken ? t("secondarySessionList.aCycleInTheParentRelationship") : null]} /></View>
+            {fields?.meta !== false ? <View style={{ flex: 1, minWidth: 120, gap: 2 }}>
+              {depth === 0 ? <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs + 1 }}>
+                <HueDot theme={theme} hue={hueFor(agent.projectName)} size={7} />
+                <View style={{ flex: 1, minWidth: 0 }}><MetaLine theme={theme} parts={checkout ? [checkout] : [provider, row.node.cycleBroken ? t("secondarySessionList.aCycleInTheParentRelationship") : null]} /></View>
+              </View> : null}
+              {depth > 0 || checkout ? <MetaLine theme={theme} parts={[provider, row.node.cycleBroken ? t("secondarySessionList.aCycleInTheParentRelationship") : null]} /> : null}
             </View> : null}
           </View>
           {reason ? <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs, minWidth: 0, paddingRight: reserve }}>
