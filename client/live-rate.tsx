@@ -8,6 +8,7 @@ import type { TokenLive, TokenLiveAgent } from "../shared/tokens";
 import { vendorOf } from "../shared/stats";
 import { bigNumber } from "../shared/stats-view";
 import { Segmented, fontSize, hairline, hue, isDarkTheme, radius, relativeTime, space, withAlpha } from "./kit";
+import { ScrollView } from "@getpaseo/plugin/client/react-native";
 import { Card } from "./charts";
 import { Ping } from "./motion";
 import { vendorHue } from "./stats-common";
@@ -97,11 +98,17 @@ function LiveAgentRow({ theme, agent, onOpenAgent }: { theme: PluginTheme; agent
 }
 
 /** 实时流速: current and peak speed, the rolling chart and the sessions producing output right now. */
-export function LiveRateCard({ theme, live, error, windowMinutes, onWindow, onOpenAgent }: {
+export function LiveRateCard({ theme, live, error, windowMinutes, onWindow, onOpenAgent, fill }: {
   theme: PluginTheme; live?: TokenLive; error?: string; windowMinutes: 30 | 60; onWindow: (minutes: 30 | 60) => void; onOpenAgent?: (agentId: string) => void;
+  /** Stretch to the leftover height of a column layout; the agent list scrolls inside. */
+  fill?: boolean;
 }) {
   const now = live?.now;
-  return <Card theme={theme} title={t("coreLiveRate.liveRate")} icon="Zap" color="orange" trailing={<Segmented theme={theme} size="sm" value={String(windowMinutes) as "30" | "60"} onChange={value => onWindow(Number(value) as 30 | 60)} accessibilityLabel={t("coreLiveRate.rateTimeWindow")} options={[{ value: "30", label: t("coreLiveRate.value30Minutes") }, { value: "60", label: t("coreLiveRate.value60Minutes") }]} />}>
+  const agents = live?.agents.length
+    ? live.agents.map(agent => <LiveAgentRow key={agent.sessionId} theme={theme} agent={agent} onOpenAgent={onOpenAgent} />)
+    : null;
+  return <Card theme={theme} title={t("coreLiveRate.liveRate")} icon="Zap" color="orange" style={fill ? { flex: 1, minHeight: 0 } : undefined}
+    trailing={<Segmented theme={theme} size="sm" value={String(windowMinutes) as "30" | "60"} onChange={value => onWindow(Number(value) as 30 | 60)} accessibilityLabel={t("coreLiveRate.rateTimeWindow")} options={[{ value: "30", label: t("coreLiveRate.value30Minutes") }, { value: "60", label: t("coreLiveRate.value60Minutes") }]} />}>
     {!live ? <Text style={{ color: error ? hue(theme, "red", "text") : theme.colors.foregroundMuted, fontSize: fontSize.small }}>{error ? t("coreLiveRate.liveRateIsTemporarilyUnavailable", { value1: error }) : t("coreLiveRate.connectingToLiveRate")}</Text> : <>
       <View style={{ flexDirection: "row", alignItems: "flex-end", flexWrap: "wrap", columnGap: space.xl, rowGap: space.sm }}>
         {([
@@ -120,11 +127,13 @@ export function LiveRateCard({ theme, live, error, windowMinutes, onWindow, onOp
           </View>)}
       </View>
       <LiveRateChart theme={theme} live={live} />
-      {live.agents.length ? <View style={{ borderTopWidth: hairline, borderTopColor: theme.colors.border, paddingTop: space.xs }}>
-        {live.agents.map(agent => <LiveAgentRow key={agent.sessionId} theme={theme} agent={agent} onOpenAgent={onOpenAgent} />)}
-      </View> : <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, padding: space.sm, borderRadius: radius.md, backgroundColor: theme.colors.surface1 }}>
-        <Text style={{ color: theme.colors.foregroundMuted, fontSize: fontSize.small }}>{t("coreLiveRate.noModelOutputInTheLast10")}</Text>
-      </View>}
+      {agents
+        ? fill
+          ? <ScrollView style={{ flex: 1, minHeight: 0, borderTopWidth: hairline, borderTopColor: theme.colors.border }} contentContainerStyle={{ paddingTop: space.xs }}>{agents}</ScrollView>
+          : <View style={{ borderTopWidth: hairline, borderTopColor: theme.colors.border, paddingTop: space.xs }}>{agents}</View>
+        : <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, padding: space.sm, borderRadius: radius.md, backgroundColor: theme.colors.surface1, ...(fill ? { flex: 1 } : null) }}>
+          <Text style={{ color: theme.colors.foregroundMuted, fontSize: fontSize.small }}>{t("coreLiveRate.noModelOutputInTheLast10")}</Text>
+        </View>}
     </>}
   </Card>;
 }

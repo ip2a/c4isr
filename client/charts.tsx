@@ -292,13 +292,14 @@ export function Radar({ theme, axes, series, size = 240 }: { theme: PluginTheme;
   </View>;
 }
 
-/** Plain bordered card used by the dashboards. */
+/** Plain bordered card used by the dashboards. Pass `flex: 1` in `style` to fill leftover column height. */
 export function Card({ theme, title, icon, color, trailing, children, padded = true, style }: {
   theme: PluginTheme; title?: string; icon?: string; color?: Hue; trailing?: ReactNode; children: ReactNode; padded?: boolean; style?: ViewStyle;
 }) {
   const { colors } = theme, dark = isDarkTheme(theme);
+  const fill = style?.flex === 1 || style?.flexGrow === 1;
   return <View style={[{ borderRadius: radius.md, borderWidth: hairline, borderColor: colors.border, backgroundColor: dark ? colors.surface1 : colors.surface0, overflow: "hidden" }, style]}>
-    <View style={{ padding: padded ? space.lg : 0, gap: space.md }}>
+    <View style={{ padding: padded ? space.lg : 0, gap: space.md, ...(fill ? { flex: 1, minHeight: 0 } : null) }}>
       {/* The trailing control wraps under the title when both do not fit (320 px phones). */}
       {title ? <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm, minHeight: 24, paddingHorizontal: padded ? 0 : space.lg, paddingTop: padded ? 0 : space.lg }}>
         {icon ? <Icon name={icon} size={16} color={color ? hue(theme, color) : colors.foregroundMuted} /> : null}

@@ -1,11 +1,9 @@
 import { canFileWorkflow, hasPendingClaim, hasWorkflowDecision, workflowLane, workflowToken, type WorkflowEntry } from "../shared/workflow";
 import { t } from "../shared/text";
-// The kit's own strings (kitUi.*) live outside the strict MessageId catalog; this loose alias reads them.
-import { t as kitText } from "../shared/i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Text, View, type FlatList as NativeFlatList } from "react-native";
 import { usePaseo, useRpc, useSettings, type PluginSurfaceProps, type PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
-import { ScrollView, copyText, useToast } from "@getpaseo/plugin/client/react-native";
+import { copyText, useToast } from "@getpaseo/plugin/client/react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import { useInvalidateAttention } from "./attention-context";
 import { acknowledgement, applyArchiveReadOrigin, applyReadReceipt, completionReadState, heldBySnooze, isUnreadCompletion, knownCompletionAt, matchesAgentStatus, matchesStatus, stopUnseen, waitingKind, type AgentRecord, type AgentStatus } from "../shared/model";
@@ -60,8 +58,8 @@ import { stopAgentRpc } from "../shared/stop";
 import { DetailDrawer } from "./detail-drawer";
 import { HABITS_DEFAULTS, habitsSettings, snoozeLabel } from "../shared/habits";
 import { LiveDot, StatusChip, hueColor } from "./status";
-import { FilterSheet, ProjectSheet, RangeSheet, ScopeChip, readFilterNames, sessionScopeNames, type FilterState, type ScopeChipHandle, type SessionScope } from "./filters";
-import { ActionMenu, Banner, Button, Chip, ChipBar, EmptyState, IconButton, SearchField, Skeleton, Spacer, SplitView, SyncStatus, Toolbar, fontSize, hairline, hueFor, isDarkTheme, radius, space, useCompactLayout, type MenuAction } from "./kit";
+import { FilterSheet, readFilterNames, sessionScopeNames, type FilterState, type SessionScope } from "./filters";
+import { ActionMenu, Banner, Button, Chip, ChipBar, EmptyState, IconButton, SearchField, Skeleton, Spacer, SplitView, SyncStatus, Toolbar, fontSize, hairline, isDarkTheme, radius, space, useCompactLayout, type MenuAction } from "./kit";
 import { checkoutName, statusNames, useClock } from "./ui";
 import { tint, tintAlpha } from "./status";
 import type { ScheduleFocus } from "./schedule-focus";
@@ -169,10 +167,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const [selectedId, setSelectedId] = useState<string | null>(initialAgentId ?? null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [checkout, setCheckout] = useState("all");
-  const [sheet, setSheet] = useState<"filters" | "project" | "range" | null>(null);
-  const [scopeMenuOpen, setScopeMenuOpen] = useState(false);
-  // Trigger refs: closing a scope sheet returns keyboard focus to the pill that opened it.
-  const projectTrigger = useRef<ScopeChipHandle | null>(null), rangeTrigger = useRef<ScopeChipHandle | null>(null), summaryTrigger = useRef<ScopeChipHandle | null>(null);
+  const [sheet, setSheet] = useState<"filters" | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   // 归档已读完成 (opus-B18): the first tap marks the rows, the second archives exactly those still eligible.
   const [archiveMarks, setArchiveMarks] = useState<ReadonlySet<string> | null>(null), [archivingMarked, setArchivingMarked] = useState(false);
@@ -455,10 +450,24 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     if (params?.focus === "attention") { resetFilters(); changeTab("agents"); setFocus("attention"); }
     if (params?.agent) { changeTab("agents"); setHarvestQueue([]); selectAgent(params.agent); }
   }, [request, preferences.snapshot, known]);
-  const filterState: FilterState = { status, readFilter, sessionScope, checkout, workspace, provider };
-  const changeFilters = (patch: Partial<FilterState>) => { if (patch.status !== undefined) setStatus(patch.status); if (patch.readFilter !== undefined) { setReadFilter(patch.readFilter); setShowSnoozed(false); } if (patch.sessionScope !== undefined) setSessionScope(patch.sessionScope); if (patch.checkout !== undefined) setCheckout(patch.checkout); if (patch.workspace !== undefined) setWorkspace(patch.workspace); if (patch.provider !== undefined) setProvider(patch.provider); };
+  const filterState: FilterState = { status, readFilter, sessionScope, checkout, workspace, provider, project, range };
+  const changeFilters = (patch: Partial<FilterState>) => {
+    if (patch.status !== undefined) setStatus(patch.status);
+    if (patch.readFilter !== undefined) { setReadFilter(patch.readFilter); setShowSnoozed(false); }
+    if (patch.sessionScope !== undefined) setSessionScope(patch.sessionScope);
+    if (patch.checkout !== undefined) setCheckout(patch.checkout);
+    if (patch.workspace !== undefined) setWorkspace(patch.workspace);
+    if (patch.provider !== undefined) setProvider(patch.provider);
+    if (patch.project !== undefined) changeProject(patch.project);
+    if (patch.range !== undefined) changeRange(patch.range);
+  };
   const workspaceDefault = workspaceId ?? "all";
+  // A project picked before a truncated directory loaded keeps its name (原选中摘要), it never falls back to 全部.
+  const projectLabel = projects.find(item => item.id === project)?.name ?? projectNames.current.get(project) ?? (project === "all" ? t("coreDashboard.allProjects") : t("coreDashboard.project"));
+  // Project/time join the removable filter tokens (no longer always-on toolbar pills); edit them in FilterSheet.
   const applied: Array<{ key: string; label: string; clear: () => void }> = [
+    ...(project !== "all" ? [{ key: "project", label: projectLabel, clear: () => changeProject("all") }] : []),
+    ...(range !== habits.defaultRange ? [{ key: "range", label: rangeLabels[range], clear: () => changeRange(habits.defaultRange) }] : []),
     ...(status !== "all" && status !== "running" && status !== "idle" ? [{ key: "status", label: statusNames[status], clear: () => setStatus("all") }] : []),
     ...(readFilter === "read" ? [{ key: "read", label: readFilterNames.read, clear: () => setReadFilter("all") }] : []),
     ...(sessionScope !== "all" ? [{ key: "scope", label: sessionScopeNames[sessionScope], clear: () => setSessionScope("all") }] : []),
@@ -466,8 +475,6 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     ...(workspace !== workspaceDefault ? [{ key: "workspace", label: workspaces.find(([id]) => id === workspace)?.[1] ?? t("coreDashboard.workspace"), clear: () => setWorkspace(workspaceDefault) }] : []),
     ...(provider !== "all" ? [{ key: "provider", label: provider, clear: () => setProvider("all") }] : []),
   ];
-  // A project picked before a truncated directory loaded keeps its name (原选中摘要), it never falls back to 全部.
-  const projectLabel = projects.find(item => item.id === project)?.name ?? projectNames.current.get(project) ?? (project === "all" ? t("coreDashboard.allProjects") : t("coreDashboard.project"));
   const savedViews = preferences.snapshot?.savedViews ?? [];
   const sessionsTab = tab === "agents" || tab === "archives", listTab = sessionsTab || tab === "activity";
   const banners = [
@@ -513,12 +520,13 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     ? <AgentDetail key={`${host.id}:${selected.id}`} hostId={host.id} heartbeats={heartbeats.data?.byAgent.get(selected.id)} agent={selected} agents={loadedAgents} theme={theme} compact={compact} navigation={navigation} onSelectAgent={selectAgent} onClose={detailClosed} telemetry={telemetry} onReadNext={harvestQueue.length ? receipt => nextHarvest(receipt.agentId) : undefined} onSnooze={preferences.ready ? snoozeAgent : undefined} queue={detailQueue} onOpenSchedules={onOpenSchedules} initialEvidenceRef={evidenceTarget?.agentId === selected.id ? evidenceTarget.ref : undefined} />
     : null;
   // The board keeps this mounted under the drawer, so 关闭后 Hero 原位回来 without a reload flash.
-  const heroDetail = <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: space.xxl }}>
+  // Column layout (not ScrollView): LiveRateCard fills the leftover height under Hero; its agent list scrolls inside.
+  const heroDetail = <View style={{ flex: 1, minHeight: 0, padding: space.lg, gap: space.md }}>
     {stats.data ? <StatsHero theme={theme} stats={stats.data} onOpenScope={showScope} live={known ? boardCounts : undefined}
       tokens={tokens.data?.daily.length ? { today: tokenTotal(tokens.data.daily.at(-1)!), onOpen: () => changeTab("tokens") } : undefined}
       quota={<QuotaChip theme={theme} quota={quota.data} onPress={() => changeTab("tokens")} />} /> : null}
-    <LiveRateCard theme={theme} live={tokenLive.data} error={tokenLive.error?.message} windowMinutes={liveWindow} onWindow={setLiveWindow} onOpenAgent={openFromView} />
-  </ScrollView>;
+    <LiveRateCard theme={theme} live={tokenLive.data} error={tokenLive.error?.message} windowMinutes={liveWindow} onWindow={setLiveWindow} onOpenAgent={openFromView} fill />
+  </View>;
   const detail = agentDetail ?? heroDetail;
   const empty = data.loading ? <Skeleton theme={theme} rows={6} />
     : data.error ? <EmptyState theme={theme} icon="WifiOff" title={t("coreDashboard.cannotLoadSessionsRightNow")} message={t("coreDashboard.willRetryAutomaticallyWhenTheConnectionReturns")} action={{ label: t("coreDashboard.retry"), onPress: onRefresh, icon: "RefreshCw" }} />
@@ -558,18 +566,8 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   ];
   const statsProps = { theme, compact, stats: stats.data, loading: stats.isPending, error: stats.error?.message, range: statsRange, onRange: setStatsRange, onRefresh: refresh };
   const searching = sessionsTab && compact && (searchOpen || !!query);
-  // 顶栏的全局两维 (第一票): the only edit entry for project/time. Wide shows two pills; compact folds them into one
-  // summary pill whose menu opens the two original panels (不藏进「更多」); 极窄时标签独占首行, 第二行放摘要与操作.
+  // 极窄时标签独占首行, 第二行放搜索与操作.
   const veryNarrow = compact && surfaceWidth > 0 && surfaceWidth < 520;
-  const scopeSelected = project !== "all" || range !== habits.defaultRange;
-  const scopeButtons = compact
-    ? <ScopeChip theme={theme} label={`${projectLabel}${kitText("kitUi.metaSeparator")}${rangeLabels[range]}`} icon="Folder" selected={scopeSelected} shrink
-      speak={`${t("coreDashboard.project")}${kitText("kitUi.metaSeparator")}${projectLabel}${kitText("kitUi.metaSeparator")}${t("coreFilters.timeRange")}${kitText("kitUi.metaSeparator")}${rangeLabels[range]}`}
-      onPress={() => setScopeMenuOpen(true)} chipRef={node => { summaryTrigger.current = node; }} />
-    : <>
-      <ScopeChip theme={theme} label={projectLabel} icon="Folder" tone={project !== "all" ? hueFor(projectLabel) : undefined} selected={project !== "all"} onPress={() => setSheet("project")} chipRef={node => { projectTrigger.current = node; }} />
-      <ScopeChip theme={theme} label={rangeLabels[range]} icon="Calendar" selected={range !== habits.defaultRange} onPress={() => setSheet("range")} chipRef={node => { rangeTrigger.current = node; }} />
-    </>;
   const syncBadge = <View accessibilityLabel={sync.label}>{sync.state === "live" ? <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs + 2 }}>
     <LiveDot color={hueColor(theme, "ok")} size={6} live={data.live} />
     {compact ? null : <Text numberOfLines={1} style={{ color: colors.foregroundMuted, fontSize: fontSize.meta }}>{sync.label}</Text>}
@@ -578,10 +576,6 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     ? <IconButton theme={theme} icon="Search" label={t("coreDashboard.search")} active={searching} onPress={() => { if (searching) { setQuery(""); setSearchOpen(false); } else setSearchOpen(true); }} />
     : <View style={{ width: 240, flexShrink: 1 }}><SearchField theme={theme} value={query} onChangeText={setQuery} placeholder={t("coreDashboard.searchTasksProjectsOrBranches")} accessibilityLabel={t("coreDashboard.searchSessions")} /></View>) : null;
   const tabsRow = <ViewTabs theme={theme} value={tab} onChange={changeTab} tabs={tabs} accessibilityLabel={t("coreDashboard.view")} />;
-  const closeScopeSheet = () => {
-    const which = sheet; setSheet(null);
-    requestAnimationFrame(() => { const trigger = compact ? summaryTrigger.current : which === "project" ? projectTrigger.current : rangeTrigger.current; (trigger as { focus?: () => void } | null)?.focus?.(); });
-  };
   const sessionList = <SessionList items={items} theme={theme} compact={compact} selectedId={selectedId} expanded={expanded} forceExpanded={revealing} now={now} signals={signals} rates={rates}
     heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} marked={archiveMarks ?? undefined} fields={habits.cardFields} serverId={host.id} navigation={navigation} empty={empty} listRef={list} onScrollEnd={onScrollEnd} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} />;
   const boardWidth = columnsBoardWidth(surfaceWidth, habits.recentColumn ? 3 : 2);
@@ -593,13 +587,12 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     {pushDetail ? detail : <>
       {chrome ? veryNarrow ? <>
         <Toolbar theme={theme} border={false}>{tabsRow}</Toolbar>
-        <Toolbar theme={theme}>{scopeButtons}<Spacer />{searchControls}{syncBadge}
+        <Toolbar theme={theme}><Spacer />{searchControls}{syncBadge}
           <IconButton theme={theme} icon="Ellipsis" label={t("coreDashboard.moreActions")} onPress={() => setMenuOpen(true)} />
         </Toolbar>
       </> : <Toolbar theme={theme}>
         {tabsRow}
         <Spacer />
-        {scopeButtons}
         {searchControls}
         {syncBadge}
         <IconButton theme={theme} icon="Ellipsis" label={t("coreDashboard.moreActions")} onPress={() => setMenuOpen(true)} />
@@ -651,12 +644,6 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
         : <InsightsHub theme={theme} compact={compact} agents={agents} onSelectAgent={openFromView} onOpenEvidence={target => { setEvidenceTarget(target); openFromView(target.agentId); }} onPush={setHubPushed} />}
     </>}
     <ActionMenu theme={theme} title={t("coreDashboard.moreActions")} open={menuOpen} onClose={() => setMenuOpen(false)} actions={menu} />
-    {/* 紧凑顶栏的摘要按钮: the two values with their original panels; the explicit global reset sits here too. */}
-    <ActionMenu theme={theme} title={t("coreFilters.projectAndTime")} open={scopeMenuOpen} onClose={() => setScopeMenuOpen(false)} actions={[
-      { key: "project", label: projectLabel, hint: t("coreDashboard.project"), icon: "Folder", onPress: () => setSheet("project") },
-      { key: "range", label: rangeLabels[range], hint: t("coreFilters.timeRange"), icon: "Calendar", onPress: () => setSheet("range") },
-      ...(scopeSelected ? [{ key: "reset-scope", label: t("coreFilters.resetProjectAndTime"), icon: "RotateCcw", onPress: resetScope }] : []),
-    ]} />
     {/* 预览卡片右键: same menu shape as the detail's, on the card the pointer is over. */}
     {(() => {
       if (!cardMenu) return null;
@@ -695,10 +682,8 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       ]} />;
     })()}
     {rename.sheet(theme)}
-    <ProjectSheet theme={theme} open={sheet === "project"} onClose={closeScopeSheet} projects={projects} total={scopeAgents.length} value={project} onChange={changeProject} />
-    <RangeSheet theme={theme} open={sheet === "range"} onClose={closeScopeSheet} value={range} onChange={changeRange} onResetScope={scopeSelected ? resetScope : undefined} />
-    <FilterSheet theme={theme} open={sheet === "filters"} onClose={() => setSheet(null)} archiveMode={archiveMode} compact={compact} state={filterState} checkouts={checkouts} workspaces={workspaces} providers={providers} showWorkspace={!workspaceId}
-      onChange={changeFilters} onReset={resetFilters} savedViews={savedViews} canSave={preferences.ready}
+    <FilterSheet theme={theme} open={sheet === "filters"} onClose={() => setSheet(null)} archiveMode={archiveMode} compact={compact} state={filterState} projects={projects} checkouts={checkouts} workspaces={workspaces} providers={providers} showWorkspace={!workspaceId}
+      onChange={changeFilters} onReset={() => { resetFilters(); resetScope(); }} savedViews={savedViews} canSave={preferences.ready}
       onSaveView={name => preferences.mutate({ saveView: { name, view: withScroll(currentView) } }).then(() => { toast.show(t("coreDashboard.viewSaved"), { variant: "success" }); })}
       onApplyView={saved => applyView(saved.view)} onDeleteView={saved => { void preferences.mutate({ deleteSavedViewId: saved.id }).catch(() => {}); }} />
   </View>;
