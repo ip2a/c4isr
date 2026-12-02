@@ -21,7 +21,7 @@ export type Hue = PaletteHue | "run" | "warn" | "fail" | "ok" | "muted";
 export const phases: Record<Phase, { label: string; hue: Hue; icon: string; hint: string }> = {
   running: { get label() { return t("secondaryStatus.running"); }, hue: "blue", icon: "LoaderCircle", get hint() { return t("secondaryStatus.theAgentIsWorkingWithElapsed"); } },
   starting: { get label() { return t("secondaryStatus.starting"); }, hue: "sky", icon: "LoaderCircle", get hint() { return t("secondaryStatus.theSessionIsStarting"); } },
-  approval: { get label() { return t("secondaryStatus.waitingForApproval"); }, hue: "amber", icon: "Hand", get hint() { return t("secondaryStatus.commandsFileChangesOrOtherPermission"); } },
+  approval: { get label() { return t("secondaryStatus.waitingForApproval"); }, hue: "amber", icon: "LampDesk", get hint() { return t("secondaryStatus.commandsFileChangesOrOtherPermission"); } },
   question: { get label() { return t("secondaryStatus.question"); }, hue: "violet", icon: "MessageCircleQuestion", get hint() { return t("secondaryStatus.theAgentHasAQuestionWith"); } },
   plan: { get label() { return t("secondaryStatus.planNeedsApproval"); }, hue: "amber", icon: "ClipboardList", get hint() { return t("secondaryStatus.theAgentHasAPlanReady"); } },
   error: { get label() { return t("secondaryStatus.error"); }, hue: "red", icon: "X", get hint() { return t("secondaryStatus.thisTurnFailedViewDetailsFor"); } },
@@ -30,7 +30,7 @@ export const phases: Record<Phase, { label: string; hue: Hue; icon: string; hint
   unfinished: { get label() { return t("secondaryStatus.unfinished"); }, hue: "amber", icon: "CircleDotDashed", get hint() { return t("secondaryStatus.thisTurnStoppedAfterATool"); } },
   looping: { get label() { return t("secondaryStatus.looping"); }, hue: "orange", icon: "Repeat", get hint() { return t("secondaryStatus.loopingHint"); } },
   stuck: { get label() { return t("secondaryStatus.stuck"); }, hue: "amber", icon: "Hourglass", get hint() { return t("secondaryStatus.stuckHint"); } },
-  unread: { get label() { return t("secondaryStatus.unread"); }, hue: "pink", icon: "Mail", get hint() { return t("secondaryStatus.theAgentFinishedThisTurnBut"); } },
+  unread: { get label() { return t("secondaryStatus.unread"); }, hue: "pink", icon: "FileChartColumn", get hint() { return t("secondaryStatus.theAgentFinishedThisTurnBut"); } },
   idle: { get label() { return t("secondaryStatus.waitingForReply"); }, hue: "violet", icon: "MessageCircleMore", get hint() { return t("secondaryStatus.theAgentSLastReplyAsks"); } },
   done: { get label() { return t("secondaryStatus.completed"); }, hue: "green", icon: "Check", get hint() { return t("secondaryStatus.thisTurnIsCompleteAndYou"); } },
   snoozed: { get label() { return t("secondaryStatus.snoozed"); }, hue: "indigo", icon: "AlarmClock", get hint() { return t("secondaryStatus.theUnreadResultReminderIsSnoozed"); } },
@@ -83,9 +83,9 @@ export function StatusGlyph({ theme, phase, size = 14, animate = true }: { theme
 export function PhasePill({ theme, hue, label, icon, solid: _solid = false }: { theme: PluginTheme; hue: Hue; label: string; icon?: string; solid?: boolean }) {
   const color = hue === "muted" ? theme.colors.foregroundMuted : hueColor(theme, hue, "text");
   const mark = hue === "muted" ? theme.colors.foregroundMuted : hueColor(theme, hue);
-  return <View style={{ flexDirection: "row", alignItems: "center", gap: space.xxs + 1, minHeight: 20 }}>
+  return <View style={{ flexDirection: "row", alignItems: "center", gap: space.xxs + 1 }}>
     {icon ? <Icon name={icon} size={12} color={mark} /> : null}
-    <Text numberOfLines={1} style={{ color, fontSize: fontSize.meta, fontWeight: "500" }}>{label}</Text>
+    <Text numberOfLines={1} style={{ color, fontSize: fontSize.meta, lineHeight: 17, fontWeight: "500" }}>{label}</Text>
   </View>;
 }
 /** The status name beside a session glyph in lists. */

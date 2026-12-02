@@ -166,10 +166,12 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
   const provider = providerLine(agent);
   const showMeta = fields?.meta !== false;
   const showRate = !!(rate && phase === "running" && fields?.rate !== false);
+  // CacheChip often returns null (no entry / hidden cold). Never let "maybe cache" open an empty wrap
+  // View — that View still takes a parent gap and doubles status→branch spacing (3+3=6).
+  const showCache = fields?.cache !== false && phase !== "running" && phase !== "starting" && !agent.archivedAt;
   const showChips = !!(agent.background && phase === "running")
     || !!(agent.todo && phase === "running")
     || !!(fields?.context !== false && pressure)
-    || !!(fields?.cache !== false && phase !== "running" && phase !== "starting" && !agent.archivedAt)
     || !!(fields?.heartbeats !== false && heartbeats?.length)
     || !!agent.labels["paseo.schedule-id"]
     || !!(fields?.delegated !== false && delegatedFrom !== null);
@@ -270,7 +272,7 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
             {pathParts.map((part, index) => <Text key={`${part}:${index}`} style={index === 0 ? { color: hueColor(theme, "blue", "text") } : undefined}>{index ? " > " : ""}{part}</Text>)}
           </Text> : null}
           <Text numberOfLines={2} style={{ color: settled ? colors.foregroundMuted : colors.foreground, fontSize: fontSize.body, lineHeight: 20, fontWeight: active ? "600" : "500" }}>{sessionTitle}</Text>
-          <View accessibilityLabel={readLabel(agent)} style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: space.xxs + 1, minHeight: 18 }}>
+          <View accessibilityLabel={readLabel(agent)} style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: space.xxs + 1 }}>
             <Pop count={changes} size={10}><StatusGlyph theme={theme} phase={phase} size={10} /></Pop>
             {caption}
             {elapsed.liveSince || elapsed.fixedMs !== null ? <>
@@ -297,11 +299,11 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
             {agent.todo && phase === "running" ? <TodoChip theme={theme} todo={agent.todo} /> : null}
             {fields?.context !== false && pressure ? <ContextChip theme={theme} percent={pressure.percent} critical={pressure.level === "critical"} /> : null}
             {/* 提示缓存倒计时 (2.17): not on running rows (each request warms it again); a cold cache only where it waits for you. */}
-            {fields?.cache !== false && phase !== "running" && phase !== "starting" && !agent.archivedAt ? <CacheChip theme={theme} agentId={agent.id} showCold={active} /> : null}
+            {showCache ? <CacheChip theme={theme} agentId={agent.id} showCold={active} /> : null}
             {fields?.heartbeats !== false && heartbeats?.length ? <HeartbeatBadge theme={theme} heartbeats={heartbeats} /> : null}
             {agent.labels["paseo.schedule-id"] ? <ScheduleBadge theme={theme} /> : null}
             {fields?.delegated !== false && delegatedFrom !== null ? <DelegatedChip theme={theme} host={delegatedFrom} /> : null}
-          </View> : null}
+          </View> : showCache ? <CacheChip theme={theme} agentId={agent.id} showCold={active} /> : null}
           {showRate ? <View accessibilityLabel={t("secondarySessionList.outputtingTokensPerSecond", { value1: rate!.toFixed(1) })} style={{ flexDirection: "row", alignItems: "center", gap: space.xs + 1, minWidth: 0, paddingRight: link && !reason ? reserve : 0 }}>
             <Icon name="Zap" size={11} color={hueColor(theme, "violet")} />
             <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: hueColor(theme, "violet", "text"), fontSize: fontSize.meta, lineHeight: 17, fontWeight: "500", fontVariant: ["tabular-nums"] }}>{rate! >= 100 ? Math.round(rate!) : rate!.toFixed(1).replace(/\.0$/, "")}{t("secondarySessionList.tokS")}</Text>
