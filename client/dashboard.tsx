@@ -38,6 +38,8 @@ import { AgentDetail } from "./agent-detail";
 import { AnalyticsDashboard } from "./analytics-dashboard";
 import { InsightsHub } from "./insights";
 import { SettingsPage } from "./settings-page";
+import { TodoBoard } from "./todo-board";
+import { useTodos } from "./use-todos";
 import { ActivityFeed } from "./activity-feed";
 import { StatsBoard, StatsHero, type SessionScopeTarget } from "./stats-board";
 import { StatsBreakdown, type BreakdownDimension } from "./stats-breakdown";
@@ -71,7 +73,7 @@ type DashboardProps = PluginSurfaceProps & { workspaceId?: string; initialAgentI
 type ScheduleLink = { onOpenSchedules?: (focus: ScheduleFocus) => void };
 export type ObservatoryData = ReturnType<typeof useObservatory>;
 /** 会话 · 已归档 · 看板 · Token · 明细 (internal value "analytics") · 横评 · 事件 · 分析 */
-export type DashboardTab = "agents" | "archives" | "board" | "tokens" | "analytics" | "compare" | "activity" | "insights" | "settings";
+export type DashboardTab = "agents" | "archives" | "todos" | "board" | "tokens" | "analytics" | "compare" | "activity" | "insights" | "settings";
 export type { DashboardRow } from "../shared/dashboard-model";
 const noSnoozes: CompletionSnooze[] = [];
 // Search text stays on this device for this app session. Synced, it followed people to other devices and emptied the list there.
@@ -201,6 +203,9 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const quota = useQuota(host.id, !archiveMode && (tokenTab || tab === "board" || emptyDetailLive));
   // 每轮小结 on the session rows (only while the list shows; the archive has none).
   const recaps = useRecaps(host.id, !archiveMode && tab === "agents"), recapMap = recaps.data?.enabled ? recaps.data.byAgent : undefined;
+  // 代办 tab (2.21): the open count (未完结) feeds the tab chip; the query shares the board's cache and revision short-circuit.
+  const todos = useTodos();
+  const todoOpenCount = useMemo(() => todos.data?.mode === "full" ? todos.data.todos.filter(entry => entry.status !== "done" && entry.status !== "dropped").length : 0, [todos.data]);
   // Running rows show their live output speed; read only while the session list shows something running.
   const runningCount = useMemo(() => data.agents.filter(agent => agent.status === "running" && !agent.archivedAt).length + (background?.agents.length ?? 0), [data.agents, background]);
   const rowLive = useTokenLive(host.id, !archiveMode && tab === "agents" && runningCount > 0, "agents");
@@ -440,12 +445,13 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   // Opened from the sidebar's popover / command center (screen params): select that Agent, show 需要处理, or open 已归档.
   // Applied once the saved view is restored and the directory has been read; `t` makes a repeated tap count.
   const handledRequest = useRef<string | null>(null);
-  const request = params?.agent || params?.focus === "attention" || params?.tab === "archives"
+  const request = params?.agent || params?.focus === "attention" || params?.tab === "archives" || params?.tab === "todos"
     ? `${params?.agent ?? ""}|${params?.focus ?? ""}|${params?.tab ?? ""}|${params?.t ?? ""}` : null;
   useEffect(() => {
     if (!request || handledRequest.current === request || !preferences.snapshot || !hydrated.current || !known) return;
     handledRequest.current = request;
     if (params?.tab === "archives") { changeTab("archives"); return; }
+    if (params?.tab === "todos") { changeTab("todos"); return; }
     if (params?.focus === "attention") { resetFilters(); changeTab("agents"); setFocus("attention"); }
     if (params?.agent) { changeTab("agents"); setHarvestQueue([]); selectAgent(params.agent); }
   }, [request, preferences.snapshot, known]);
@@ -541,6 +547,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const tabs: ViewTab<DashboardTab>[] = [
     { value: "agents", label: t("coreDashboard.sessions2"), count: !compact && known && !archiveMode ? scoped.length : undefined },
     { value: "archives", label: t("coreDashboard.archivedTab"), count: !compact && known && archiveMode ? scoped.length : undefined },
+    { value: "todos", label: t("coreDashboard.todosTab"), count: !compact && todoOpenCount > 0 ? todoOpenCount : undefined },
     { value: "board", label: t("coreDashboard.dashboard") },
     { value: "tokens", label: t("coreDashboard.tokens") },
     { value: "analytics", label: t("coreDashboard.details") },
@@ -623,6 +630,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
           list={rows.length ? sessionColumns : <View style={{ flex: 1 }}>{empty}</View>}
           detail={<View style={{ flex: 1, minHeight: 0 }}>{heroDetail}<DetailDrawer theme={theme} open={!!selected} onClose={detailClosed}>{agentDetail}</DetailDrawer></View>} />
         : <SplitView theme={theme} compact={compact} showDetail={false} list={sessionList} detail={detail} />)
+        : tab === "todos" ? <TodoBoard theme={theme} compact={compact} />
         : tab === "activity" ? <>
           {hiddenEvents ? <View style={{ paddingHorizontal: space.md, paddingTop: space.md }}><Banner theme={theme} tone="neutral" icon="Filter"
             message={t("coreDashboard.hiddenByFilters", { value1: hiddenEvents })} action={{ label: t("coreDashboard.clearFilters"), onPress: resetFilters }} /></View> : null}

@@ -50,7 +50,15 @@
     "delete": "删除",
     "save": "保存",
     "notePlaceholder": "备注（可选）",
-    "assignFirst": "先指派目标"
+    "assignFirst": "先指派目标",
+    "captionBacklog": "驻留",
+    "captionReady": "已指派",
+    "captionDispatched": "执行中",
+    "captionIdle": "等待回复",
+    "captionError": "执行出错",
+    "captionDone": "有结果待看",
+    "captionCompleted": "已完成",
+    "captionDropped": "不再跟进"
   },
   "serverTodo": {
     "m001": "指派需要工作区或目录。",
@@ -532,6 +540,7 @@
     "refresh": "刷新",
     "sessions2": "会话",
     "archivedTab": "归档",
+    "todosTab": "待办",
     "dashboard": "看板",
     "tokens": "Token",
     "details": "明细",

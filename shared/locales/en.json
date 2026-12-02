@@ -59,7 +59,15 @@
     "delete": "Delete",
     "save": "Save",
     "notePlaceholder": "Notes (optional)",
-    "assignFirst": "Assign a target first"
+    "assignFirst": "Assign a target first",
+    "captionBacklog": "Resident",
+    "captionReady": "Assigned",
+    "captionDispatched": "In flight",
+    "captionIdle": "Waiting for you",
+    "captionError": "Failed",
+    "captionDone": "Result waiting",
+    "captionCompleted": "Done",
+    "captionDropped": "Dropped"
   },
   "serverTodo": {
     "m001": "An assignment needs a workspace or a directory.",
@@ -583,6 +591,7 @@
     "refresh": "Refresh",
     "sessions2": "Sessions",
     "archivedTab": "Archive",
+    "todosTab": "Todos",
     "dashboard": "Dashboard",
     "tokens": "Tokens",
     "details": "Details",

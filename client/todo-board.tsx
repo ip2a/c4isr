@@ -7,7 +7,7 @@ import { ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/react-n
 import { useQuery } from "@tanstack/react-query";
 import { dispatchPrompt, todoTargets, type Todo } from "../shared/todo";
 import { useDeleteTodo, useDispatchTodo, useSaveTodo, useTodos } from "./use-todos";
-import { Badge, Button, EmptyState, IconButton, Sheet, Skeleton, SectionHeader, Toolbar, fontSize, hairline, radius, relativeTime, space, toneColor } from "./kit";
+import { Button, EmptyState, IconButton, isDarkTheme, Sheet, Skeleton, SectionHeader, fontSize, hairline, radius, relativeTime, space, toneColor } from "./kit";
 
 const newTodoId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 const sections = [
@@ -15,6 +15,20 @@ const sections = [
   { key: "dispatched", statuses: ["dispatched"] as const, title: "todo.sectionDispatched" },
   { key: "done", statuses: ["done", "dropped"] as const, title: "todo.sectionDone" },
 ] as const;
+
+/** The session card's status-line grammar: a colored dot + caption, hue carries the meaning. */
+type TodoTone = "neutral" | "info" | "success" | "warning" | "danger" | "violet";
+function todoLook(todo: Todo): { tone: TodoTone; caption: MessageId } {
+  if (todo.status === "backlog") return { tone: "neutral", caption: "todo.captionBacklog" };
+  if (todo.status === "ready") return { tone: "warning", caption: "todo.captionReady" };
+  if (todo.status === "done") return { tone: "success", caption: "todo.captionCompleted" };
+  if (todo.status === "dropped") return { tone: "neutral", caption: "todo.captionDropped" };
+  const last = todo.run?.lastStatus ?? null;
+  if (last === "error") return { tone: "danger", caption: "todo.captionError" };
+  if (last === "closed") return { tone: "success", caption: "todo.captionDone" };
+  if (last === "idle") return { tone: "violet", caption: "todo.captionIdle" };
+  return { tone: "info", caption: "todo.captionDispatched" };
+}
 
 /** The inline editor mounts only while expanded (keyed by updatedAt), so it always starts from the freshest values. */
 function TodoEditor({ theme, todo, onDone, onStatus }: {
@@ -29,7 +43,7 @@ function TodoEditor({ theme, todo, onDone, onStatus }: {
     onDone();
     onStatus({ ...todo, title: nextTitle.slice(0, 200), note: note.trim() || null }, todo.status);
   };
-  return <View style={{ gap: space.sm, paddingTop: space.xs }}>
+  return <View style={{ gap: space.sm, paddingHorizontal: space.md, paddingBottom: space.sm }}>
     <TextInput value={title} onChangeText={setTitle} multiline accessibilityLabel={t("todo.save")} style={{ color: colors.foreground, fontSize: fontSize.body, borderRadius: radius.sm, backgroundColor: colors.surface2, paddingHorizontal: space.sm, paddingVertical: space.xs }} />
     <TextInput value={note} onChangeText={setNote} multiline placeholder={t("todo.notePlaceholder")} placeholderTextColor={colors.foregroundMuted} accessibilityLabel={t("todo.notePlaceholder")} style={{ color: colors.foreground, fontSize: fontSize.body, minHeight: 60, borderRadius: radius.sm, backgroundColor: colors.surface2, paddingHorizontal: space.sm, paddingVertical: space.xs }} />
     <View style={{ flexDirection: "row", gap: space.sm, justifyContent: "flex-end" }}>
@@ -39,31 +53,47 @@ function TodoEditor({ theme, todo, onDone, onStatus }: {
   </View>;
 }
 
-/** A todo row: title (press to edit), status, and at most a few actions — frequent ones stay out of menus. */
-function TodoRow({ theme, todo, now, editing, onEdit, onAssign, onStatus, onDelete }: {
+/**
+ * A todo card in the session card's anatomy (session-list.tsx): one card shell (hairline border, rest shadow),
+ * meta target line, title, status line (dot + caption · time), note, and an always-visible action footer
+ * (the session card's hover footer, minus the hover lift).
+ */
+function TodoCard({ theme, todo, now, editing, onEdit, onAssign, onStatus, onDelete }: {
   theme: PluginSurfaceProps["theme"]; todo: Todo; now: number; editing: boolean;
   onEdit: (id: string | null) => void; onAssign: (todo: Todo) => void;
   onStatus: (todo: Todo, status: Todo["status"]) => void; onDelete: (id: string) => void;
 }) {
   const { colors } = theme;
-  const chip = todo.status === "dispatched" && todo.run
-    ? <Badge theme={theme} label={todo.run.lastStatus ?? "…"} tone={todo.run.lastStatus === "error" ? "danger" : todo.run.lastStatus === "closed" ? "neutral" : "info"} />
-    : todo.status === "ready" ? <Badge theme={theme} label={t("todo.assignFirst")} tone="warning" /> : null;
-  return <View style={{ paddingHorizontal: space.md, paddingVertical: space.sm, gap: space.xs, borderBottomWidth: hairline, borderBottomColor: colors.border }}>
-    <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
-      <Pressable accessibilityRole="button" onPress={() => onEdit(editing ? null : todo.id)} style={{ flex: 1, minWidth: 0 }}>
-        <Text numberOfLines={2} style={{ color: todo.status === "done" || todo.status === "dropped" ? colors.foregroundMuted : colors.foreground, fontSize: fontSize.body, textDecorationLine: todo.status === "done" ? "line-through" : "none" }}>{todo.title}</Text>
-      </Pressable>
-      {chip}
-      <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta }}>{relativeTime(todo.updatedAt, now)}</Text>
-    </View>
+  const dark = isDarkTheme(theme);
+  const card = dark ? colors.surface2 : colors.surface0;
+  const look = todoLook(todo);
+  const settled = todo.status === "done" || todo.status === "dropped";
+  const target = todo.assign?.workspaceName || todo.assign?.cwd || null;
+  return <View style={{ marginBottom: space.sm, borderRadius: radius.md, borderWidth: hairline, borderColor: colors.border, backgroundColor: card, overflow: "hidden",
+    boxShadow: `0px 1px 2px rgba(0, 0, 0, ${dark ? 0.18 : 0.06})` }}>
+    <Pressable accessibilityRole="button" onPress={() => onEdit(editing ? null : todo.id)}
+      style={{ paddingHorizontal: space.md, paddingTop: space.sm + 2, paddingBottom: space.sm + 2 }}>
+      <View style={{ gap: space.xxs + 1 }}>
+        {target ? <Text numberOfLines={1} style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, lineHeight: 17 }}>
+          <Text style={{ color: toneColor(theme, "info", "text") }}>{todo.assign?.workspaceName ?? t("todo.cwdLabel")}</Text>
+          {todo.assign?.cwd ? <Text> · {todo.assign.cwd}</Text> : null}
+        </Text> : null}
+        <Text numberOfLines={2} style={{ color: settled ? colors.foregroundMuted : colors.foreground, fontSize: fontSize.body, lineHeight: 20, fontWeight: "500", textDecorationLine: todo.status === "done" ? "line-through" : "none" }}>{todo.title}</Text>
+        <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: space.xxs + 1, minHeight: 18 }}>
+          <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: toneColor(theme, look.tone, "mark") }} />
+          <Text style={{ color: toneColor(theme, look.tone, "text"), fontSize: fontSize.meta, lineHeight: 17, fontWeight: "500" }}>{t(look.caption)}</Text>
+          <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta }}>·</Text>
+          <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontVariant: ["tabular-nums"] }}>{relativeTime(todo.updatedAt, now)}</Text>
+        </View>
+        {todo.note ? <Text numberOfLines={2} style={{ color: colors.foregroundMuted, fontSize: fontSize.small, lineHeight: 17 }}>{todo.note}</Text> : null}
+      </View>
+    </Pressable>
     {editing ? <TodoEditor theme={theme} todo={todo} onDone={() => onEdit(null)} onStatus={onStatus} /> : null}
-    {todo.note && !editing ? <Text numberOfLines={2} style={{ color: colors.foregroundMuted, fontSize: fontSize.small }}>{todo.note}</Text> : null}
-    <View style={{ flexDirection: "row", gap: space.sm, alignItems: "center" }}>
+    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", columnGap: space.md, minHeight: 34, paddingHorizontal: space.md, paddingBottom: space.xs + 1 }}>
       {todo.status === "backlog" || todo.status === "ready" ? <Button theme={theme} label={t("todo.dispatch")} icon="Send" size="sm" variant="secondary" onPress={() => onAssign(todo)} /> : null}
       {todo.status !== "done" && todo.status !== "dropped" ? <Button theme={theme} label={t("todo.complete")} icon="Check" size="sm" variant="ghost" onPress={() => onStatus(todo, "done")} /> : null}
       {todo.status === "dispatched" ? <Button theme={theme} label={t("todo.drop")} icon="EyeOff" size="sm" variant="ghost" onPress={() => onStatus(todo, "dropped")} /> : null}
-      {todo.status === "backlog" || todo.status === "done" || todo.status === "dropped" ? <IconButton theme={theme} icon="Trash2" label={t("todo.delete")} size="sm" onPress={() => onDelete(todo.id)} /> : null}
+      {todo.status === "backlog" || settled ? <IconButton theme={theme} icon="Trash2" label={t("todo.delete")} size="sm" onPress={() => onDelete(todo.id)} /> : null}
     </View>
   </View>;
 }
@@ -128,8 +158,8 @@ function AssignSheet({ theme, todo, onClose }: { theme: PluginSurfaceProps["them
   </Sheet>;
 }
 
-/** 代办 tab (2.21): capture → assign → confirm → dispatch. Three sections, one screen, no state machine in sight. */
-export function TodoSurface({ theme }: PluginSurfaceProps) {
+/** 代办板: capture row + three sections of session-style cards. Lives as an observatory tab and inside the todo screen. */
+export function TodoBoard({ theme, compact = false }: { theme: PluginSurfaceProps["theme"]; compact?: boolean }) {
   const { colors } = theme, toast = useToast();
   const query = useTodos();
   const todos = useMemo(() => query.data?.mode === "full" ? query.data.todos : [], [query.data]);
@@ -149,26 +179,29 @@ export function TodoSurface({ theme }: PluginSurfaceProps) {
   const setStatus = (todo: Todo, status: Todo["status"]) =>
     save.mutate({ ...todo, status }, { onSuccess: result => report(result.error), onError: error => toast.error(error instanceof Error ? error.message : String(error)) });
   const onDelete = (id: string) => remove.mutate(id, { onSuccess: result => report(result.error), onError: error => toast.error(error instanceof Error ? error.message : String(error)) });
-  const body = query.isPending ? <Skeleton theme={theme} rows={5} />
+  const body = query.isPending ? <View style={{ padding: space.md }}><Skeleton theme={theme} rows={5} /></View>
     : query.isError && !query.data ? <EmptyState theme={theme} icon="WifiOff" tone="danger" title={t("todo.empty")} message={query.error instanceof Error ? query.error.message : undefined} action={{ label: t("todo.capture"), onPress: () => void query.refetch() }} />
     : todos.length === 0 ? <EmptyState theme={theme} icon="Inbox" tone="violet" title={t("todo.empty")} message={t("todo.capturePlaceholder")} />
-    : <View>
-      {sections.map(section => {
-        const rows = todos.filter(todo => (section.statuses as readonly string[]).includes(todo.status));
-        if (!rows.length) return null;
-        return <View key={section.key}>
-          <SectionHeader theme={theme} title={t(section.title as MessageId)} count={rows.length} />
-          {rows.map(row => <TodoRow key={row.id} theme={theme} todo={row} now={now} editing={editing === row.id} onEdit={setEditing} onAssign={setAssigning} onStatus={setStatus} onDelete={onDelete} />)}
-        </View>;
-      })}
-    </View>;
-  return <View style={{ flex: 1, minHeight: 0, backgroundColor: colors.surface0 }}>
-    <Toolbar theme={theme}>
+    : sections.map(section => {
+      const rows = todos.filter(todo => (section.statuses as readonly string[]).includes(todo.status));
+      if (!rows.length) return null;
+      return <View key={section.key}>
+        <SectionHeader theme={theme} title={t(section.title as MessageId)} count={rows.length} />
+        {rows.map(row => <TodoCard key={row.id} theme={theme} todo={row} now={now} editing={editing === row.id} onEdit={setEditing} onAssign={setAssigning} onStatus={setStatus} onDelete={onDelete} />)}
+      </View>;
+    });
+  return <View style={{ flex: 1, minHeight: 0 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, paddingHorizontal: space.md, paddingTop: space.sm, paddingBottom: space.xs }}>
       <TextInput value={capture} onChangeText={setCapture} onSubmitEditing={captureTodo} placeholder={t("todo.capturePlaceholder")} placeholderTextColor={colors.foregroundMuted} accessibilityLabel={t("todo.capture")}
         style={{ flex: 1, minWidth: 0, color: colors.foreground, fontSize: fontSize.body, borderRadius: radius.sm, backgroundColor: colors.surface2, paddingHorizontal: space.sm, paddingVertical: 6 }} />
       <Button theme={theme} label={t("todo.capture")} icon="Plus" variant="primary" size="sm" disabled={!capture.trim()} onPress={captureTodo} />
-    </Toolbar>
-    <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ paddingBottom: space.xl }}>{body}</ScrollView>
+    </View>
+    <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ paddingHorizontal: compact ? space.sm : space.md, paddingBottom: space.xl }}>{body}</ScrollView>
     {assigning ? <AssignSheet theme={theme} todo={assigning} onClose={() => setAssigning(null)} /> : null}
   </View>;
+}
+
+/** The deep-link screen (command center): the same board, wrapped for a page of its own. */
+export function TodoSurface({ theme }: PluginSurfaceProps) {
+  return <View style={{ flex: 1, minHeight: 0, backgroundColor: theme.colors.surface0 }}><TodoBoard theme={theme} /></View>;
 }
