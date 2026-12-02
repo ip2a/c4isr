@@ -12,6 +12,7 @@ import { isInsightAgent } from "./server/insight-runner-lifecycle";
 import type { AgentTimelineItem, PaseoApi } from "./server/paseo-types";
 import { registerHistory } from "./server/history";
 import { registerForkSend } from "./server/fork-send";
+import { registerTodos } from "./server/todo";
 import { registerResults } from "./server/results";
 import { registerPreferences } from "./server/preferences";
 import { registerReadState } from "./server/read-state";
@@ -120,6 +121,8 @@ export default function contribute(host: PluginServerContext) {
   });
   const removeHistory = registerHistory(server, bridge);
   registerForkSend(server, bridge);
+  // 代办 tab (2.21): capture → assign → confirm → dispatch a NEW agent; one JSON store.
+  const todos = registerTodos(server);
   // Telemetry checks 知道了 on a stop and the completion a 标记已读 receipt is for (opus-F34, codex-F5).
   const readState = registerReadState(server, bridge, telemetry);
   // 使用习惯 flow into the view defaults a fresh page is synthesized with (server/preferences.ts).
@@ -257,7 +260,7 @@ export default function contribute(host: PluginServerContext) {
     analytics.close();
     removeHistory();
     stopInsightSweeps();
-    await Promise.all([removeInsights(), recaps.close(), readState.close(), preferences.close(), Promise.resolve(removeResults()), telemetry.close(), stats.close(), tokens.close(), removeDigest(), schedules.close(), background.close(), removeQuota(), resume.close(), zones.close(), labels.close()]);
+    await Promise.all([removeInsights(), recaps.close(), readState.close(), preferences.close(), Promise.resolve(removeResults()), telemetry.close(), stats.close(), tokens.close(), removeDigest(), schedules.close(), background.close(), removeQuota(), resume.close(), zones.close(), labels.close(), todos.close()]);
     bridge.dispose();
   };
 }

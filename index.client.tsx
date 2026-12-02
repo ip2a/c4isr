@@ -24,7 +24,7 @@ export default function contribute(client: PluginClientContext) {
   const Schedules = (props: PluginSidebarItemProps) => <ScheduleSidebarItem {...props} stores={attentionStores} />;
   // 已归档 is a tab on observatory (not a sidebar item). The archives screen stays for deep links / command center.
   const screenList: Array<[string, MessageId, ComponentType<PluginSidebarItemProps> | null]> = [
-    ["observatory", "boot.screenTitle", Sidebar], ["archives", "boot.archivesTitle", null], ["schedule-runs", "boot.schedulesTitle", Schedules],
+    ["observatory", "boot.screenTitle", Sidebar], ["archives", "boot.archivesTitle", null], ["schedule-runs", "boot.schedulesTitle", Schedules], ["todo-board", "boot.todosTitle", null],
   ];
   const panels = [["workspace-observatory", "boot.screenTitle", "Ship", "workspace", "inspect-workspace", "boot.inspectWorkspace"], ["agent-inspector", "boot.inspectorTitle", "ScanLine", "agent", "inspect-agent", "boot.inspectAgent"]] as const;
   const cleanups: Array<() => void> = [];
@@ -46,7 +46,7 @@ export default function contribute(client: PluginClientContext) {
   cleanups.push(client.addSettingsScreen({ id: "language", title: t("boot.settingsTitle"), icon: "Languages", Component: surface("language") }));
   cleanups.push(i18n.localized(() => {
     const commands: Array<() => void> = [];
-    const screens = [["open-observatory", "boot.open", "Ship", "observatory"], ["open-attention", "boot.openAttention", "BellRing", "observatory"], ["open-schedule-runs", "boot.openSchedules", "CalendarClock", "schedule-runs"], ["open-archives", "boot.openArchives", "Archive", "observatory"]] as const;
+    const screens = [["open-observatory", "boot.open", "Ship", "observatory"], ["open-attention", "boot.openAttention", "BellRing", "observatory"], ["open-schedule-runs", "boot.openSchedules", "CalendarClock", "schedule-runs"], ["open-archives", "boot.openArchives", "Archive", "observatory"], ["open-todos", "boot.openTodos", "Inbox", "todo-board"]] as const;
     screens.forEach(([id, titleId, icon, screenId]) => {
       const attention = id === "open-attention";
       const archives = id === "open-archives";

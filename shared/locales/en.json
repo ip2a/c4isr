@@ -14,6 +14,8 @@
     "openAttention": "View sessions that need attention",
     "openSchedules": "Open scheduled runs",
     "openArchives": "Open archived sessions",
+    "todosTitle": "Todos",
+    "openTodos": "Open todos",
     "attentionKeyword": "needs attention",
     "approvalKeyword": "approval",
     "unreadKeyword": "unread",
@@ -33,6 +35,37 @@
     },
     "secondaryAttentionCacheExpired": "Attention cache expired",
     "secondaryAttentionIsTemporarilyUnavailable": "Attention is temporarily unavailable"
+  },
+  "todo": {
+    "capturePlaceholder": "Capture an idea…",
+    "capture": "Save",
+    "sectionBacklog": "Resident",
+    "sectionDispatched": "In flight",
+    "sectionDone": "Finished",
+    "empty": "Capture your first idea",
+    "dispatch": "Dispatch",
+    "assignTitle": "Assign & dispatch",
+    "targetWorkspace": "Workspace",
+    "noWorkspace": "No workspace — use a directory",
+    "cwdLabel": "Directory",
+    "modelLabel": "Model",
+    "modelDefault": "Host default",
+    "promptPreview": "Prompt to send",
+    "confirmDispatch": "Dispatch",
+    "saveOnly": "Save without dispatching",
+    "cancel": "Cancel",
+    "complete": "Done",
+    "drop": "Drop",
+    "delete": "Delete",
+    "save": "Save",
+    "notePlaceholder": "Notes (optional)",
+    "assignFirst": "Assign a target first"
+  },
+  "serverTodo": {
+    "m001": "An assignment needs a workspace or a directory.",
+    "m002": "This todo no longer exists. It may have been deleted.",
+    "m003": "Assign a target before dispatching.",
+    "m004": "No usable model provider."
   },
   "language": {
     "description": "Track progress, results, usage, and scheduled runs for all agents."

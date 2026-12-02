@@ -25,6 +25,7 @@
     "node_modules",
     "preview",
     "preview-dist",
-    "tests/*.spec.ts"
+    "tests/*.spec.ts",
+    "local"
   ]
 }

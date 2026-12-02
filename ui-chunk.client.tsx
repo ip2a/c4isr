@@ -6,6 +6,7 @@ import type { PluginAgentPanelProps, PluginClientContext, PluginScreenProps, Plu
 import { ArchivedSurface, DashboardSurface, WorkspaceDashboard } from "./client/dashboard";
 import { AgentInspector } from "./client/agent-inspector";
 import { ScheduleSurface } from "./client/schedule-board";
+import { TodoSurface } from "./client/todo-board";
 import { focusScheduleRuns, scheduleScreenParams, type ScheduleFocus } from "./client/schedule-focus";
 import { AttentionPopover } from "./client/attention-popover";
 import { AttentionStoresContext } from "./client/attention-context";
@@ -36,6 +37,6 @@ function createSurfaces(client: PluginClientContext, extras?: ChunkExtras): Reco
   const provide = (Surface: ComponentType<any>): ComponentType<any> => (props: any) => <AttentionStoresContext.Provider value={props.attentionStores ?? null}><Surface {...props} /></AttentionStoresContext.Provider>;
   // 提示缓存倒计时 for the views that show sessions waiting on you (2.17): read while one of them is open.
   const clocked = (Surface: ComponentType<any>): ComponentType<any> => (props: any) => <CacheClockProvider><Surface {...props} /></CacheClockProvider>;
-  return { observatory: provide(clocked(Overview)), archives: provide(clocked(Archives)), "schedule-runs": provide(ScheduleSurface), "workspace-observatory": provide(clocked(Workspace)), "agent-inspector": provide(clocked(Inspector)),
+  return { observatory: provide(clocked(Overview)), archives: provide(clocked(Archives)), "schedule-runs": provide(ScheduleSurface), "todo-board": provide(clocked(TodoSurface)), "workspace-observatory": provide(clocked(Workspace)), "agent-inspector": provide(clocked(Inspector)),
     "attention-popover": clocked(AttentionPopover), language: LanguageScreen };
 }
