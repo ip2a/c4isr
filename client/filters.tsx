@@ -5,10 +5,12 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { AGENT_STATUSES, type AgentStatus } from "../shared/model";
 import type { SavedView } from "../shared/preferences";
 import { rangeLabels, type TimeRange } from "../shared/time-range";
-import { Button, Chip, Divider, IconButton, MetaLine, ProjectMark, Sheet, TextField, WideSheet, aria, control, fontSize, hairline, hue, radius, space, toneColor, type Tone } from "./kit";
-import { Icon } from "@getpaseo/plugin/client/react-native";
+import { Button, Chip, Divider, EmptyState, IconButton, MetaLine, ProjectMark, Segmented, Sheet, TextField, WideSheet, aria, control, fontSize, hairline, hue, radius, space, toneColor, type Tone } from "./kit";
+import { Icon, ScrollView } from "@getpaseo/plugin/client/react-native";
 import { LaneLegend, PhaseLegend } from "./status";
 import { ChoiceList, statusNames } from "./ui";
+
+type SideTab = "guide" | "views";
 
 export type SessionScope = "all" | "current" | "history";
 export const sessionScopeNames: Record<SessionScope, string> = { get all() { return t("coreFilters.allSessions"); }, get current() { return t("coreFilters.currentSessions"); }, get history() { return t("coreFilters.pastSessions"); } };
@@ -28,43 +30,43 @@ const statusTones: Partial<Record<AgentStatus, Tone>> = { running: "info", initi
 
 export interface FilterState {
   status: AgentStatus | "all"; readFilter: "all" | "unread" | "read"; sessionScope: SessionScope;
-  checkout: string; workspace: string; provider: string;
+  checkout: string; workspace: string; provider: string; project: string; range: TimeRange;
 }
-/** Everything that is not a quick scope: status, read state, checkout, workspace, provider, and named views. */
-export function FilterSheet({ theme, open, onClose, archiveMode, compact, state, checkouts, workspaces, providers, showWorkspace, onChange, onReset, savedViews, canSave, onSaveView, onApplyView, onDeleteView }: {
+/** Filters sheet: project/time plus status, read state, checkout, workspace, provider, and named views. */
+export function FilterSheet({ theme, open, onClose, archiveMode, compact, state, projects, checkouts, workspaces, providers, showWorkspace, onChange, onReset, savedViews, canSave, onSaveView, onApplyView, onDeleteView }: {
   theme: PluginTheme; open: boolean; onClose: () => void; archiveMode: boolean; compact?: boolean; state: FilterState;
+  projects: readonly { id: string; name: string }[];
   checkouts: readonly (readonly [string, string])[]; workspaces: readonly (readonly [string, string])[]; providers: readonly string[]; showWorkspace: boolean;
   onChange: (patch: Partial<FilterState>) => void; onReset: () => void;
   savedViews: readonly SavedView[]; canSave: boolean; onSaveView: (name: string) => Promise<void>; onApplyView: (view: SavedView) => void; onDeleteView: (view: SavedView) => void;
 }) {
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
-  const save = () => { const trimmed = name.trim(); if (!trimmed || saving) return; setSaving(true); void onSaveView(trimmed).then(() => setName("")).catch(() => {}).finally(() => setSaving(false)); };
+  const [sideTab, setSideTab] = useState<SideTab>("guide");
+  const save = () => {
+    const trimmed = name.trim();
+    if (!trimmed || saving) return;
+    setSaving(true);
+    void onSaveView(trimmed).then(() => { setName(""); setSideTab("views"); }).catch(() => {}).finally(() => setSaving(false));
+  };
   const filters = <>
+    <Choices theme={theme} title={t("coreFilters.projects")} options={[["all", t("coreFilters.allProjects")], ...projects.map(item => [item.id, item.name] as const)]} value={state.project} onChange={project => onChange({ project })} />
+    <Choices theme={theme} title={t("coreFilters.timeRange")} options={rangeOptions.map(id => [id, rangeLabels[id]] as const)} value={state.range} onChange={range => onChange({ range })} />
     {!archiveMode ? <Choices theme={theme} title={t("coreFilters.sessions")} options={(["all", "current", "history"] as const).map(id => [id, sessionScopeNames[id]] as const)} value={state.sessionScope} onChange={sessionScope => onChange({ sessionScope, readFilter: "all" })} /> : null}
     <Choices theme={theme} title={t("coreFilters.status")} options={[["all", t("coreFilters.allStatuses")], ...AGENT_STATUSES.map(id => [id, statusNames[id], statusTones[id]] as const)]} value={state.status} onChange={status => onChange({ status })} />
     {!archiveMode ? <Choices theme={theme} title={t("coreFilters.results")} options={(["all", "unread", "read"] as const).map(id => [id, readFilterNames[id], id === "unread" ? "success" as const : undefined] as const)} value={state.readFilter} onChange={readFilter => onChange({ readFilter, status: "all", sessionScope: "all" })} /> : null}
     <Choices theme={theme} title={t("coreFilters.worktreeCheckout")} options={[["all", t("coreFilters.allCheckouts")], ...checkouts]} value={state.checkout} onChange={checkout => onChange({ checkout })} />
     {showWorkspace ? <Choices theme={theme} title={t("coreFilters.workspace")} options={[["all", t("coreFilters.allWorkspaces")], ...workspaces]} value={state.workspace} onChange={workspace => onChange({ workspace, checkout: "all" })} /> : null}
     <Choices theme={theme} title={t("coreFilters.provider")} options={[["all", t("coreFilters.allProviders")], ...providers.map(id => [id, id] as const)]} value={state.provider} onChange={provider => onChange({ provider })} />
-    <Divider theme={theme} />
-    <View style={{ gap: space.sm }}>
-      <Text style={{ color: theme.colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{t("coreFilters.savedViews")}</Text>
-      {savedViews.map(view => <View key={view.id} style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
-        <View style={{ flex: 1, minWidth: 0, alignItems: "flex-start" }}><Chip theme={theme} label={view.name} icon="Bookmark" onPress={() => { onApplyView(view); onClose(); }} /></View>
-        <IconButton theme={theme} icon="Trash2" label={t("coreFilters.deleteView", { value1: view.name })} size="sm" onPress={() => onDeleteView(view)} />
-      </View>)}
-      <View style={{ flexDirection: "row", alignItems: "flex-end", gap: space.sm }}>
-        <View style={{ flex: 1 }}><TextField theme={theme} label={t("coreFilters.viewName")} value={name} onChangeText={setName} placeholder={t("coreFilters.forExampleUnreadPaymentProjectResults")} /></View>
-        <Button theme={theme} label={t("coreFilters.saveView")} icon="Bookmark" onPress={save} disabled={!name.trim() || !canSave} busy={saving} />
-      </View>
-    </View>
-    <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: space.sm, paddingTop: space.xs }}>
-      <Button theme={theme} label={t("coreFilters.reset")} variant="ghost" onPress={onReset} />
-      <Button theme={theme} label={t("coreFilters.done")} variant="primary" onPress={onClose} />
-    </View>
   </>;
-  const legend = <View style={{ gap: space.md }}>
+  /** Wide dialog footer: view name on the left, reset/done on the right; compact keeps the old stacked actions. */
+  const nameField = <TextField theme={theme} label={t("coreFilters.viewName")} value={name} onChangeText={setName} placeholder={t("coreFilters.forExampleUnreadPaymentProjectResults")} />;
+  const saveButton = <Button theme={theme} label={t("coreFilters.saveView")} icon="Bookmark" onPress={save} disabled={!name.trim() || !canSave} busy={saving} />;
+  const actionButtons = <>
+    <Button theme={theme} label={t("coreFilters.reset")} variant="ghost" onPress={onReset} />
+    <Button theme={theme} label={t("coreFilters.done")} variant="primary" onPress={onClose} />
+  </>;
+  const guide = <View style={{ gap: space.md }}>
     <LaneLegend theme={theme} />
     <Divider theme={theme} />
     <View style={{ gap: space.sm }}>
@@ -72,18 +74,48 @@ export function FilterSheet({ theme, open, onClose, archiveMode, compact, state,
       <PhaseLegend theme={theme} />
     </View>
   </View>;
+  const views = savedViews.length
+    ? <View style={{ gap: space.sm }}>
+      {savedViews.map(view => <View key={view.id} style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+        <View style={{ flex: 1, minWidth: 0, alignItems: "flex-start" }}><Chip theme={theme} label={view.name} icon="Bookmark" onPress={() => { onApplyView(view); onClose(); }} /></View>
+        <IconButton theme={theme} icon="Trash2" label={t("coreFilters.deleteView", { value1: view.name })} size="sm" onPress={() => onDeleteView(view)} />
+      </View>)}
+    </View>
+    : <EmptyState theme={theme} icon="Bookmark" title={t("coreFilters.noSavedViews")} message={t("coreFilters.noSavedViewsHint")} />;
+  const sideTabs = <Segmented theme={theme} size="sm" value={sideTab} onChange={setSideTab} accessibilityLabel={t("coreFilters.sidePanel")}
+    options={[{ value: "guide" as const, label: t("coreFilters.statusGuide") }, { value: "views" as const, label: t("coreFilters.quickFilterViews"), count: savedViews.length || undefined }]} />;
+  const sideBody = sideTab === "guide" ? guide : views;
   // Host Modal caps desktop dialogs at 520 px — too narrow for a real two-column layout.
   if (compact) {
     return <Sheet title={t("coreFilters.filters")} open={open} onClose={onClose}>
-      <View style={{ gap: space.md }}>{filters}</View>
-      <Divider theme={theme} />
-      {legend}
+      <View style={{ gap: space.md }}>
+        {filters}
+        {sideTabs}
+        {sideBody}
+        <View style={{ flexDirection: "row", alignItems: "flex-end", gap: space.sm }}>
+          <View style={{ flex: 1 }}>{nameField}</View>
+          {saveButton}
+        </View>
+        <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: space.sm, paddingTop: space.xs }}>{actionButtons}</View>
+      </View>
     </Sheet>;
   }
-  return <WideSheet theme={theme} title={t("coreFilters.filters")} open={open} onClose={onClose} width={920}>
-    <View style={{ flexDirection: "row", alignItems: "flex-start", gap: space.xl }}>
-      <View style={{ flex: 1, minWidth: 0, gap: space.md }}>{filters}</View>
-      <View style={{ width: 340, flexShrink: 0, gap: space.sm, paddingLeft: space.xl, borderLeftWidth: hairline, borderLeftColor: theme.colors.border }}>{legend}</View>
+  return <WideSheet theme={theme} title={t("coreFilters.filters")} open={open} onClose={onClose} width={920} scrollable={false}>
+    <View style={{ flex: 1, minHeight: 0 }}>
+      <View style={{ flex: 1, minHeight: 0, flexDirection: "row", gap: space.xl }}>
+        <ScrollView style={{ flex: 6, minWidth: 0, minHeight: 0 }} contentContainerStyle={{ gap: space.md }}>{filters}</ScrollView>
+        <View style={{ flex: 4, minWidth: 0, minHeight: 0, paddingLeft: space.xl, borderLeftWidth: hairline, borderLeftColor: theme.colors.border, gap: space.sm }}>
+          {sideTabs}
+          <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ gap: space.sm }}>{sideBody}</ScrollView>
+        </View>
+      </View>
+      <View style={{ flexDirection: "row", alignItems: "flex-end", gap: space.md, paddingTop: space.md, marginTop: space.sm, borderTopWidth: hairline, borderTopColor: theme.colors.border }}>
+        <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "flex-end", gap: space.sm }}>
+          <View style={{ flex: 1, minWidth: 0 }}>{nameField}</View>
+          {saveButton}
+        </View>
+        <View style={{ flexDirection: "row", gap: space.sm, flexShrink: 0 }}>{actionButtons}</View>
+      </View>
     </View>
   </WideSheet>;
 }
@@ -113,10 +145,9 @@ export function RangeSheet({ theme, open, onClose, value, onChange, onResetScope
 /** A ref to a ScopeChip's pressable, for returning keyboard focus after its sheet closes. */
 export type ScopeChipHandle = ComponentRef<typeof Pressable>;
 /**
- * Toolbar pill for the global project / time controls (第一票: the top bar is the only place the two
- * dimensions are edited). Like kit Chip, but with a separate screen-reader label (a truncated summary
- * still speaks the full values), a ref for focus return, and `shrink` so a long project name truncates
- * instead of pushing the bar wide.
+ * Toolbar pill for the global project / time controls (also editable inside FilterSheet). Like kit Chip,
+ * but with a separate screen-reader label (a truncated summary still speaks the full values), a ref for
+ * focus return, and `shrink` so a long project name truncates instead of pushing the bar wide.
  */
 export function ScopeChip({ theme, label, speak, icon, tone, selected, shrink, onPress, chipRef }: {
   theme: PluginTheme; label: string; speak?: string; icon?: string; tone?: Tone; selected?: boolean; shrink?: boolean; onPress: () => void; chipRef?: (node: ScopeChipHandle | null) => void;

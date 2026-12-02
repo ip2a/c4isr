@@ -188,9 +188,9 @@ export function LaneLegend({ theme }: { theme: PluginTheme }) {
   return <View style={{ gap: space.xs }}>
     <Text style={{ color: theme.colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{t("coreDashboard.lanesTitle")}</Text>
     <Text style={{ color: theme.colors.foregroundMuted, fontSize: fontSize.small, lineHeight: 19 }}>{t("coreDashboard.lanesHint")}</Text>
-    {lanes.map(([name, hint]) => <View key={name} style={{ flexDirection: "row", alignItems: "center", gap: space.md, minHeight: 28 }}>
+    {lanes.map(([name, hint]) => <View key={name} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: space.md, minHeight: 28 }}>
       <View style={{ width: 76 }}><Text style={{ color: theme.colors.foreground, fontSize: fontSize.small, fontWeight: "600" }}>{name}</Text></View>
-      <Text style={{ flex: 1, color: theme.colors.foregroundMuted, fontSize: fontSize.small, lineHeight: 19 }}>{hint}</Text>
+      <Text style={{ flexGrow: 1, flexShrink: 1, flexBasis: 120, color: theme.colors.foregroundMuted, fontSize: fontSize.small, lineHeight: 19 }}>{hint}</Text>
     </View>)}
   </View>;
 }
@@ -198,10 +198,10 @@ export function LaneLegend({ theme }: { theme: PluginTheme }) {
 /** Every state with its mark and meaning, for the 状态图例 sheet. */
 export function PhaseLegend({ theme }: { theme: PluginTheme }) {
   return <View style={{ gap: space.xs }}>
-    {phaseOrder.map(phase => <View key={phase} style={{ flexDirection: "row", alignItems: "center", gap: space.md, minHeight: 36 }}>
+    {phaseOrder.map(phase => <View key={phase} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: space.md, minHeight: 36 }}>
       <StatusGlyph theme={theme} phase={phase} size={14} />
       <View style={{ width: 76 }}><PhaseTag theme={theme} phase={phase} /></View>
-      <Text style={{ flex: 1, color: theme.colors.foregroundMuted, fontSize: fontSize.small, lineHeight: 19 }}>{phases[phase].hint}</Text>
+      <Text style={{ flexGrow: 1, flexShrink: 1, flexBasis: 120, color: theme.colors.foregroundMuted, fontSize: fontSize.small, lineHeight: 19 }}>{phases[phase].hint}</Text>
     </View>)}
   </View>;
 }

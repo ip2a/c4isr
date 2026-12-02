@@ -227,7 +227,7 @@ export function Chip({ theme, label, icon, count, tone, selected = false, onPres
   </>;
   const remove = onRemove ? <Pressable accessibilityRole="button" accessibilityLabel={t("kitUi.remove", { label })} onPress={onRemove} hitSlop={8}><Icon name="X" size={12} color={colors.foregroundMuted} /></Pressable> : null;
   const tinted = tone && tone !== "neutral";
-  const style = (hovered = false): ViewStyle => ({ flexDirection: "row", alignItems: "center", gap: space.xs + 1, minHeight: control.sm, paddingHorizontal: 10, borderRadius: radius.full, borderWidth: hairline,
+  const style = (hovered = false): ViewStyle => ({ flexDirection: "row", alignItems: "center", gap: space.xs + 1, minHeight: control.sm, paddingHorizontal: 10, borderRadius: radius.sm, borderWidth: hairline,
     borderColor: selected ? tinted ? toneColor(theme, tone, "mark") : colors.foregroundMuted : tinted ? toneColor(theme, tone, "line") : colors.border,
     backgroundColor: selected ? tinted ? toneColor(theme, tone, "soft") : colors.surface2 : hovered ? colors.surface1 : "transparent" });
   const pressLabel = count === undefined ? label : `${label} ${count}`;
@@ -417,8 +417,10 @@ const overlayFill = { position: "absolute", top: 0, right: 0, bottom: 0, left: 0
  * Plugin-owned wide dialog. Host Modal caps desktop cards at 520 px; use this when a sheet
  * needs a real left/right layout (filters + legend) that cannot fit that width.
  */
-export function WideSheet({ theme, title, open, onClose, children, width = 880 }: {
+export function WideSheet({ theme, title, open, onClose, children, width = 880, scrollable = true }: {
   theme: PluginTheme; title: string; open: boolean; onClose: () => void; children: ReactNode; width?: number;
+  /** When false, the body does not scroll — children manage their own panes (e.g. filters | legend). */
+  scrollable?: boolean;
 }) {
   useEffect(() => {
     if (!open || Platform.OS !== "web") return;
@@ -429,14 +431,17 @@ export function WideSheet({ theme, title, open, onClose, children, width = 880 }
     return () => document.removeEventListener("keydown", onKey);
   }, [open, onClose]);
   if (!open) return null;
+  // Non-scrolling body needs a definite card height so nested column ScrollViews get a bounded flex area.
   return <View pointerEvents="box-none" style={[overlayFill, { zIndex: 1000, justifyContent: "center", alignItems: "center", backgroundColor: "rgba(0,0,0,0.55)", padding: space.xl }]}>
     <Pressable accessibilityRole="button" accessibilityLabel={t("kitUi.dismiss")} onPress={onClose} style={overlayFill} />
-    <View style={{ width, maxWidth: "100%", maxHeight: "85%", flexShrink: 1, minHeight: 0, backgroundColor: theme.colors.surface1, borderRadius: radius.lg, borderWidth: hairline, borderColor: theme.colors.border, overflow: "hidden" }}>
+    <View style={{ width, maxWidth: "100%", maxHeight: "85%", ...(scrollable ? null : { height: "85%" }), flexShrink: 1, minHeight: 0, flexDirection: "column", backgroundColor: theme.colors.surface1, borderRadius: radius.lg, borderWidth: hairline, borderColor: theme.colors.border, overflow: "hidden" }}>
       <View style={{ flexDirection: "row", alignItems: "center", minHeight: 48, paddingLeft: space.lg, paddingRight: space.sm, borderBottomWidth: hairline, borderBottomColor: theme.colors.border }}>
         <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: theme.colors.foreground, fontSize: fontSize.title, fontWeight: "500" }}>{title}</Text>
         <IconButton theme={theme} icon="X" label={t("kitUi.dismiss")} onPress={onClose} />
       </View>
-      <ScrollView style={{ flexShrink: 1, minHeight: 0 }} contentContainerStyle={{ padding: space.lg }}>{children}</ScrollView>
+      {scrollable
+        ? <ScrollView style={{ flexShrink: 1, minHeight: 0 }} contentContainerStyle={{ padding: space.lg }}>{children}</ScrollView>
+        : <View style={{ flex: 1, minHeight: 0, padding: space.lg }}>{children}</View>}
     </View>
   </View>;
 }

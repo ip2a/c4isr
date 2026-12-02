@@ -1,19 +1,22 @@
 import { t, type MessageId } from "../shared/text";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Pressable, Text, View, type LayoutChangeEvent } from "react-native";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { useRpc } from "@getpaseo/plugin/client";
-import { ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/react-native";
+import { Icon, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/react-native";
 import { useQuery } from "@tanstack/react-query";
+import { columnGeometry, SESSION_COLUMN } from "../shared/dashboard-model";
 import { dispatchPrompt, todoTargets, type Todo } from "../shared/todo";
 import { useDeleteTodo, useDispatchTodo, useSaveTodo, useTodos } from "./use-todos";
-import { Button, EmptyState, IconButton, isDarkTheme, Sheet, Skeleton, SectionHeader, fontSize, hairline, radius, relativeTime, space, toneColor } from "./kit";
+import { Button, EmptyState, IconButton, isDarkTheme, Sheet, Skeleton, fontSize, hairline, radius, relativeTime, space, toneColor } from "./kit";
+import { mixHex } from "./session-list";
+import { Spinner, hueColor } from "./status";
 
 const newTodoId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 const sections = [
-  { key: "backlog", statuses: ["backlog", "ready"] as const, title: "todo.sectionBacklog" },
-  { key: "dispatched", statuses: ["dispatched"] as const, title: "todo.sectionDispatched" },
-  { key: "done", statuses: ["done", "dropped"] as const, title: "todo.sectionDone" },
+  { key: "backlog", statuses: ["backlog", "ready"] as const, title: "todo.sectionBacklog" as const, icon: "Inbox", hue: "violet" as const },
+  { key: "dispatched", statuses: ["dispatched"] as const, title: "todo.sectionDispatched" as const, icon: "Send", hue: "blue" as const },
+  { key: "done", statuses: ["done", "dropped"] as const, title: "todo.sectionDone" as const, icon: "Check", hue: "green" as const },
 ] as const;
 
 /** The session card's status-line grammar: a colored dot + caption, hue carries the meaning. */
@@ -158,12 +161,35 @@ function AssignSheet({ theme, todo, onClose }: { theme: PluginSurfaceProps["them
   </Sheet>;
 }
 
-/** 代办板: capture row + three sections of session-style cards. Lives as an observatory tab and inside the todo screen. */
+/** One swimlane panel — same shell as SessionColumns' Column (panel fill, GroupHeader, card stack). */
+function TodoColumn({ theme, title, icon, hue, count, empty, flex, width, children }: {
+  theme: PluginSurfaceProps["theme"]; title: string; icon: string; hue: "violet" | "blue" | "green";
+  count: number; empty: string; flex?: boolean; width?: number; children: ReactNode;
+}) {
+  const { colors } = theme;
+  const dark = isDarkTheme(theme);
+  const panel = dark ? colors.surface1 : mixHex(colors.surface1, colors.surface2, 0.5);
+  const mark = hueColor(theme, hue), titleColor = hueColor(theme, hue, "text");
+  return <View style={[{ minHeight: 0, borderRadius: radius.sm, backgroundColor: panel, overflow: "hidden", paddingTop: space.xs, paddingHorizontal: space.xs },
+    flex ? { flex: 1 } : { width, flexShrink: 0 }]}>
+    <View accessibilityRole="header" style={{ flexDirection: "row", alignItems: "center", gap: space.xs + 2, minHeight: 32, paddingHorizontal: space.md, paddingTop: space.sm }}>
+      {hue === "blue" ? <Spinner size={12} color={mark} active={count > 0} /> : <Icon name={icon} size={12} color={mark} />}
+      <Text style={{ color: titleColor, fontSize: fontSize.meta, fontWeight: "600" }}>{title}</Text>
+      <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontVariant: ["tabular-nums"] }}>{count}</Text>
+    </View>
+    <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ paddingTop: space.xs, paddingBottom: space.xl }} keyboardShouldPersistTaps="handled">
+      {count ? children : <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.small, lineHeight: 19, paddingHorizontal: space.md, paddingTop: space.xs }}>{empty}</Text>}
+    </ScrollView>
+  </View>;
+}
+
+/** 代办板: capture row + three session-column swimlanes. Lives as an observatory tab and inside the todo screen. */
 export function TodoBoard({ theme, compact = false }: { theme: PluginSurfaceProps["theme"]; compact?: boolean }) {
   const { colors } = theme, toast = useToast();
   const query = useTodos();
   const todos = useMemo(() => query.data?.mode === "full" ? query.data.todos : [], [query.data]);
   const now = Date.now();
+  const [width, setWidth] = useState(0);
   const [capture, setCapture] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
   const [assigning, setAssigning] = useState<Todo | null>(null);
@@ -179,24 +205,28 @@ export function TodoBoard({ theme, compact = false }: { theme: PluginSurfaceProp
   const setStatus = (todo: Todo, status: Todo["status"]) =>
     save.mutate({ ...todo, status }, { onSuccess: result => report(result.error), onError: error => toast.error(error instanceof Error ? error.message : String(error)) });
   const onDelete = (id: string) => remove.mutate(id, { onSuccess: result => report(result.error), onError: error => toast.error(error instanceof Error ? error.message : String(error)) });
-  const body = query.isPending ? <View style={{ padding: space.md }}><Skeleton theme={theme} rows={5} /></View>
+  const columns = useMemo(() => sections.map(section => ({
+    ...section, rows: todos.filter(todo => (section.statuses as readonly string[]).includes(todo.status)),
+  })), [todos]);
+  const geometry = useMemo(() => columnGeometry(width || 3 * SESSION_COLUMN.min + 2 * SESSION_COLUMN.gap + 2 * SESSION_COLUMN.inset, 3), [width]);
+  const onLayout = (event: LayoutChangeEvent) => setWidth(Math.round(event.nativeEvent.layout.width));
+  const cardProps = { theme, now, onEdit: setEditing, onAssign: setAssigning, onStatus: setStatus, onDelete };
+  const lanes = columns.map(section => <TodoColumn key={section.key} theme={theme} title={t(section.title)} icon={section.icon} hue={section.hue}
+    count={section.rows.length} empty={t("todo.empty")} flex={geometry.sideBySide && !compact} width={geometry.sideBySide && !compact ? undefined : geometry.columnWidth}>
+    {section.rows.map(row => <TodoCard key={row.id} {...cardProps} todo={row} editing={editing === row.id} />)}
+  </TodoColumn>);
+  const board = query.isPending ? <View style={{ padding: space.md }}><Skeleton theme={theme} rows={5} /></View>
     : query.isError && !query.data ? <EmptyState theme={theme} icon="WifiOff" tone="danger" title={t("todo.empty")} message={query.error instanceof Error ? query.error.message : undefined} action={{ label: t("todo.capture"), onPress: () => void query.refetch() }} />
-    : todos.length === 0 ? <EmptyState theme={theme} icon="Inbox" tone="violet" title={t("todo.empty")} message={t("todo.capturePlaceholder")} />
-    : sections.map(section => {
-      const rows = todos.filter(todo => (section.statuses as readonly string[]).includes(todo.status));
-      if (!rows.length) return null;
-      return <View key={section.key}>
-        <SectionHeader theme={theme} title={t(section.title as MessageId)} count={rows.length} />
-        {rows.map(row => <TodoCard key={row.id} theme={theme} todo={row} now={now} editing={editing === row.id} onEdit={setEditing} onAssign={setAssigning} onStatus={setStatus} onDelete={onDelete} />)}
-      </View>;
-    });
-  return <View style={{ flex: 1, minHeight: 0 }}>
+    : geometry.sideBySide && !compact
+      ? <View style={{ flex: 1, minHeight: 0, flexDirection: "row", gap: space.sm, paddingHorizontal: SESSION_COLUMN.inset }}>{lanes}</View>
+      : <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={{ flexDirection: "row", gap: space.sm, paddingHorizontal: SESSION_COLUMN.inset, minHeight: "100%" }}>{lanes}</ScrollView>;
+  return <View onLayout={onLayout} style={{ flex: 1, minHeight: 0, backgroundColor: colors.surface0 }}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, paddingHorizontal: space.md, paddingTop: space.sm, paddingBottom: space.xs }}>
       <TextInput value={capture} onChangeText={setCapture} onSubmitEditing={captureTodo} placeholder={t("todo.capturePlaceholder")} placeholderTextColor={colors.foregroundMuted} accessibilityLabel={t("todo.capture")}
         style={{ flex: 1, minWidth: 0, color: colors.foreground, fontSize: fontSize.body, borderRadius: radius.sm, backgroundColor: colors.surface2, paddingHorizontal: space.sm, paddingVertical: 6 }} />
       <Button theme={theme} label={t("todo.capture")} icon="Plus" variant="primary" size="sm" disabled={!capture.trim()} onPress={captureTodo} />
     </View>
-    <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ paddingHorizontal: compact ? space.sm : space.md, paddingBottom: space.xl }}>{body}</ScrollView>
+    <View style={{ flex: 1, minHeight: 0 }}>{board}</View>
     {assigning ? <AssignSheet theme={theme} todo={assigning} onClose={() => setAssigning(null)} /> : null}
   </View>;
 }
