@@ -24,10 +24,11 @@ function Group({ theme, title, children }: { theme: PluginTheme; title: string; 
     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>{children}</View>
   </View>;
 }
-function Choices<Value extends string>({ theme, title, options, value, onChange, counts }: {
-  theme: PluginTheme; title: string; options: readonly (readonly [Value, string, Tone?])[]; value: Value; onChange: (value: Value) => void; counts?: Partial<Record<Value, number>>;
+function Choices<Value extends string>({ theme, title, options, value, onChange, counts, more }: {
+  theme: PluginTheme; title: string; options: readonly (readonly [Value, string, Tone?])[]; value: Value; onChange: (value: Value) => void; counts?: Partial<Record<Value, number>>; more?: number;
 }) {
-  return <Group theme={theme} title={title}>{options.map(([id, label, tone]) => <Chip key={id} theme={theme} label={label} tone={tone} count={counts?.[id]} selected={value === id} onPress={() => onChange(id)} />)}</Group>;
+  return <Group theme={theme} title={title}>{options.map(([id, label, tone]) => <Chip key={id} theme={theme} label={label} tone={tone} count={counts?.[id]} selected={value === id} onPress={() => onChange(id)} />)}
+    {more ? <Text style={{ color: theme.colors.foregroundMuted, fontSize: fontSize.meta, alignSelf: "center" }}>{t("coreFilters.moreChoices", { value1: more })}</Text> : null}</Group>;
 }
 /** Status chips carry the same colours as the list: running blue, waiting amber, error red, done green. */
 const statusTones: Partial<Record<AgentStatus, Tone>> = { running: "info", initializing: "info", waiting: "warning", error: "danger", completed: "success" };
@@ -37,10 +38,12 @@ export interface FilterState {
   checkout: string; workspace: string; provider: string; project: string; range: TimeRange;
 }
 /** Filters sheet: project/time plus status, read state, checkout, workspace, provider, and named views. */
-export function FilterSheet({ theme, open, onClose, archiveMode, compact, state, projects, checkouts, workspaces, providers, showWorkspace, onChange, onReset, savedViews, canSave, onSaveView, onApplyView, onDeleteView, loadStatusCounts }: {
+export function FilterSheet({ theme, open, onClose, archiveMode, compact, state, projects, checkouts, workspaces, providers, moreWorkspaces, moreCheckouts, moreProviders, showWorkspace, onChange, onReset, savedViews, canSave, onSaveView, onApplyView, onDeleteView, loadStatusCounts }: {
   theme: PluginTheme; open: boolean; onClose: () => void; archiveMode: boolean; compact?: boolean; state: FilterState;
   projects: readonly { id: string; name: string }[];
   checkouts: readonly (readonly [string, string])[]; workspaces: readonly (readonly [string, string])[]; providers: readonly string[]; showWorkspace: boolean;
+  /** 级联截断提示：候选超出封顶数的剩余量（见 dashboard CASCADE_CAP）。 */
+  moreWorkspaces?: number; moreCheckouts?: number; moreProviders?: number;
   onChange: (patch: Partial<FilterState>) => void; onReset: () => void;
   savedViews: readonly SavedView[]; canSave: boolean; onSaveView: (name: string) => Promise<void>; onApplyView: (view: SavedView) => void; onDeleteView: (view: SavedView) => void;
   /** Lazy: runs after the sheet is open so counts never block the first paint. */
@@ -70,9 +73,9 @@ export function FilterSheet({ theme, open, onClose, archiveMode, compact, state,
     {!archiveMode ? <Choices theme={theme} title={t("coreFilters.sessions")} options={(["all", "current", "history"] as const).map(id => [id, sessionScopeNames[id]] as const)} value={state.sessionScope} onChange={sessionScope => onChange({ sessionScope, readFilter: "all" })} /> : null}
     <Choices theme={theme} title={t("coreFilters.status")} options={[["all", t("coreFilters.allStatuses")], ...AGENT_STATUSES.map(id => [id, statusNames[id], statusTones[id]] as const)]} value={state.status} onChange={status => onChange({ status })} counts={statusCounts ?? undefined} />
     {!archiveMode ? <Choices theme={theme} title={t("coreFilters.results")} options={(["all", "unread", "read"] as const).map(id => [id, readFilterNames[id], id === "unread" ? "success" as const : undefined] as const)} value={state.readFilter} onChange={readFilter => onChange({ readFilter, status: "all", sessionScope: "all" })} /> : null}
-    <Choices theme={theme} title={t("coreFilters.worktreeCheckout")} options={[["all", t("coreFilters.allCheckouts")], ...checkouts]} value={state.checkout} onChange={checkout => onChange({ checkout })} />
-    {showWorkspace ? <Choices theme={theme} title={t("coreFilters.workspace")} options={[["all", t("coreFilters.allWorkspaces")], ...workspaces]} value={state.workspace} onChange={workspace => onChange({ workspace, checkout: "all" })} /> : null}
-    <Choices theme={theme} title={t("coreFilters.provider")} options={[["all", t("coreFilters.allProviders")], ...providers.map(id => [id, id] as const)]} value={state.provider} onChange={provider => onChange({ provider })} />
+    <Choices theme={theme} title={t("coreFilters.worktreeCheckout")} options={[["all", t("coreFilters.allCheckouts")], ...checkouts]} value={state.checkout} onChange={checkout => onChange({ checkout })} more={moreCheckouts} />
+    {showWorkspace ? <Choices theme={theme} title={t("coreFilters.workspace")} options={[["all", t("coreFilters.allWorkspaces")], ...workspaces]} value={state.workspace} onChange={workspace => onChange({ workspace, checkout: "all" })} more={moreWorkspaces} /> : null}
+    <Choices theme={theme} title={t("coreFilters.provider")} options={[["all", t("coreFilters.allProviders")], ...providers.map(id => [id, id] as const)]} value={state.provider} onChange={provider => onChange({ provider })} more={moreProviders} />
   </>;
   /** Wide dialog footer: view name on the left, reset/done on the right; compact keeps the old stacked actions. */
   const nameField = <TextField theme={theme} label={t("coreFilters.viewName")} value={name} onChangeText={setName} placeholder={t("coreFilters.forExampleUnreadPaymentProjectResults")} />;

@@ -675,7 +675,8 @@
     "runningSessionsPendingApprovalsAndUnreadResults": "Running sessions, pending approvals, and unread results ignore the time range",
     "noRunningSessions": "No running sessions",
     "noAttentionSessions": "No sessions need attention",
-    "lastRunningActivity": "Last active {value1}"
+    "lastRunningActivity": "Last active {value1}",
+    "moreChoices": "+{value1} more"
   },
   "coreHandoverSheet": {
     "providerDisabled": "Provider disabled",

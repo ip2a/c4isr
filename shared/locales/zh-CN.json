@@ -624,7 +624,8 @@
     "runningSessionsPendingApprovalsAndUnreadResults": "执行中、待审批和未读结果不受时间范围限制",
     "noRunningSessions": "暂无执行中会话",
     "noAttentionSessions": "暂无待我处理的会话",
-    "lastRunningActivity": "最近执行 {value1}"
+    "lastRunningActivity": "最近执行 {value1}",
+    "moreChoices": "还有 {value1} 项未显示"
   },
   "coreHandoverSheet": {
     "providerDisabled": "Provider 已停用",
