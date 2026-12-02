@@ -3,6 +3,8 @@ import { Text, View } from "react-native";
 import { LanguageSettings } from "./language-settings";
 import { AlertSettingsSections } from "./alert-settings";
 import { HabitSettingsSection } from "./habits-settings";
+import { RecapSettingsSection } from "./recap-settings";
+import { TitleSettingsSection } from "./title-settings";
 import { t } from "../shared/text";
 
 export function LanguageScreen({ theme }: PluginSurfaceProps) {
@@ -11,6 +13,8 @@ export function LanguageScreen({ theme }: PluginSurfaceProps) {
     <Text style={{ color: theme.colors.foregroundMuted }}>{t("language.description")}</Text>
     <LanguageSettings />
     <HabitSettingsSection theme={theme} />
+    <TitleSettingsSection theme={theme} />
+    <RecapSettingsSection theme={theme} />
     <AlertSettingsSections theme={theme} />
   </View>;
 }

@@ -626,7 +626,8 @@
     "laneRunningHint": "An agent is starting or working.",
     "laneAttentionHint": "A reply, question, approval or error waits for your decision.",
     "laneHoldingHint": "Keep sessions here to revisit later, optionally tagged as shelved.",
-    "laneArchiveHint": "Moved out of the daily board; find them under Archived."
+    "laneArchiveHint": "Moved out of the daily board; find them under Archived.",
+    "displayTitle": "Observatory display"
   },
   "coreDeferred": {
     "sendAnyway": "Send anyway",

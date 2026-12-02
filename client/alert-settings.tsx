@@ -26,13 +26,53 @@ const TRIES = [["question", "alertsSettings.tryQuestion"], ["approval", "alertsS
  * sample of each sound) and the sidebar labels (and pins), with what the server reports about them. Host settings controls, as
  * Paseo's own pages; the switches save to the `alerts` host setting at once.
  */
-export function AlertSettingsSections({ theme }: { theme: PluginTheme }) {
-  useI18n();
-  const settings = useSettings(alertSettings), foreground = useForeground();
+const useAlerts = () => {
+  const settings = useSettings(alertSettings);
   const values: AlertSettings = settings.status === "ready" ? settings.values : defaultAlertSettings;
   const ready = settings.status === "ready" && !settings.saving;
   const save = (patch: Partial<AlertSettings>) => { if (settings.status === "ready") void settings.save({ ...settings.values, ...patch }, settings.revision); };
+  return { settings, values, ready, save };
+};
+
+/** 提示音: which kinds chime, subagents, quiet hours, this device muted and a sample of each sound. */
+export function ChimeAlertsSection({ theme }: { theme: PluginTheme }) {
+  useI18n();
+  const { settings, values, ready, save } = useAlerts();
   const [muted, setMuted] = useState(deviceMuted), kept = deviceMuteKept();
+  const kind = (key: keyof AlertSettings, title: Parameters<typeof t>[0]) => <SettingsSwitch label={t(title)} value={values[key] === true} disabled={!ready} onValueChange={next => save({ [key]: next })} />;
+  const clockOptions = [{ value: OFF, label: t("alertsSettings.quietNone") }, ...CLOCKS.map(clock => ({ value: clock, label: clock }))];
+  return <SettingsSection title={t("alertsSettings.chimeTitle")}>
+    <SettingsCard>
+      <SettingsSwitch label={t("alertsSettings.chime")} hint={t("alertsSettings.chimeHint")} value={values.chime} disabled={!ready} error={settings.saveError ?? (settings.status === "error" || settings.status === "invalid" ? settings.error : null)}
+        onValueChange={next => save({ chime: next })} />
+      {values.chime ? <>
+        {kind("chimeQuestion", "alertsSettings.chimeQuestion")}
+        {kind("chimeApproval", "alertsSettings.chimeApproval")}
+        {kind("chimeQuota", "alertsSettings.chimeQuota")}
+        {kind("chimeError", "alertsSettings.chimeError")}
+        {kind("chimeDone", "alertsSettings.chimeDone")}
+        <SettingsSwitch label={t("alertsSettings.chimeSubagents")} hint={t("alertsSettings.chimeSubagentsHint")} value={values.chimeSubagents} disabled={!ready} onValueChange={next => save({ chimeSubagents: next })} />
+        <SettingsSelect label={t("alertsSettings.quietFrom")} hint={t("alertsSettings.quietHint")} value={values.quietFrom || OFF} options={clockOptions} disabled={!ready}
+          onValueChange={next => save(next === OFF ? { quietFrom: "", quietTo: "" } : { quietFrom: next, quietTo: values.quietTo || "08:00" })} />
+        {values.quietFrom ? <SettingsSelect label={t("alertsSettings.quietTo")} value={values.quietTo || OFF} options={clockOptions} disabled={!ready}
+          onValueChange={next => save(next === OFF ? { quietFrom: "", quietTo: "" } : { quietTo: next })} /> : null}
+      </> : null}
+      <SettingsSwitch label={t("alertsSettings.deviceMuted")} hint={kept ? t("alertsSettings.deviceMutedKept") : t("alertsSettings.deviceMutedSession")} value={muted}
+        onValueChange={next => { setDeviceMuted(next); setMuted(next); }} />
+      <SettingsRow label={t("alertsSettings.try")} hint={t("alertsSettings.tryHint")}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm, maxWidth: "100%" }}>
+          {TRIES.map(([sound, title]) => <Button key={sound} theme={theme} size="sm" tone="sky" icon="Volume2" label={t(title)} disabled={!player} testID={`chime-try-${sound}`}
+            onPress={() => { if (player) playChime(player, sound); }} />)}
+        </View>
+      </SettingsRow>
+    </SettingsCard>
+  </SettingsSection>;
+}
+
+/** 侧栏标签（和置顶）with what the server reports about them. */
+export function SidebarLabelsSection({ theme }: { theme: PluginTheme }) {
+  useI18n();
+  const { settings, values, ready, save } = useAlerts(), foreground = useForeground();
   const readStatus = useRpc(getSidebarLabelStatus);
   const status = useQuery({ queryKey: ["c4isr", "alerts", "labels"], queryFn: () => readStatus({}), enabled: foreground && (values.sidebarLabels || settings.status === "ready"),
     refetchInterval: foreground && values.sidebarLabels ? 10_000 : false, retry: false, staleTime: 5_000 });
@@ -42,41 +82,19 @@ export function AlertSettingsSections({ theme }: { theme: PluginTheme }) {
     : label.state === "unsupported" ? t("alertsSettings.labelsUnsupported")
     : label.state === "error" ? t("alertsSettings.labelsError", { error: label.error ?? "" })
     : t("alertsSettings.labelsOn", { labels: label.labels, pins: label.pins });
-  const kind = (key: keyof AlertSettings, title: Parameters<typeof t>[0]) => <SettingsSwitch label={t(title)} value={values[key] === true} disabled={!ready} onValueChange={next => save({ [key]: next })} />;
-  const clockOptions = [{ value: OFF, label: t("alertsSettings.quietNone") }, ...CLOCKS.map(clock => ({ value: clock, label: clock }))];
-  return <>
-    <SettingsSection title={t("alertsSettings.chimeTitle")}>
-      <SettingsCard>
-        <SettingsSwitch label={t("alertsSettings.chime")} hint={t("alertsSettings.chimeHint")} value={values.chime} disabled={!ready} error={settings.saveError ?? (settings.status === "error" || settings.status === "invalid" ? settings.error : null)}
-          onValueChange={next => save({ chime: next })} />
-        {values.chime ? <>
-          {kind("chimeQuestion", "alertsSettings.chimeQuestion")}
-          {kind("chimeApproval", "alertsSettings.chimeApproval")}
-          {kind("chimeQuota", "alertsSettings.chimeQuota")}
-          {kind("chimeError", "alertsSettings.chimeError")}
-          {kind("chimeDone", "alertsSettings.chimeDone")}
-          <SettingsSwitch label={t("alertsSettings.chimeSubagents")} hint={t("alertsSettings.chimeSubagentsHint")} value={values.chimeSubagents} disabled={!ready} onValueChange={next => save({ chimeSubagents: next })} />
-          <SettingsSelect label={t("alertsSettings.quietFrom")} hint={t("alertsSettings.quietHint")} value={values.quietFrom || OFF} options={clockOptions} disabled={!ready}
-            onValueChange={next => save(next === OFF ? { quietFrom: "", quietTo: "" } : { quietFrom: next, quietTo: values.quietTo || "08:00" })} />
-          {values.quietFrom ? <SettingsSelect label={t("alertsSettings.quietTo")} value={values.quietTo || OFF} options={clockOptions} disabled={!ready}
-            onValueChange={next => save(next === OFF ? { quietFrom: "", quietTo: "" } : { quietTo: next })} /> : null}
-        </> : null}
-        <SettingsSwitch label={t("alertsSettings.deviceMuted")} hint={kept ? t("alertsSettings.deviceMutedKept") : t("alertsSettings.deviceMutedSession")} value={muted}
-          onValueChange={next => { setDeviceMuted(next); setMuted(next); }} />
-        <SettingsRow label={t("alertsSettings.try")} hint={t("alertsSettings.tryHint")}>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm, maxWidth: "100%" }}>
-            {TRIES.map(([sound, title]) => <Button key={sound} theme={theme} size="sm" tone="sky" icon="Volume2" label={t(title)} disabled={!player} testID={`chime-try-${sound}`}
-              onPress={() => { if (player) playChime(player, sound); }} />)}
-          </View>
-        </SettingsRow>
-      </SettingsCard>
-    </SettingsSection>
-    <SettingsSection title={t("alertsSettings.labelsTitle")}>
-      <SettingsCard>
-        <SettingsSwitch label={t("alertsSettings.labels")} hint={t("alertsSettings.labelsHint")} value={values.sidebarLabels} disabled={!ready} onValueChange={next => save({ sidebarLabels: next })} />
-        <SettingsSwitch label={t("alertsSettings.pin")} hint={t("alertsSettings.pinHint")} value={values.sidebarPin} disabled={!ready || !values.sidebarLabels} onValueChange={next => save({ sidebarPin: next })} />
-        <SettingsRow label={t("alertsSettings.labelsStatus")} hint={labelState} />
-      </SettingsCard>
-    </SettingsSection>
-  </>;
+  return <SettingsSection title={t("alertsSettings.labelsTitle")}>
+    <SettingsCard>
+      <SettingsSwitch label={t("alertsSettings.labels")} hint={t("alertsSettings.labelsHint")} value={values.sidebarLabels} disabled={!ready} onValueChange={next => save({ sidebarLabels: next })} />
+      <SettingsSwitch label={t("alertsSettings.pin")} hint={t("alertsSettings.pinHint")} value={values.sidebarPin} disabled={!ready || !values.sidebarLabels} onValueChange={next => save({ sidebarPin: next })} />
+      <SettingsRow label={t("alertsSettings.labelsStatus")} hint={labelState} />
+    </SettingsCard>
+  </SettingsSection>;
+}
+
+/**
+ * 提醒 in the plugin's settings and the board's 观测设置: the chime card and the sidebar labels card. Host settings
+ * controls, as Paseo's own pages; the switches save to the `alerts` host setting at once.
+ */
+export function AlertSettingsSections({ theme }: { theme: PluginTheme }) {
+  return <><ChimeAlertsSection theme={theme} /><SidebarLabelsSection theme={theme} /></>;
 }
