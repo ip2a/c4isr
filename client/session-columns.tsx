@@ -192,7 +192,7 @@ function Column({ group, title, threads, rows, empty, footer, env, claim, extraD
     style={state => ({ flex: 1, width: 40, alignItems: "center", gap: 10, paddingVertical: 11,
       backgroundColor: (state as { pressed?: boolean }).pressed ? stripHot : "transparent",
       boxShadow: (state as { hovered?: boolean }).hovered ? `0px 2px 6px rgba(0, 0, 0, ${dark ? 0.38 : 0.14})` : undefined, ...webTransition })}>
-    {group === "running" ? <Spinner size={14} color={iconColor} active={threads > 0} /> : <Icon name={group === "attention" ? "BellRing" : "History"} size={14} color={iconColor} />}
+    {group === "running" ? <Spinner size={14} color={iconColor} active={threads > 0} /> : <Icon name={group === "attention" ? "Megaphone" : "History"} size={14} color={iconColor} />}
     <View style={{ alignItems: "center" }}>
       {Array.from(title).map((char, index) => <Text key={index} style={{ fontSize: fontSize.small, lineHeight: 19, fontWeight: "500", color: titleColor }}>{char}</Text>)}
     </View>

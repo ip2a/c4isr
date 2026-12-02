@@ -335,8 +335,8 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const { rows } = useMemo(() => buildDashboardRows(scoped.filter(agent => readFilter !== "unread" || showSnoozed || !heldBySnooze(agent, snoozedAt(agent))), { query, status, view, sort, expanded, readFilter, focus: focus === "attention" ? attentionOf : undefined }), [scoped, query, status, view, sort, expanded, readFilter, showSnoozed, snoozedAt, focus, attentionOf]);
   const { items, columns } = useMemo(() => {
     const grouped = sort === "attention" && !archiveMode;
-    const ordered = habits.recentOrder === "time";
-    const sections = grouped ? groupDashboardRows(rows, attentionOf).map(section => section.group === "recent" && ordered ? sectionOrderByActivity(section) : section) : [{ group: "recent" as const, rows, threads: 0 }];
+    // 卡片顺序写死「最新的在上面」：待我处理和暂存箱两列都按各自顶级线程的最近活动排（执行中列保持原状）。
+    const sections = grouped ? groupDashboardRows(rows, attentionOf).map(section => section.group === "running" ? section : sectionOrderByActivity(section)) : [{ group: "recent" as const, rows, threads: 0 }];
     // A collapsed thread in 需要处理 for its descendants says why on its parent row (P3-3); unread ones not counted there show apart.
     const toItem = (row: DashboardRow): SessionRowItem => {
       const thread = row.node.children.length ? threadAttention(row.node, attentionOf) : null;
@@ -357,7 +357,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       for (const row of section.rows) items.push(toItem(row));
     }
     return { items, columns: null };
-  }, [rows, sort, archiveMode, columnsMode, attentionOf, snoozedAt, habits.recentThreads, habits.recentColumn, habits.recentOrder]);
+  }, [rows, sort, archiveMode, columnsMode, attentionOf, snoozedAt, habits.recentThreads, habits.recentColumn]);
   // The board's columns scroll on their own; the single-column offset memory only applies to SessionList.
   useEffect(() => { if (columnsMode) { pendingScroll.current = null; return; } if (pendingScroll.current === null || !items.length) return; const offset = pendingScroll.current; pendingScroll.current = null; scrollOffset.current = offset; if (offset > 0) setTimeout(() => list.current?.scrollToOffset({ offset, animated: false }), 0); }, [items.length, columnsMode]);
   const selected = selectedId ? agents.find(agent => agent.id === selectedId) : undefined;

@@ -213,7 +213,7 @@ function BranchCard({ theme, project, anchor, onClose }: { theme: PluginTheme; p
   const branches = attention ? project.attentionBranches : project.branches;
   const empty = attention ? t("coreFilters.noAttentionSessions") : t("coreFilters.noRunningSessions");
   const mark = attention
-    ? <Icon name="BellRing" size={12} color={hueColor(theme, "warn")} />
+    ? <Icon name="Megaphone" size={12} color={hueColor(theme, "warn")} />
     : <StatusGlyph theme={theme} phase="running" size={12} />;
   const rows = branches.length
     ? <ScrollView style={{ flexGrow: 0, maxHeight: 232 }} contentContainerStyle={{ gap: space.sm }} keyboardShouldPersistTaps="handled">
@@ -281,7 +281,7 @@ export function RunningProjectsBar({ theme, projects, onSelectProject }: {
           {(state: { hovered?: boolean }) => <Text numberOfLines={1} style={{ color: nameColor, fontSize: fontSize.small, fontWeight: "500", textDecorationLine: state.hovered ? "underline" : "none" }}>{item.name}</Text>}
         </Pressable>
         {metric(item, "running", item.count, run, "info", <StatusGlyph theme={theme} phase="running" size={12} />, t("coreDashboard.running"))}
-        {metric(item, "attention", item.attention, warn, "warning", <Icon name="BellRing" size={12} color={warn} />, t("coreDashboard.needsAttention"))}
+        {metric(item, "attention", item.attention, warn, "warning", <Icon name="Megaphone" size={12} color={warn} />, t("coreDashboard.needsAttention"))}
       </View>)}
     </ScrollView> : null}
     {project && open ? <BranchCard theme={theme} project={project} anchor={open} onClose={() => setOpen(null)} /> : null}

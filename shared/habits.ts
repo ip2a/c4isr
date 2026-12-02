@@ -22,8 +22,6 @@ export const habitsSettingsSchema = z.object({
   recentThreads: z.number().int().min(5).max(200).default(20),
   /** 「最近」单独一列: the board shows 最近 as a third standing column instead of the fold at 需要处理's tail. */
   recentColumn: z.boolean().default(false),
-  /** 「最近」排序: status priority first (idle → completed → quiet → …), or purely by last activity, newest on top. */
-  recentOrder: z.enum(["status", "time"]).default("time"),
   /** 上下文提示阈值: the percent where a session's context use turns amber, then red. */
   contextHigh: z.number().int().min(50).max(99).default(85),
   contextCritical: z.number().int().min(60).max(100).default(95),

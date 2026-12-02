@@ -164,8 +164,8 @@ export interface DashboardColumns {
 }
 
 /**
- * 「最近」按最近活动排 (habits `recentOrder: "time"`): re-order a section's thread blocks newest-first. The default
- * board order ranks by status first (idle → completed → quiet → …) with time only inside a rank; this drops the rank.
+ * 待我处理/暂存箱列按最近活动排（写死，无开关）：re-order a section's thread blocks newest-first. The default
+ * board order ranks by status first (blocking → idle → completed → …) with time only inside a rank; this drops the rank.
  * Thread time is the top row's own last activity — the same key the default comparator already uses.
  */
 export function sectionOrderByActivity(section: DashboardSection): DashboardSection {

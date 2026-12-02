@@ -19,7 +19,7 @@ import { RecapLine } from "./recap";
 import type { DashboardGroup, DashboardRow } from "../shared/dashboard-model";
 import { reasonLine, type AttentionPhase, type ReasonLine } from "../shared/attention";
 import type { HeartbeatSummary } from "../shared/schedules";
-import { HueDot, MetaLine, aria, fontSize, hairline, hueFor, isDarkTheme, radius, relativeTime, space, webTransition } from "./kit";
+import { MetaLine, aria, fontSize, hairline, isDarkTheme, radius, relativeTime, space, webTransition } from "./kit";
 import { providerLine, readLabel, shortDuration, stateName } from "./ui";
 import { Pop, useChangeCount, useReducedMotion } from "./motion";
 import { LiveTimer, PhasePill, PhaseTag, SnoozeCountdown, Spinner, StatusGlyph, activePhases, clock, hueColor, phaseOf, phases, tint, tintAlpha, type Hue, type Phase } from "./status";
@@ -164,6 +164,15 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
   const checkout = agent.branch ?? (agent.checkoutKind === "worktree" ? agent.worktreeName : null);
   // Project/workspace and the status-line clock already cover place and time; branch is its own line, provider sits below.
   const provider = providerLine(agent);
+  const showMeta = fields?.meta !== false;
+  const showChips = !!(agent.background && phase === "running")
+    || !!(agent.todo && phase === "running")
+    || !!(rate && phase === "running" && fields?.rate !== false)
+    || !!(fields?.context !== false && pressure)
+    || !!(fields?.cache !== false && phase !== "running" && phase !== "starting" && !agent.archivedAt)
+    || !!(fields?.heartbeats !== false && heartbeats?.length)
+    || !!agent.labels["paseo.schedule-id"]
+    || !!(fields?.delegated !== false && delegatedFrom !== null);
   const settled = phase === "closed" || phase === "canceled" || phase === "snoozed";
   const sessionTitle = agent.title || t("secondarySessionList.unnamedAgent");
   const workspace = agent.workspaceName && agent.workspaceName !== agent.projectName ? agent.workspaceName : null;
@@ -280,11 +289,13 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
           </View>
           {/* 每轮小结: the second line, the goal, progress and next step in a few words. */}
           {fields?.recap !== false && look ? <RecapLine theme={theme} look={look} /> : null}
-          {/* Chips first; when they leave too little room the project and time wrap to their own line instead of vanishing. */}
-          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space.xs + 1, rowGap: space.xxs + 1, paddingRight: link && !reason ? reserve : 0 }}>
+          {/* Chips / branch / provider / reason are siblings under the card's single gap (space.xxs + 1).
+              Nested wrappers used to stack gaps (empty chips row + meta gap:2), so status→branch looked ~6px
+              while branch→provider was 2px and provider→reason 3px. */}
+          {showChips ? <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space.xs + 1, rowGap: space.xxs + 1, paddingRight: link && !reason && !showMeta ? reserve : 0 }}>
             {agent.background && phase === "running" ? <BackgroundChip theme={theme} agent={agent} /> : null}
             {agent.todo && phase === "running" ? <TodoChip theme={theme} todo={agent.todo} /> : null}
-            {rate && phase === "running" && fields?.rate !== false ? <View accessibilityLabel={t("secondarySessionList.outputtingTokensPerSecond", { value1: rate.toFixed(1) })} style={{ flexDirection: "row", alignItems: "center", gap: space.xxs, paddingHorizontal: space.xs + 1, height: 18, borderRadius: radius.sm }}>
+            {rate && phase === "running" && fields?.rate !== false ? <View accessibilityLabel={t("secondarySessionList.outputtingTokensPerSecond", { value1: rate.toFixed(1) })} style={{ flexDirection: "row", alignItems: "center", flexShrink: 0, gap: space.xxs, paddingHorizontal: space.xs + 1, height: 18, borderRadius: radius.sm }}>
               <Icon name="Zap" size={10} color={hueColor(theme, "orange")} />
               <Text style={{ color: hueColor(theme, "orange", "text"), fontSize: fontSize.meta, fontWeight: "500", fontVariant: ["tabular-nums"] }}>{rate >= 100 ? Math.round(rate) : rate.toFixed(1).replace(/\.0$/, "")}{t("secondarySessionList.tokS")}</Text>
             </View> : null}
@@ -294,14 +305,15 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
             {fields?.heartbeats !== false && heartbeats?.length ? <HeartbeatBadge theme={theme} heartbeats={heartbeats} /> : null}
             {agent.labels["paseo.schedule-id"] ? <ScheduleBadge theme={theme} /> : null}
             {fields?.delegated !== false && delegatedFrom !== null ? <DelegatedChip theme={theme} host={delegatedFrom} /> : null}
-            {fields?.meta !== false ? <View style={{ flex: 1, minWidth: 120, gap: 2 }}>
-              {depth === 0 ? <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs + 1 }}>
-                <HueDot theme={theme} hue={hueFor(agent.projectName)} size={7} />
-                <View style={{ flex: 1, minWidth: 0 }}><MetaLine theme={theme} parts={checkout ? [checkout] : [provider, row.node.cycleBroken ? t("secondarySessionList.aCycleInTheParentRelationship") : null]} /></View>
-              </View> : null}
-              {depth > 0 || checkout ? <MetaLine theme={theme} parts={[provider, row.node.cycleBroken ? t("secondarySessionList.aCycleInTheParentRelationship") : null]} /> : null}
-            </View> : null}
-          </View>
+          </View> : null}
+          {showMeta && depth === 0 && checkout ? <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs + 1, minWidth: 0, paddingRight: link && !reason ? reserve : 0 }}>
+            <Icon name={agent.branch ? "GitBranch" : "GitFork"} size={11} color={hueColor(theme, "violet")} />
+            <View style={{ flex: 1, minWidth: 0 }}><MetaLine theme={theme} parts={[checkout]} /></View>
+          </View> : null}
+          {showMeta ? <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs + 1, minWidth: 0, paddingRight: link && !reason ? reserve : 0 }}>
+            <Icon name="RobotArm" size={11} color={colors.foregroundMuted} />
+            <View style={{ flex: 1, minWidth: 0 }}><MetaLine theme={theme} parts={[provider, row.node.cycleBroken ? t("secondarySessionList.aCycleInTheParentRelationship") : null]} /></View>
+          </View> : null}
           {reason ? <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs, minWidth: 0, paddingRight: reserve }}>
             <Icon name={reason.icon} size={12} color={hueColor(theme, reason.hue)} />
             <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: hueColor(theme, reason.hue, "text"), fontSize: fontSize.meta, lineHeight: 17, fontWeight: "500" }}>{reason.text}</Text>
@@ -418,7 +430,7 @@ export function GroupHeader({ theme, group, title, count }: { theme: PluginTheme
   const { colors } = theme;
   const color = group === "attention" ? hueColor(theme, "warn") : group === "running" ? hueColor(theme, "run") : colors.foregroundMuted;
   return <View accessibilityRole="header" style={{ flexDirection: "row", alignItems: "center", gap: space.xs + 2, minHeight: 32, paddingHorizontal: space.md, paddingTop: space.sm }}>
-    {group === "running" ? <Spinner size={12} color={color} active={count > 0} /> : <Icon name={group === "attention" ? "BellRing" : "History"} size={12} color={color} />}
+    {group === "running" ? <Spinner size={12} color={color} active={count > 0} /> : <Icon name={group === "attention" ? "Megaphone" : "History"} size={12} color={color} />}
     <Text style={{ color: group === "recent" ? colors.foregroundMuted : group === "attention" ? hueColor(theme, "warn", "text") : hueColor(theme, "run", "text"), fontSize: fontSize.meta, fontWeight: "600" }}>{title}</Text>
     <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontVariant: ["tabular-nums"] }}>{count}</Text>
   </View>;
