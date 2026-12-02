@@ -575,7 +575,8 @@
     "laneRunningHint": "Agent 正在启动或工作。",
     "laneAttentionHint": "有回复、提问、审批或异常，等你决定下一步。",
     "laneHoldingHint": "放在这里的会话可以稍后继续处理，也可以加 #搁置 标签。",
-    "laneArchiveHint": "已收出日常看板，在「已归档」里找。"
+    "laneArchiveHint": "已收出日常看板，在「已归档」里找。",
+    "displayTitle": "观测台显示"
   },
   "coreDeferred": {
     "sendAnyway": "仍然发送",

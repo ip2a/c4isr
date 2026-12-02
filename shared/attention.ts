@@ -88,7 +88,7 @@ export function reasonText(input: ReasonInput, now = Date.now()): ReasonLine {
     case "approval": {
       const tool = input.pending?.find(request => request.kind === "tool") ?? first, count = input.pendingCount ?? input.pending?.length ?? 0;
       const what = tool?.detail ? t("sharedAttention.m010", { value1: tool.detail }) : tool?.title ? t("sharedAttention.m011", { value1: tool.title }) : t("sharedAttention.m012");
-      return { text: count > 1 ? t("sharedAttention.m013", { what: what, count: count }) : what, hue: "amber", icon: "Hand" };
+      return { text: count > 1 ? t("sharedAttention.m013", { what: what, count: count }) : what, hue: "amber", icon: "LampDesk" };
     }
     // A reset the notice gave without a time zone is read in the device's zone: about then, not exactly (grok-F2).
     case "quota": return { text: input.stop?.resetAt ? t("sharedAttention.m014", { value1: input.stop.resetGuessed ? t("sharedAttention.m015") : "", value2: clockLabel(input.stop.resetAt, now), value3: input.stop.resetGuessed ? t("sharedAttention.m016") : "" }) : t("sharedAttention.m017"), hue: "orange", icon: "BatteryWarning" };
@@ -101,7 +101,7 @@ export function reasonText(input: ReasonInput, now = Date.now()): ReasonLine {
       return { text: input.issue?.toolRunning && input.issue.tool ? t("sharedAttention.stuckTool", { tool: input.issue.tool, minutes }) : t("sharedAttention.stuckIdle", { minutes }), hue: "amber", icon: "Hourglass" };
     }
     case "idle": return { text: input.note ? t("sharedAttention.m023", { value1: input.note }) : t("sharedAttention.m024"), hue: "violet", icon: "MessageCircleMore" };
-    case "unread": return { text: input.note ? t("sharedAttention.m025", { value1: input.note }) : t("sharedAttention.m026"), hue: "pink", icon: "Mail" };
+    case "unread": return { text: input.note ? t("sharedAttention.m025", { value1: input.note }) : t("sharedAttention.m026"), hue: "pink", icon: "FileChartColumn" };
   }
 }
 /** What a loop looks like, in one line: 「Read a.ts 连续 6 次结果相同」 and the like. */
