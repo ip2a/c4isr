@@ -64,3 +64,9 @@ export function ScheduleSidebarItem({ theme, host, currentScreen, openScreen, st
   </View> : null;
   return <SidebarRow label={t("boot.schedulesTitle")} icon="CalendarClock" active={currentScreen?.screenId === "schedule-runs"} onPress={() => openScreen({ screenId: "schedule-runs" })} trailing={trailing} />;
 }
+
+/** 「代办」: a plain tab (no badge yet — the backlog count would need a resident poll; add when it earns one). */
+export function TodoSidebarItem({ currentScreen, openScreen }: PluginSidebarItemProps) {
+  useI18n();
+  return <SidebarRow label={t("boot.todosTitle")} icon="Inbox" active={currentScreen?.screenId === "todo-board"} onPress={() => openScreen({ screenId: "todo-board" })} />;
+}

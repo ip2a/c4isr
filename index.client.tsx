@@ -7,7 +7,7 @@ import { boot as bootZh } from "./shared/locales/zh-CN.json";
 import { t, type MessageId } from "./shared/text";
 import { getClientChunk } from "./shared/ui-chunk";
 import { UI_CHUNK } from "./shared/generated/ui-chunk-manifest";
-import { ObservatorySidebarItem, ScheduleSidebarItem } from "./client/sidebar";
+import { ObservatorySidebarItem, ScheduleSidebarItem, TodoSidebarItem } from "./client/sidebar";
 import { createAttentionStores } from "./client/use-attention";
 import { createChime } from "./client/chime";
 
@@ -22,9 +22,10 @@ export default function contribute(client: PluginClientContext) {
   const surface = (id: string): ComponentType<any> => { const Surface = lazy(id); return (props: any) => <Surface {...props} attentionStores={attentionStores} />; };
   const Sidebar = (props: PluginSidebarItemProps) => <ObservatorySidebarItem {...props} stores={attentionStores} />;
   const Schedules = (props: PluginSidebarItemProps) => <ScheduleSidebarItem {...props} stores={attentionStores} />;
+  const Todos = (props: PluginSidebarItemProps) => <TodoSidebarItem {...props} />;
   // 已归档 is a tab on observatory (not a sidebar item). The archives screen stays for deep links / command center.
   const screenList: Array<[string, MessageId, ComponentType<PluginSidebarItemProps> | null]> = [
-    ["observatory", "boot.screenTitle", Sidebar], ["archives", "boot.archivesTitle", null], ["schedule-runs", "boot.schedulesTitle", Schedules], ["todo-board", "boot.todosTitle", null],
+    ["observatory", "boot.screenTitle", Sidebar], ["archives", "boot.archivesTitle", null], ["schedule-runs", "boot.schedulesTitle", Schedules], ["todo-board", "boot.todosTitle", Todos],
   ];
   const panels = [["workspace-observatory", "boot.screenTitle", "Ship", "workspace", "inspect-workspace", "boot.inspectWorkspace"], ["agent-inspector", "boot.inspectorTitle", "ScanLine", "agent", "inspect-agent", "boot.inspectAgent"]] as const;
   const cleanups: Array<() => void> = [];
