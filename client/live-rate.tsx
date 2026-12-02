@@ -2,7 +2,7 @@ import { TextParts } from "./core-text";
 import { currentLanguage } from "../shared/i18n";
 import { t } from "../shared/text";
 import { memo, useState } from "react";
-import { Platform, Pressable, Text, View } from "react-native";
+import { Platform, Pressable, Text, View, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { TokenLive, TokenLiveAgent } from "../shared/tokens";
 import { vendorOf } from "../shared/stats";
@@ -110,7 +110,7 @@ export function LiveRateCard({ theme, live, error, windowMinutes, onWindow, onOp
         ] as const).map(metric =>
           <View key={metric.label} accessibilityLabel={metric.speak} accessibilityHint={"tip" in metric ? metric.tip : undefined}
             {...(Platform.OS === "web" && "tip" in metric ? { title: metric.tip } as { title: string } : null)}
-            style={{ flex: 1, minWidth: 96, ...(Platform.OS === "web" && "tip" in metric ? { cursor: "help" as const } : null) }}>
+            style={{ flex: 1, minWidth: 96, cursor: Platform.OS === "web" && "tip" in metric ? "help" as unknown as ViewStyle["cursor"] : undefined }}>
             <Text style={{ color: theme.colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{metric.label}</Text>
             <Text style={{ color: theme.colors.foreground, fontSize: fontSize.heading, lineHeight: 24, fontWeight: "600", fontVariant: ["tabular-nums"] }}>
               {metric.value}{metric.unit ? <Text style={{ fontSize: fontSize.small, fontWeight: "400", color: theme.colors.foregroundMuted }}>{metric.unit}</Text> : null}
