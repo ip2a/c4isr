@@ -81,9 +81,11 @@ function LiveAgentRow({ theme, agent, onOpenAgent }: { theme: PluginTheme; agent
   const color = hue(theme, vendorHue(vendorOf(agent.model, null))), active = agent.outputPerSec > 0;
   const title = agent.title ?? (agent.agentId ? t("coreLiveRate.untitledAgent") : t("coreLiveRate.sessionNotLinkedToPaseo"));
   const body = <>
-    <View style={{ width: 10, height: 10, alignItems: "center", justifyContent: "center" }}><Ping size={10} color={color} active={active} /><View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} /></View>
     <View style={{ flex: 1, minWidth: 0 }}>
-      <Text numberOfLines={1} style={{ color: agent.title ? theme.colors.foreground : theme.colors.foregroundMuted, fontSize: fontSize.small, fontWeight: "500" }}>{title}</Text>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
+        <Text numberOfLines={1} style={{ flexShrink: 1, color: agent.title ? theme.colors.foreground : theme.colors.foregroundMuted, fontSize: fontSize.small, fontWeight: "500" }}>{title}</Text>
+        <View style={{ width: 10, height: 10, flexShrink: 0, alignItems: "center", justifyContent: "center" }}><Ping size={10} color={color} active={active} /><View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} /></View>
+      </View>
       <Text numberOfLines={1} style={{ color: theme.colors.foregroundMuted, fontSize: fontSize.meta }}>{[agent.model ?? agent.source, t("coreLiveRate.value10MinuteOutput", { value1: bigNumber(agent.output10m) }), relativeTime(agent.lastCallAt)].join(" · ")}</Text>
     </View>
     <MiniBars theme={theme} values={agent.recent} color={color} />

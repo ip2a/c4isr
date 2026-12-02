@@ -598,8 +598,8 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
         </Toolbar>
       </> : <Toolbar theme={theme}>
         {tabsRow}
-        {scopeButtons}
         <Spacer />
+        {scopeButtons}
         {searchControls}
         {syncBadge}
         <IconButton theme={theme} icon="Ellipsis" label={t("coreDashboard.moreActions")} onPress={() => setMenuOpen(true)} />
@@ -607,15 +607,15 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       {searching ? <View style={{ paddingHorizontal: space.md, paddingTop: space.sm }}><SearchField theme={theme} value={query} onChangeText={setQuery} placeholder={t("coreDashboard.searchTasksProjectsOrBranches")} accessibilityLabel={t("coreDashboard.searchSessions")} autoFocus={!query} grow={false} /></View> : null}
       {sessionsTab ? <ChipBar>
         {!archiveMode ? <>
-          <StatusChip theme={theme} label={t("coreDashboard.needsAttention")} count={known ? counts.attention : undefined} hue="warn" icon="BellRing" motion={counts.approvals ? "ping" : undefined} selected={focus === "attention"} onPress={() => openScope({ focus: "attention" })} />
-          <StatusChip theme={theme} label={t("coreDashboard.running")} count={known ? counts.running : undefined} hue="run" icon="LoaderCircle" motion="spin" selected={status === "running"} onPress={() => openScope({ status: "running" })} />
-          <StatusChip theme={theme} label={t("coreDashboard.unread")} count={known ? counts.unread : undefined} hue="pink" icon="Inbox" motion={counts.unread ? "ping" : undefined} selected={readFilter === "unread" && !showSnoozed} onPress={() => openScope({ readFilter: "unread" })} />
-          <StatusChip theme={theme} label={t("coreDashboard.awaitingReply")} count={known ? counts.idle : undefined} hue="violet" icon="MessageCircle" selected={status === "idle"} onPress={() => openScope({ status: "idle" })} />
-          {counts.snoozed > 0 ? <Chip theme={theme} label={t("coreDashboard.snoozed")} count={counts.snoozed} icon="Clock3" selected={showSnoozed} onPress={() => openScope({ snoozed: true })} /> : null}
+          <StatusChip theme={theme} label={t("coreDashboard.needsAttention")} count={known ? counts.attention : undefined} hue="warn" selected={focus === "attention"} onPress={() => openScope({ focus: "attention" })} />
+          <StatusChip theme={theme} label={t("coreDashboard.running")} count={known ? counts.running : undefined} hue="run" selected={status === "running"} onPress={() => openScope({ status: "running" })} />
+          <StatusChip theme={theme} label={t("coreDashboard.unread")} count={known ? counts.unread : undefined} hue="pink" selected={readFilter === "unread" && !showSnoozed} onPress={() => openScope({ readFilter: "unread" })} />
+          <StatusChip theme={theme} label={t("coreDashboard.awaitingReply")} count={known ? counts.idle : undefined} hue="violet" selected={status === "idle"} onPress={() => openScope({ status: "idle" })} />
+          {counts.snoozed > 0 ? <StatusChip theme={theme} label={t("coreDashboard.snoozed")} count={counts.snoozed} hue="indigo" selected={showSnoozed} onPress={() => openScope({ snoozed: true })} /> : null}
         </> : null}
-        <Chip theme={theme} label={t("coreDashboard.filters")} icon="SlidersHorizontal" count={applied.length || undefined} selected={applied.length > 0} onPress={() => setSheet("filters")} />
+        <Chip theme={theme} label={t("coreDashboard.filters")} count={applied.length || undefined} selected={applied.length > 0} onPress={() => setSheet("filters")} />
         {applied.map(item => <Chip key={item.key} theme={theme} label={item.label} selected onRemove={item.clear} />)}
-        {savedViews.map(saved => <Chip key={saved.id} theme={theme} label={saved.name} icon="Bookmark" onPress={() => applyView(saved.view)} />)}
+        {savedViews.map(saved => <Chip key={saved.id} theme={theme} label={saved.name} onPress={() => applyView(saved.view)} />)}
       </ChipBar> : null}
       {banners.length ? <View style={{ gap: space.sm, paddingHorizontal: space.md, paddingTop: sessionsTab ? 0 : space.sm, paddingBottom: space.sm }}>{banners}</View> : null}
       {sessionsTab && archiveMarks ? <View accessibilityRole="alert" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm, marginHorizontal: space.md, marginBottom: space.sm, padding: space.md,

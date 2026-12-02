@@ -125,20 +125,17 @@ export function LiveDot({ color, size = 7, live = true }: { color: string; size?
   </View>;
 }
 
-/** Quick-scope chip whose mark shows the state it filters: Lucide icon (or spinner while work runs); optional ping behind approvals/unread. */
-export function StatusChip({ theme, label, count, hue, icon, motion, selected, onPress }: {
+/** Quick-scope chip: checkbox marks the active filter; count keeps the phase colour. */
+export function StatusChip({ theme, label, count, hue, icon: _icon, motion: _motion, selected, onPress }: {
   theme: PluginTheme; label: string; count?: number; hue: Hue; icon?: string; motion?: "spin" | "ping"; selected: boolean; onPress: () => void;
 }) {
-  const { colors } = theme, lit = (count ?? 0) > 0, color = lit ? hueColor(theme, hue) : colors.foregroundMuted;
-  const mark: ReactNode = motion === "spin" ? <Spinner size={12} color={color} active={lit} />
-    : icon ? <Icon name={icon} size={12} color={color} />
-    : <LiveDot color={color} size={7} live={lit && motion === "ping"} />;
-  return <Pressable accessibilityRole="button" accessibilityLabel={count === undefined ? label : `${label} ${count}`} accessibilityState={{ selected }} {...aria({ pressed: selected })} onPress={onPress} hitSlop={{ top: 6, bottom: 6 }}
+  const { colors } = theme, lit = (count ?? 0) > 0, mark = lit ? hueColor(theme, hue) : colors.foregroundMuted;
+  const box = selected ? mark : colors.border;
+  return <Pressable accessibilityRole="checkbox" accessibilityLabel={count === undefined ? label : `${label} ${count}`} accessibilityState={{ checked: selected }} {...aria({ pressed: selected })} onPress={onPress} hitSlop={{ top: 6, bottom: 6 }}
     style={state => ({ flexDirection: "row", alignItems: "center", gap: space.xs + 2, minHeight: control.sm, paddingHorizontal: 10, borderRadius: radius.sm, borderWidth: hairline,
       borderColor: colors.border, backgroundColor: selected ? colors.surface2 : (state as { hovered?: boolean }).hovered ? colors.surface1 : "transparent", opacity: state.pressed ? 0.8 : 1 })}>
-    <View style={{ width: 12, height: 12, alignItems: "center", justifyContent: "center" }}>
-      {motion === "ping" && lit ? <View style={{ position: "absolute" }}><Ping size={12} color={color} active /></View> : null}
-      {mark}
+    <View style={{ width: 14, height: 14, borderRadius: 3, borderWidth: hairline, borderColor: box, backgroundColor: selected ? mark : "transparent", alignItems: "center", justifyContent: "center" }}>
+      {selected ? <Icon name="Check" size={10} color={colors.surface0} /> : null}
     </View>
     <Text numberOfLines={1} style={{ color: lit || selected ? colors.foreground : colors.foregroundMuted, fontSize: fontSize.small, fontWeight: selected ? "500" : "400" }}>{label}</Text>
     {count !== undefined ? <Text style={{ color: lit ? hueColor(theme, hue, "text") : colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: lit ? "600" : "400", fontVariant: ["tabular-nums"] }}>{count}</Text> : null}
