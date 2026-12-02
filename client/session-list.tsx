@@ -165,9 +165,9 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
   // Project/workspace and the status-line clock already cover place and time; branch is its own line, provider sits below.
   const provider = providerLine(agent);
   const showMeta = fields?.meta !== false;
+  const showRate = !!(rate && phase === "running" && fields?.rate !== false);
   const showChips = !!(agent.background && phase === "running")
     || !!(agent.todo && phase === "running")
-    || !!(rate && phase === "running" && fields?.rate !== false)
     || !!(fields?.context !== false && pressure)
     || !!(fields?.cache !== false && phase !== "running" && phase !== "starting" && !agent.archivedAt)
     || !!(fields?.heartbeats !== false && heartbeats?.length)
@@ -292,13 +292,9 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
           {/* Chips / branch / provider / reason are siblings under the card's single gap (space.xxs + 1).
               Nested wrappers used to stack gaps (empty chips row + meta gap:2), so status→branch looked ~6px
               while branch→provider was 2px and provider→reason 3px. */}
-          {showChips ? <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space.xs + 1, rowGap: space.xxs + 1, paddingRight: link && !reason && !showMeta ? reserve : 0 }}>
+          {showChips ? <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space.xs + 1, rowGap: space.xxs + 1, paddingRight: link && !reason && !showMeta && !showRate ? reserve : 0 }}>
             {agent.background && phase === "running" ? <BackgroundChip theme={theme} agent={agent} /> : null}
             {agent.todo && phase === "running" ? <TodoChip theme={theme} todo={agent.todo} /> : null}
-            {rate && phase === "running" && fields?.rate !== false ? <View accessibilityLabel={t("secondarySessionList.outputtingTokensPerSecond", { value1: rate.toFixed(1) })} style={{ flexDirection: "row", alignItems: "center", flexShrink: 0, gap: space.xxs, paddingHorizontal: space.xs + 1, height: 18, borderRadius: radius.sm }}>
-              <Icon name="Zap" size={10} color={hueColor(theme, "orange")} />
-              <Text style={{ color: hueColor(theme, "orange", "text"), fontSize: fontSize.meta, fontWeight: "500", fontVariant: ["tabular-nums"] }}>{rate >= 100 ? Math.round(rate) : rate.toFixed(1).replace(/\.0$/, "")}{t("secondarySessionList.tokS")}</Text>
-            </View> : null}
             {fields?.context !== false && pressure ? <ContextChip theme={theme} percent={pressure.percent} critical={pressure.level === "critical"} /> : null}
             {/* 提示缓存倒计时 (2.17): not on running rows (each request warms it again); a cold cache only where it waits for you. */}
             {fields?.cache !== false && phase !== "running" && phase !== "starting" && !agent.archivedAt ? <CacheChip theme={theme} agentId={agent.id} showCold={active} /> : null}
@@ -306,9 +302,13 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
             {agent.labels["paseo.schedule-id"] ? <ScheduleBadge theme={theme} /> : null}
             {fields?.delegated !== false && delegatedFrom !== null ? <DelegatedChip theme={theme} host={delegatedFrom} /> : null}
           </View> : null}
-          {showMeta && depth === 0 && checkout ? <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs + 1, minWidth: 0, paddingRight: link && !reason ? reserve : 0 }}>
-            <Icon name={agent.branch ? "GitBranch" : "GitFork"} size={11} color={hueColor(theme, "violet")} />
-            <View style={{ flex: 1, minWidth: 0 }}><MetaLine theme={theme} parts={[checkout]} /></View>
+          {showRate ? <View accessibilityLabel={t("secondarySessionList.outputtingTokensPerSecond", { value1: rate!.toFixed(1) })} style={{ flexDirection: "row", alignItems: "center", gap: space.xs + 1, minWidth: 0, paddingRight: link && !reason ? reserve : 0 }}>
+            <Icon name="Zap" size={11} color={hueColor(theme, "violet")} />
+            <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: hueColor(theme, "violet", "text"), fontSize: fontSize.meta, lineHeight: 17, fontWeight: "500", fontVariant: ["tabular-nums"] }}>{rate! >= 100 ? Math.round(rate!) : rate!.toFixed(1).replace(/\.0$/, "")}{t("secondarySessionList.tokS")}</Text>
+          </View> : null}
+          {showMeta && depth === 0 && checkout ? <View accessibilityLabel={agent.branch ? t("secondaryUi.branch", { value1: checkout }) : checkout} style={{ flexDirection: "row", alignItems: "center", gap: space.xs + 1, minWidth: 0, paddingRight: link && !reason ? reserve : 0 }}>
+            <Icon name={agent.branch ? "GitBranch" : "GitFork"} size={11} color={hueColor(theme, "amber")} />
+            <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: hueColor(theme, "amber", "text"), fontSize: fontSize.meta, lineHeight: 17, fontWeight: "500" }}>{checkout}</Text>
           </View> : null}
           {showMeta ? <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs + 1, minWidth: 0, paddingRight: link && !reason ? reserve : 0 }}>
             <Icon name="RobotArm" size={11} color={colors.foregroundMuted} />
