@@ -1,12 +1,12 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Text, View } from "react-native";
+import { Text, View, type StyleProp, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getCacheClock, type CacheEntry } from "../shared/alerts";
 import { t } from "../shared/text";
-import { fontSize, radius, space } from "./kit";
+import { fontSize, space } from "./kit";
 import { Breathe } from "./motion";
 import { hueColor, type Hue } from "./status";
 import { useForeground } from "./use-foreground";
@@ -64,10 +64,11 @@ export function nextCacheChange(entry: Pick<CacheEntry, "expiresAt" | "ttl" | "c
 }
 
 /**
- * The clock pill: teal while warm, amber and breathing near the end, grey once cold. `showCold`: rows that do not need you hide
- * a cold cache (it matters when you are about to answer); the detail and the popover show it.
+ * Cache meta line (same row grammar as branch/provider): teal while warm, amber and breathing near the end,
+ * muted once cold — no pill fill. `showCold`: rows that do not need you hide a cold cache (it matters when you
+ * are about to answer); the detail and the popover show it.
  */
-export function CacheChip({ theme, agentId, showCold = true }: { theme: PluginTheme; agentId: string; showCold?: boolean }) {
+export function CacheChip({ theme, agentId, showCold = true, style }: { theme: PluginTheme; agentId: string; showCold?: boolean; style?: StyleProp<ViewStyle> }) {
   const entry = useContext(CacheClockContext)?.get(agentId) ?? null;
   const foreground = useForeground(), [now, setNow] = useState(() => Date.now());
   const wait = entry && foreground ? nextCacheChange(entry, now) : null;
@@ -86,10 +87,10 @@ export function CacheChip({ theme, agentId, showCold = true }: { theme: PluginTh
   const hue: Hue = look.state === "cold" ? "muted" : look.state === "ending" ? "amber" : "teal", color = hueColor(theme, hue);
   const label = cacheText(look);
   const reason = look.reason === "compacted" ? t("alertsCache.coldCompacted") : look.reason === "model" ? t("alertsCache.coldModel") : look.reason === "expired" ? t("alertsCache.coldExpired") : t("alertsCache.warm", { ttl: entry.ttl === "1h" ? t("alertsCache.ttlHour") : t("alertsCache.ttlFiveMinutes") });
-  const pill = <View testID="cache-chip" accessibilityLabel={`${label} · ${reason}`} style={{ flexDirection: "row", alignItems: "center", gap: space.xxs + 1, height: 18, paddingHorizontal: space.xs + 2, borderRadius: radius.sm,
-    backgroundColor: hue === "muted" ? theme.colors.surface2 : "transparent" }}>
-    <Icon name={look.state === "cold" ? "Snowflake" : "Timer"} size={10} color={hue === "muted" ? theme.colors.foregroundMuted : color} />
-    <Text numberOfLines={1} style={{ color: hue === "muted" ? theme.colors.foregroundMuted : hueColor(theme, hue, "text"), fontSize: fontSize.meta, fontWeight: "500", fontVariant: ["tabular-nums"] }}>{label}</Text>
+  const mark = hue === "muted" ? theme.colors.foregroundMuted : color;
+  const line = <View testID="cache-chip" accessibilityLabel={`${label} · ${reason}`} style={[{ flexDirection: "row", alignItems: "center", gap: space.xs + 1, minWidth: 0 }, style]}>
+    <Icon name={look.state === "cold" ? "Snowflake" : "Timer"} size={11} color={mark} />
+    <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: hue === "muted" ? theme.colors.foregroundMuted : hueColor(theme, hue, "text"), fontSize: fontSize.meta, lineHeight: 17, fontWeight: "500", fontVariant: ["tabular-nums"] }}>{label}</Text>
   </View>;
-  return look.state === "ending" ? <Breathe>{pill}</Breathe> : pill;
+  return look.state === "ending" ? <Breathe>{line}</Breathe> : line;
 }
