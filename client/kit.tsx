@@ -175,9 +175,9 @@ export function Toolbar({ theme, children, border = true, style }: { theme: Plug
 export const Spacer = () => <View style={{ flex: 1 }} />;
 
 /** Horizontally scrolling row of chips (filters, scopes); never wraps into several lines on phones. */
-export function ChipBar({ children, border = false, theme }: { children: ReactNode; border?: boolean; theme?: PluginTheme }) {
+export function ChipBar({ children, border = false, theme, align = "start" }: { children: ReactNode; border?: boolean; theme?: PluginTheme; align?: "start" | "end" }) {
   return <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, flexShrink: 0, ...(border && theme ? { borderBottomWidth: hairline, borderBottomColor: theme.colors.border } : {}) }}
-    contentContainerStyle={{ flexDirection: "row", alignItems: "center", gap: space.sm, paddingHorizontal: space.md, paddingVertical: space.sm }}>{children}</ScrollView>;
+    contentContainerStyle={{ flexDirection: "row", alignItems: "center", justifyContent: align === "end" ? "flex-end" : "flex-start", flexGrow: 1, gap: space.sm, paddingHorizontal: space.md, paddingVertical: space.sm }}>{children}</ScrollView>;
 }
 
 export type Option<Value extends string> = { value: Value; label: string; count?: number; icon?: string; tone?: Tone };

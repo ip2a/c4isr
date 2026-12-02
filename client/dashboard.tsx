@@ -6,12 +6,12 @@ import { usePaseo, useRpc, useSettings, type PluginSurfaceProps, type PluginWork
 import { copyText, useToast } from "@getpaseo/plugin/client/react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import { useInvalidateAttention } from "./attention-context";
-import { acknowledgement, applyArchiveReadOrigin, applyReadReceipt, completionReadState, heldBySnooze, isUnreadCompletion, knownCompletionAt, matchesAgentStatus, matchesStatus, stopUnseen, waitingKind, type AgentRecord, type AgentStatus } from "../shared/model";
+import { acknowledgement, AGENT_STATUSES, applyArchiveReadOrigin, applyReadReceipt, completionReadState, heldBySnooze, isUnreadCompletion, knownCompletionAt, matchesAgentStatus, matchesStatus, stopUnseen, waitingKind, type AgentRecord, type AgentStatus } from "../shared/model";
 import { applyLiveExtras, threadAttention } from "../shared/attention";
 import { enrichAgents, type BackgroundState } from "../shared/background";
 import { buildDashboardRows, columnsBoardWidth, dashboardColumns, groupDashboardRows, needsAttention, sectionOrderByActivity, sessionColumnsLayout, type DashboardRow } from "../shared/dashboard-model";
 import { hiddenEventCount, type TelemetrySnapshot } from "../shared/telemetry";
-import { nextRangeChange, nextWindowExit, rangeSpanDays, withinRange, rangeLabels, type TimeRange } from "../shared/time-range";
+import { historyActivityTimestamp, nextRangeChange, nextWindowExit, rangeSpanDays, withinRange, rangeLabels, type TimeRange } from "../shared/time-range";
 import type { AnalyticsSnapshot } from "../shared/analytics";
 import { decisionSignals } from "../shared/decision-signals";
 import { defaultObservatorySettings, activeSnoozeUntil, isCompletionSnoozed, nextSnoozeExpiry, snoozeToken, type CompletionSnooze, type ViewPreferences } from "../shared/preferences";
@@ -57,8 +57,8 @@ import { onTitleEvent, useTitleUpdate } from "./title-update";
 import { stopAgentRpc } from "../shared/stop";
 import { DetailDrawer } from "./detail-drawer";
 import { HABITS_DEFAULTS, habitsSettings, snoozeLabel } from "../shared/habits";
-import { LiveDot, StatusChip, hueColor } from "./status";
-import { FilterSheet, readFilterNames, sessionScopeNames, type FilterState, type SessionScope } from "./filters";
+import { LiveDot, hueColor } from "./status";
+import { FilterSheet, RunningProjectsBar, readFilterNames, sessionScopeNames, type FilterState, type SessionScope, type StatusCounts } from "./filters";
 import { ActionMenu, Banner, Button, Chip, ChipBar, EmptyState, IconButton, SearchField, Skeleton, Spacer, SplitView, SyncStatus, Toolbar, fontSize, hairline, isDarkTheme, radius, space, useCompactLayout, type MenuAction } from "./kit";
 import { checkoutName, statusNames, useClock } from "./ui";
 import { tint, tintAlpha } from "./status";
@@ -104,6 +104,8 @@ export function WorkspaceDashboard(props: PluginWorkspacePanelProps & ScheduleLi
 
 const projectKey = (agent: AgentRecord) => agent.projectId || agent.projectRootPath || agent.projectName;
 const checkoutKey = (agent: AgentRecord) => agent.worktreePath || agent.checkoutKind;
+/** A project leaves the running-projects bar this long after its last activity (still-running ones never age out). */
+const RUNNING_WINDOW_MS = 7 * 3_600_000;
 const filed = (agent: AgentRecord) => workflowLane(agent) === "holding";
 
 export function DashboardView({ theme, layout, host, navigation, workspaceId, initialAgentId, params, data, telemetry, telemetryError, background, analytics, analyticsLoading, analyticsError, workflowEntries, readReceipts, archiveOrigins, unreadMarks, readReceiptError, archiveMode: startArchives = false, onOpenSchedules, onRefresh, onAnalyticsVisible, onBackgroundWorkspaces }: DashboardProps & {
@@ -298,6 +300,34 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   }, [decide, toast, undecided]);
   // 看板's live pills open the list with every time range: they count the same way over the same Agents (opus-F14).
   const boardCounts = useMemo(() => liveTally(agents.filter(agent => !workspaceId || agent.workspaceId === workspaceId)), [agents, workspaceId, liveTally]);
+  // 筛选条左侧的执行中项目条: host-visible unarchived sessions only (the boardCounts scope), never cut by the
+  // current filters — the counts are "what is running", whatever the list below shows. A project stays visible
+  // while it has running sessions (historyActivityTimestamp cannot age one out) or its last activity is within
+  // 7 hours; the branch breakdown counts running sessions only.
+  const runningProjects = useMemo(() => {
+    const found = new Map<string, { key: string; name: string; count: number; attention: number; last: number; branches: Map<string, number>; attentionBranches: Map<string, number> }>();
+    for (const agent of loadedAgents) {
+      if (agent.archivedAt || (workspaceId && agent.workspaceId !== workspaceId)) continue;
+      const key = projectKey(agent);
+      const entry = found.get(key) ?? { key, name: agent.projectName, count: 0, attention: 0, last: 0, branches: new Map<string, number>(), attentionBranches: new Map<string, number>() };
+      entry.last = Math.max(entry.last, historyActivityTimestamp(agent) ?? 0);
+      const branch = agent.branch || checkoutName(agent);
+      if (matchesStatus(agent.status, "running")) {
+        entry.count++;
+        entry.branches.set(branch, (entry.branches.get(branch) ?? 0) + 1);
+      }
+      if (attentionOf(agent)) {
+        entry.attention++;
+        entry.attentionBranches.set(branch, (entry.attentionBranches.get(branch) ?? 0) + 1);
+      }
+      found.set(key, entry);
+    }
+    const pack = (branches: Map<string, number>) => [...branches].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count);
+    return [...found.values()].filter(item => item.count > 0 || item.attention > 0 || now - item.last <= RUNNING_WINDOW_MS).sort((a, b) => b.last - a.last)
+      .map(({ key, name, count, attention, last, branches, attentionBranches }) => ({
+        key, name, count, attention, lastActiveAt: last, branches: pack(branches), attentionBranches: pack(attentionBranches),
+      }));
+  }, [loadedAgents, workspaceId, now, attentionOf]);
   // Search and state filters reveal matching descendants (see buildDashboardRows); place filters keep the tree as is.
   const revealing = !!query.trim() || status !== "all" || readFilter !== "all" || focus !== "all";
   const filtered = revealing || workspace !== (workspaceId ?? "all") || project !== "all" || checkout !== "all" || provider !== "all" || sessionScope !== "all";
@@ -430,11 +460,6 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     // 抽屉关闭后焦点回到刚选的卡（审美验收）；非分列模式无抽屉，不处理。
     if (closing && columnsMode) requestAnimationFrame(() => columnsRef.current?.focusRow(closing));
   };
-  const openScope = (next: { focus?: "attention"; status?: "running" | "idle"; readFilter?: "unread"; snoozed?: boolean }) => {
-    const same = next.focus ? focus === "attention" : next.status ? status === next.status : next.snoozed ? showSnoozed : readFilter === "unread" && !showSnoozed;
-    setFocus(!same && next.focus ? "attention" : "all"); setStatus(!same && next.status ? next.status : "all");
-    setReadFilter(!same && (next.readFilter || next.snoozed) ? "unread" : "all"); setShowSnoozed(!same && !!next.snoozed); setSessionScope("all");
-  };
   // Counts are only meaningful once a snapshot exists.
   const known = data.agents.length > 0 || (!data.loading && !data.error);
   // Opened from the sidebar's popover / command center (screen params): select that Agent, show 需要处理, or open 已归档.
@@ -464,17 +489,29 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const workspaceDefault = workspaceId ?? "all";
   // A project picked before a truncated directory loaded keeps its name (原选中摘要), it never falls back to 全部.
   const projectLabel = projects.find(item => item.id === project)?.name ?? projectNames.current.get(project) ?? (project === "all" ? t("coreDashboard.allProjects") : t("coreDashboard.project"));
-  // Project/time join the removable filter tokens (no longer always-on toolbar pills); edit them in FilterSheet.
+  // Removable filter tokens (project/time/status/…); edit them in FilterSheet. Former StatusChips also land here.
   const applied: Array<{ key: string; label: string; clear: () => void }> = [
     ...(project !== "all" ? [{ key: "project", label: projectLabel, clear: () => changeProject("all") }] : []),
     ...(range !== habits.defaultRange ? [{ key: "range", label: rangeLabels[range], clear: () => changeRange(habits.defaultRange) }] : []),
-    ...(status !== "all" && status !== "running" && status !== "idle" ? [{ key: "status", label: statusNames[status], clear: () => setStatus("all") }] : []),
+    ...(focus === "attention" ? [{ key: "focus", label: t("coreDashboard.needsAttention"), clear: () => setFocus("all") }] : []),
+    ...(status !== "all" ? [{ key: "status", label: statusNames[status], clear: () => setStatus("all") }] : []),
+    ...(readFilter === "unread" ? [{ key: "unread", label: showSnoozed ? t("coreDashboard.snoozed") : readFilterNames.unread, clear: () => { setReadFilter("all"); setShowSnoozed(false); } }] : []),
     ...(readFilter === "read" ? [{ key: "read", label: readFilterNames.read, clear: () => setReadFilter("all") }] : []),
     ...(sessionScope !== "all" ? [{ key: "scope", label: sessionScopeNames[sessionScope], clear: () => setSessionScope("all") }] : []),
     ...(checkout !== "all" ? [{ key: "checkout", label: checkouts.find(([id]) => id === checkout)?.[1] ?? t("coreDashboard.checkout"), clear: () => setCheckout("all") }] : []),
     ...(workspace !== workspaceDefault ? [{ key: "workspace", label: workspaces.find(([id]) => id === workspace)?.[1] ?? t("coreDashboard.workspace"), clear: () => setWorkspace(workspaceDefault) }] : []),
     ...(provider !== "all" ? [{ key: "provider", label: provider, clear: () => setProvider("all") }] : []),
   ];
+  const loadStatusCounts = useCallback((): StatusCounts => {
+    const next: StatusCounts = { all: harvestScope.length };
+    for (const id of AGENT_STATUSES) next[id] = 0;
+    for (const agent of harvestScope) {
+      for (const id of AGENT_STATUSES) {
+        if (matchesAgentStatus(agent, id)) next[id] = (next[id] ?? 0) + 1;
+      }
+    }
+    return next;
+  }, [harvestScope]);
   const savedViews = preferences.snapshot?.savedViews ?? [];
   const sessionsTab = tab === "agents" || tab === "archives", listTab = sessionsTab || tab === "activity";
   const banners = [
@@ -598,18 +635,14 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
         <IconButton theme={theme} icon="Ellipsis" label={t("coreDashboard.moreActions")} onPress={() => setMenuOpen(true)} />
       </Toolbar> : null}
       {searching ? <View style={{ paddingHorizontal: space.md, paddingTop: space.sm }}><SearchField theme={theme} value={query} onChangeText={setQuery} placeholder={t("coreDashboard.searchTasksProjectsOrBranches")} accessibilityLabel={t("coreDashboard.searchSessions")} autoFocus={!query} grow={false} /></View> : null}
-      {sessionsTab ? <ChipBar>
-        {!archiveMode ? <>
-          <StatusChip theme={theme} label={t("coreDashboard.needsAttention")} count={known ? counts.attention : undefined} hue="warn" selected={focus === "attention"} onPress={() => openScope({ focus: "attention" })} />
-          <StatusChip theme={theme} label={t("coreDashboard.running")} count={known ? counts.running : undefined} hue="run" selected={status === "running"} onPress={() => openScope({ status: "running" })} />
-          <StatusChip theme={theme} label={t("coreDashboard.unread")} count={known ? counts.unread : undefined} hue="pink" selected={readFilter === "unread" && !showSnoozed} onPress={() => openScope({ readFilter: "unread" })} />
-          <StatusChip theme={theme} label={t("coreDashboard.awaitingReply")} count={known ? counts.idle : undefined} hue="violet" selected={status === "idle"} onPress={() => openScope({ status: "idle" })} />
-          {counts.snoozed > 0 ? <StatusChip theme={theme} label={t("coreDashboard.snoozed")} count={counts.snoozed} hue="indigo" selected={showSnoozed} onPress={() => openScope({ snoozed: true })} /> : null}
-        </> : null}
-        <Chip theme={theme} label={t("coreDashboard.filters")} count={applied.length || undefined} selected={applied.length > 0} onPress={() => setSheet("filters")} />
-        {applied.map(item => <Chip key={item.key} theme={theme} label={item.label} selected onRemove={item.clear} />)}
-        {savedViews.map(saved => <Chip key={saved.id} theme={theme} label={saved.name} onPress={() => applyView(saved.view)} />)}
-      </ChipBar> : null}
+      {sessionsTab ? <View style={{ flexDirection: "row", alignItems: "center" }}>
+        <RunningProjectsBar theme={theme} projects={runningProjects} onSelectProject={changeProject} />
+        <ChipBar align="end">
+          <Chip theme={theme} label={t("coreDashboard.filters")} count={applied.length || undefined} selected={applied.length > 0} onPress={() => setSheet("filters")} />
+          {applied.map(item => <Chip key={item.key} theme={theme} label={item.label} selected onRemove={item.clear} />)}
+          {savedViews.map(saved => <Chip key={saved.id} theme={theme} label={saved.name} onPress={() => applyView(saved.view)} />)}
+        </ChipBar>
+      </View> : null}
       {banners.length ? <View style={{ gap: space.sm, paddingHorizontal: space.md, paddingTop: sessionsTab ? 0 : space.sm, paddingBottom: space.sm }}>{banners}</View> : null}
       {sessionsTab && archiveMarks ? <View accessibilityRole="alert" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm, marginHorizontal: space.md, marginBottom: space.sm, padding: space.md,
         borderRadius: radius.md, borderWidth: hairline, borderColor: tint(hueColor(theme, "red"), 0.5), backgroundColor: tint(hueColor(theme, "red"), tintAlpha(theme)) }}>
@@ -683,7 +716,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     })()}
     {rename.sheet(theme)}
     <FilterSheet theme={theme} open={sheet === "filters"} onClose={() => setSheet(null)} archiveMode={archiveMode} compact={compact} state={filterState} projects={projects} checkouts={checkouts} workspaces={workspaces} providers={providers} showWorkspace={!workspaceId}
-      onChange={changeFilters} onReset={() => { resetFilters(); resetScope(); }} savedViews={savedViews} canSave={preferences.ready}
+      onChange={changeFilters} onReset={() => { resetFilters(); resetScope(); }} savedViews={savedViews} canSave={preferences.ready} loadStatusCounts={loadStatusCounts}
       onSaveView={name => preferences.mutate({ saveView: { name, view: withScroll(currentView) } }).then(() => { toast.show(t("coreDashboard.viewSaved"), { variant: "success" }); })}
       onApplyView={saved => applyView(saved.view)} onDeleteView={saved => { void preferences.mutate({ deleteSavedViewId: saved.id }).catch(() => {}); }} />
   </View>;

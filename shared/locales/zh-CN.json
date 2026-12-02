@@ -620,7 +620,10 @@
     "projects": "项目",
     "allProjects": "全部项目",
     "timeRange": "时间范围",
-    "runningSessionsPendingApprovalsAndUnreadResults": "执行中、待审批和未读结果不受时间范围限制"
+    "runningSessionsPendingApprovalsAndUnreadResults": "执行中、待审批和未读结果不受时间范围限制",
+    "noRunningSessions": "暂无执行中会话",
+    "noAttentionSessions": "暂无待我处理的会话",
+    "lastRunningActivity": "最近执行 {value1}"
   },
   "coreHandoverSheet": {
     "providerDisabled": "Provider 已停用",
