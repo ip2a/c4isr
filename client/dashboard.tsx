@@ -180,6 +180,9 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const [statsRange, setStatsRange] = useState<StatsRange>("30d");
   const [dimension, setDimension] = useState<BreakdownDimension>("models");
   const now = useClock(30_000);
+  // 行/泳道吃分钟取整的时钟（LESSONS：时钟 props 会打穿 memo）：它们的标签全是分钟粒度，
+  // mm:ss 是 LiveTimer/SnoozeCountdown 自走表不走这个 prop。取整后一半的 tick 不再全行重渲染。
+  const rowNow = Math.floor(now / 60_000) * 60_000;
   // 方案 A: the two-column board only for the default grouped view on a wide layout (archive, 列表, 按最近活动 stay single-column).
   const columnsMode = sessionColumnsLayout({ archiveMode, compact, sort, view });
   const columnsRef = useRef<SessionColumnsHandle>(null);
@@ -613,10 +616,10 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     ? <IconButton theme={theme} icon="Search" label={t("coreDashboard.search")} active={searching} onPress={() => { if (searching) { setQuery(""); setSearchOpen(false); } else setSearchOpen(true); }} />
     : <View style={{ width: 240, flexShrink: 1 }}><SearchField theme={theme} value={query} onChangeText={setQuery} placeholder={t("coreDashboard.searchTasksProjectsOrBranches")} accessibilityLabel={t("coreDashboard.searchSessions")} /></View>) : null;
   const tabsRow = <ViewTabs theme={theme} value={tab} onChange={changeTab} tabs={tabs} accessibilityLabel={t("coreDashboard.view")} />;
-  const sessionList = <SessionList items={items} theme={theme} compact={compact} selectedId={selectedId} expanded={expanded} forceExpanded={revealing} now={now} signals={signals} rates={rates}
+  const sessionList = <SessionList items={items} theme={theme} compact={compact} selectedId={selectedId} expanded={expanded} forceExpanded={revealing} now={rowNow} signals={signals} rates={rates}
     heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} marked={archiveMarks ?? undefined} fields={habits.cardFields} serverId={host.id} navigation={navigation} empty={empty} listRef={list} onScrollEnd={onScrollEnd} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} />;
   const boardWidth = columnsBoardWidth(surfaceWidth, habits.recentColumn ? 3 : 2);
-  const sessionColumns = columns ? <SessionColumns ref={columnsRef} theme={theme} columns={columns} filtered={filtered} resetKey={resetKey} now={now} selectedId={selectedId} expanded={expanded} forceExpanded={revealing} signals={signals} rates={rates}
+  const sessionColumns = columns ? <SessionColumns ref={columnsRef} theme={theme} columns={columns} filtered={filtered} resetKey={resetKey} now={rowNow} selectedId={selectedId} expanded={expanded} forceExpanded={revealing} signals={signals} rates={rates}
     heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} marked={archiveMarks ?? undefined} fields={habits.cardFields} serverId={host.id} navigation={navigation} recentLimit={habits.recentThreads} recentColumn={habits.recentColumn} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} undecided={undecided.length} onMarkUndecided={holdAllUndecided} ready={!data.loading} /> : null;
   const pushDetail = compact && !!selected && listTab;
   const chrome = !(compact && tab === "insights" && hubPushed);
@@ -660,8 +663,8 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
         : tab === "activity" ? <>
           {hiddenEvents ? <View style={{ paddingHorizontal: space.md, paddingTop: space.md }}><Banner theme={theme} tone="neutral" icon="Filter"
             message={t("coreDashboard.hiddenByFilters", { value1: hiddenEvents })} action={{ label: t("coreDashboard.clearFilters"), onPress: resetFilters }} /></View> : null}
-          {!compact ? <Swimlane theme={theme} events={events} agents={eventAgents} now={now} compact={false} onSelect={selectAgent} inset={space.lg} subs={subs} /> : null}
-          <SplitView theme={theme} compact={compact} showDetail={false} list={<ActivityFeed events={events} theme={theme} telemetry={telemetry} onSelect={selectAgent} now={now} selectedId={selectedId} agents={eventAgents} swimlane={compact} subs={subs} />} detail={detail} />
+          {!compact ? <Swimlane theme={theme} events={events} agents={eventAgents} now={rowNow} compact={false} onSelect={selectAgent} inset={space.lg} subs={subs} /> : null}
+          <SplitView theme={theme} compact={compact} showDetail={false} list={<ActivityFeed events={events} theme={theme} telemetry={telemetry} onSelect={selectAgent} now={rowNow} selectedId={selectedId} agents={eventAgents} swimlane={compact} subs={subs} />} detail={detail} />
         </>
         : tab === "board" ? <StatsBoard {...statsProps} live={known ? boardCounts : undefined} quota={<QuotaChip theme={theme} quota={quota.data} onPress={() => changeTab("tokens")} />} onOpenScope={showScope} onOpenAgent={openFromView} onOpenBreakdown={openBreakdown}
           tokens={tokens.data?.daily.length ? { today: tokenTotal(tokens.data.daily.at(-1)!), onOpen: () => changeTab("tokens") } : undefined} />
