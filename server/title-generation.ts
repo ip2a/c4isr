@@ -6,7 +6,7 @@ import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { translator } from "../shared/i18n";
 import { t } from "../shared/text";
 import { TITLE_GENERATION_DEFAULTS, TITLE_GENERATION_SETTINGS, titleUpdateRpc, type TitleGenerationSettings, type TitleUpdateState } from "../shared/title-generation";
-import type { InsightModelOption } from "../shared/insights";
+import type { InsightModelOption, InsightRunner } from "../shared/insights";
 import type { TrajectoryRow } from "../shared/trajectory";
 import type { PaseoApi } from "./paseo-types";
 import { InsightRunnerRegistry, runPaseoStructured } from "./insight-runner";
@@ -85,9 +85,8 @@ export function createTitleGenerator(options: { readSettings: () => Promise<Titl
       const skip = new Error("title-kept"); skip.name = "TitleSkip"; throw skip;
     }
     const registry = registryOf(paseo);
-    const runner = settings.customModel && settings.provider
-      ? { kind: "provider" as const, provider: settings.provider, model: settings.model || null, thinkingOptionId: settings.thinkingOptionId || null }
-      : { kind: "provider" as const, provider: agent.provider, model: agent.model ?? null, thinkingOptionId: null };
+    // 永远跟随卡片会话：helper 用卡片 Agent 的提供方与模型；关闭思考时钉到最低档。
+    const runner: InsightRunner = { kind: "provider", provider: agent.provider, model: agent.model ?? null, thinkingOptionId: null };
     if (settings.disableThinking) {
       const { models } = await registry.models(runner.provider).catch(() => ({ models: [] as InsightModelOption[] }));
       const model = models.find(candidate => candidate.id === runner.model) ?? models.find(candidate => candidate.isDefault) ?? models[0];

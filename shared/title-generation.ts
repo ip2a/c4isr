@@ -14,13 +14,8 @@ export const DEFAULT_TITLE_PROMPT = "Generate a concise, specific task title fro
 export const titleGenerationSettingsSchema = z.object({
   /** 新任务自动起名: generate from the first prompt when a fresh agent's turn starts; off by default. */
   afterFirstReply: z.boolean().catch(false),
-  /** 自定义模型: off follows the card agent's provider, model and thinking level; on uses the picks below. */
-  customModel: z.boolean().catch(false),
-  /** 关闭思考: pin the helper's thinking to off or the lowest level (default on). */
+  /** 关闭思考: pin the helper's thinking to off or the lowest level (default on). The helper always follows the card session's provider and model. */
   disableThinking: z.boolean().catch(true),
-  provider: z.string().max(120).catch(""),
-  model: z.string().max(240).catch(""),
-  thinkingOptionId: z.string().max(120).catch(""),
   /** 生成提示词: what the model follows; 8000 characters. */
   prompt: z.string().trim().min(1).max(8000).catch(DEFAULT_TITLE_PROMPT),
 });

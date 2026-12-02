@@ -2,17 +2,16 @@ import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useSettings } from "@getpaseo/plugin/client";
-import { SettingsCard, SettingsSection, SettingsSelect } from "@getpaseo/plugin/client/ui";
+import { SettingsCard, SettingsSection } from "@getpaseo/plugin/client/ui";
 import { DEFAULT_TITLE_PROMPT, TITLE_GENERATION_DEFAULTS, TITLE_GENERATION_SETTINGS, type TitleGenerationSettings } from "../shared/title-generation";
 import { Button, MetaLine, TextField, fontSize, space } from "./kit";
 import { Switch } from "./ui";
-import { useInsightModels, useInsightRunners } from "./use-insight-overview";
 import { t } from "../shared/text";
 
 /**
- * AI 生成标题 settings (better-paseo 移植): host-wide `title-generation`. 自动起名 switch, helper model
- * (follow the card's session or pick one), 关闭思考, and the editable prompt. Model picks save at once;
- * the prompt debounces like the quick replies.
+ * AI 生成标题 settings (better-paseo 移植): host-wide `title-generation`. 自动起名 switch, 关闭思考,
+ * and the editable prompt. The helper always follows the card session's provider and model; the
+ * prompt debounces like the quick replies.
  */
 export function TitleSettingsSection({ theme }: { theme: PluginTheme }) {
   const settings = useSettings(TITLE_GENERATION_SETTINGS);
@@ -37,36 +36,10 @@ export function TitleSettingsSection({ theme }: { theme: PluginTheme }) {
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => { timer.current = null; save({ prompt: text }); }, 600);
   };
-  // Model picks reuse the insight catalog: providers from the runners list, models per provider.
-  const runners = useInsightRunners(true), providerModels = useInsightModels(values.customModel ? values.provider || null : null);
-  const providers = runners.data?.providers ?? [];
-  const providerOptions = [
-    ...(values.provider && !providers.some(entry => entry.provider === values.provider) ? [{ value: values.provider, label: values.provider }] : []),
-    ...providers.map(entry => ({ value: entry.provider, label: entry.label }))];
-  const models = providerModels.data?.models ?? [];
-  const model = models.find(entry => entry.id === values.model) ?? null;
-  const modelOptions = [
-    ...(values.model && !models.some(entry => entry.id === values.model) ? [{ value: values.model, label: values.model }] : []),
-    ...models.map(entry => ({ value: entry.id, label: entry.label }))];
-  const thinkingOptions = [
-    { value: "", label: t("titleSettings.thinkingDefault") },
-    ...(model?.thinking ?? []).map(option => ({ value: option.id, label: option.label }))];
   return <SettingsSection title={t("titleSettings.title")} info={t("titleSettings.info")}>
     <SettingsCard>
       {switchRow(t("titleSettings.afterFirstReply"), t("titleSettings.afterFirstReplyHint"), t("titleSettings.afterFirstReply"), values.afterFirstReply, afterFirstReply => save({ afterFirstReply }))}
       {switchRow(t("titleSettings.disableThinking"), t("titleSettings.disableThinkingHint"), t("titleSettings.disableThinking"), values.disableThinking, disableThinking => save({ disableThinking }))}
-      {switchRow(t("titleSettings.customModel"), t("titleSettings.customModelHint"), t("titleSettings.customModel"), values.customModel, customModel => save({ customModel }))}
-      {values.customModel ? <View style={{ gap: space.md }}>
-        <SettingsSelect label={t("titleSettings.provider")} hint={t("titleSettings.providerHint")} disabled={!ready || !providerOptions.length}
-          value={values.provider} onValueChange={provider => save({ provider, model: "", thinkingOptionId: "" })}
-          options={providerOptions} />
-        <SettingsSelect label={t("titleSettings.model")} disabled={!ready || !modelOptions.length}
-          value={values.model} onValueChange={model => save({ model, thinkingOptionId: "" })}
-          options={modelOptions} />
-        <SettingsSelect label={t("titleSettings.thinking")} disabled={!ready || thinkingOptions.length < 2}
-          value={values.thinkingOptionId} onValueChange={thinkingOptionId => save({ thinkingOptionId })}
-          options={thinkingOptions} />
-      </View> : null}
       <TextField theme={theme} label={t("titleSettings.prompt")} hint={t("titleSettings.promptHint")} value={draft ?? values.prompt}
         onChangeText={savePrompt} multiline minHeight={140} editable={ready} />
       <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
