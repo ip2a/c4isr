@@ -3303,6 +3303,8 @@
     "cancel": "Cancel",
     "clear": "Clear",
     "reset": "Reset to default",
+    "agentRowTitle": "Open focused session",
+    "agentHint": "Press on a focused board card. Default is double Space: bare keys fire on double-tap, modified combos fire once. Board keyboard domain only — typing is unaffected. Browser-reserved keys (e.g. Cmd+O/T) never reach the page",
     "none": "Not set"
   },
   "alertsSettings": {

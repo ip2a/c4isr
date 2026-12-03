@@ -50,11 +50,12 @@ import { Swimlane } from "./swimlane";
 import { SessionList, countRunningDescendants, groupTitles, type SessionItem } from "./session-list";
 import { SessionColumns, type SessionColumnsHandle, type SessionColumnsData } from "./session-columns";
 import { boardNav, type NavDir } from "./board-nav";
+import { isShortcutMac, readOpenAgentShortcut, shortcutFromEvent } from "./shortcut-model";
 
 /** 方向键导航用的最小 DOM 形状（项目无 DOM lib，学 open-shortcut.ts 手写）。捕获期挂 window，
  * 因为 RN-web 的 TextInput 在元素层 keydown 就 stopPropagation——冒泡到不了 document（实测 bubble=0）。 */
 interface DomKeyEvent {
-  key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; defaultPrevented: boolean; isComposing: boolean;
+  key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; repeat: boolean; defaultPrevented: boolean; isComposing: boolean;
   preventDefault(): void; stopImmediatePropagation(): void;
 }
 interface DomDocument {
@@ -506,9 +507,12 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     if (!doc) return;
     const onKey = (event: DomKeyEvent) => {
       const dir = ({ ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" } as Record<string, NavDir | undefined>)[event.key];
-      const isSpace = event.key === " ";
-      if (!dir && !isSpace && event.key !== "Escape") return;
-      if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented || event.isComposing) return;
+      // 打开会话键（设置页可录制，默认 Space 双击）：每次按下现读存储，改动即时生效；裸键双击、带修饰键单击。
+      const openChord = shortcutFromEvent(event, isShortcutMac(), false);
+      const isOpen = openChord !== null && openChord === readOpenAgentShortcut();
+      if (!dir && !isOpen && event.key !== "Escape") return;
+      if ((event.metaKey || event.ctrlKey || event.altKey) && !isOpen) return; // 修饰键组合只归录制的会话键
+      if (event.defaultPrevented || event.isComposing) return;
       const now = selectionRef.current;
       if (!now.sessions || now.open) return; // 筛选/菜单弹着时键盘归它们
       const active = doc.activeElement;
@@ -517,15 +521,17 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       const inReply = !!active && active.getAttribute?.("data-testid") === "inline-reply-input";
       if (active && active !== body && !inReply && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName))) return;
       if (inReply && event.key === "Escape") { (active as unknown as { blur(): void }).blur(); return; }
-      // 空格双击开焦点卡（350ms 内两下）：与方向键同一焦点域；回复框里有字时空格归光标。单击吞掉（防页面滚动/误输入）。
-      if (isSpace) {
+      // 打开焦点卡（裸键双击 350ms 窗口、组合键单击）：与方向键同一焦点域；回复框里有字时按键归光标。
+      if (isOpen) {
         if (inReply && (active?.value ?? "") !== "") return;
         if (!now.id) return;
         event.preventDefault();
         event.stopImmediatePropagation(); // 不让 RN-web 的元素层收到（它会吞传播）
+        if (event.repeat) { lastSpaceRef.current = 0; return; }
         const at = Date.now();
-        if (at - lastSpaceRef.current <= 350) { lastSpaceRef.current = 0; openFocusedRef.current(now.id); return; }
-        lastSpaceRef.current = at;
+        if (!openChord!.includes("+") && at - lastSpaceRef.current > 350) { lastSpaceRef.current = at; return; }
+        lastSpaceRef.current = 0;
+        openFocusedRef.current(now.id);
         return;
       }
       if (!dir || (inReply && (active?.value ?? "") !== "")) return;

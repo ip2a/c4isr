@@ -18,9 +18,13 @@ export interface ShortcutInput {
   shiftKey: boolean;
 }
 
-/** 按键 → 归一化串：修饰键顺序固定（Mod/Ctrl/Meta/Alt/Shift），必须带修饰键（不带的不响应，防吃掉打字）。 */
-export function shortcutFromEvent(event: ShortcutInput, mac: boolean): string | null {
-  if (!KEY.test(event.code) || !(event.metaKey || event.ctrlKey || event.altKey)) return null;
+/**
+ * 按键 → 归一化串：修饰键顺序固定（Mod/Ctrl/Meta/Alt/Shift）。默认必须带修饰键（全局键不带的不响应，防吃掉打字）；
+ * `requireModifier = false` 给只在受控键盘域（看板：输入框一律让路）生效的快捷键用，允许裸键（如 Space 双击）。
+ */
+export function shortcutFromEvent(event: ShortcutInput, mac: boolean, requireModifier = true): string | null {
+  if (!KEY.test(event.code)) return null;
+  if (requireModifier && !(event.metaKey || event.ctrlKey || event.altKey)) return null;
   return [
     (mac ? event.metaKey : event.ctrlKey) ? "Mod" : null,
     (mac ? event.ctrlKey : event.metaKey) ? (mac ? "Ctrl" : "Meta") : null,
@@ -30,12 +34,12 @@ export function shortcutFromEvent(event: ShortcutInput, mac: boolean): string | 
   ].filter(Boolean).join("+");
 }
 
-/** 合法组合键或 null（禁用）：键名合法、有修饰键、无重复。 */
-export function validShortcut(value: unknown): value is string | null {
+/** 合法组合键或 null（禁用）：键名合法、无重复；`requireModifier`（默认 true）时还必须有真实修饰键。 */
+export function validShortcut(value: unknown, requireModifier = true): value is string | null {
   if (value === null) return true;
   if (typeof value !== "string") return false;
   const parts = value.split("+");
-  return KEY.test(parts.at(-1)!) && parts.length > 1 && parts.slice(0, -1).every((part) => ["Mod", "Ctrl", "Meta", "Alt", "Shift"].includes(part)) && new Set(parts).size === parts.length && parts.some((part) => ["Mod", "Ctrl", "Meta", "Alt"].includes(part));
+  return KEY.test(parts.at(-1)!) && parts.slice(0, -1).every((part) => ["Mod", "Ctrl", "Meta", "Alt", "Shift"].includes(part)) && new Set(parts).size === parts.length && (!requireModifier || parts.length > 1 && parts.some((part) => ["Mod", "Ctrl", "Meta", "Alt"].includes(part)));
 }
 
 /** 展示用：Mod → Command/Ctrl、Alt → Option/Alt、KeyY/Digit3 → Y/3。 */
@@ -84,5 +88,29 @@ export function writeOpenShortcut(value: string | null): void {
   if (!validShortcut(value)) return;
   try {
     holder.localStorage?.setItem(STORAGE, value === null ? "null" : value);
+  } catch { /* storage refused */ }
+}
+
+/* ---- 打开焦点卡会话的快捷键（看板键盘域，dashboard key handler 现读）：默认 Space 双击。 ---- */
+
+/** 默认：双击空格。存别的裸键也是双击语义；带修饰键的组合单击生效。 */
+export const DEFAULT_OPEN_AGENT_SHORTCUT = "Space";
+const OPEN_AGENT_STORAGE = "c4isr.open-agent-shortcut";
+
+/** 当前会话打开键；null = 禁用；坏值按默认算。 */
+export function readOpenAgentShortcut(): string | null {
+  try {
+    const stored = holder.localStorage?.getItem(OPEN_AGENT_STORAGE);
+    if (stored === "null") return null;
+    if (stored !== undefined && stored !== null && stored !== "") return validShortcut(stored, false) ? stored : DEFAULT_OPEN_AGENT_SHORTCUT;
+  } catch { /* storage refused */ }
+  return DEFAULT_OPEN_AGENT_SHORTCUT;
+}
+
+/** 保存会话打开键（null = 禁用）。非法值不写。 */
+export function writeOpenAgentShortcut(value: string | null): void {
+  if (!validShortcut(value, false)) return;
+  try {
+    holder.localStorage?.setItem(OPEN_AGENT_STORAGE, value === null ? "null" : value);
   } catch { /* storage refused */ }
 }
