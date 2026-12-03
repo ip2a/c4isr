@@ -3533,6 +3533,9 @@
     "prompt": "Generation prompt",
     "promptHint": "The instruction the helper follows; the conversation is appended as JSON",
     "resetPrompt": "Reset to default",
-    "helperNote": "Generation runs a restricted helper session in a neutral directory and archives it afterwards."
+    "helperNote": "Generation runs a restricted helper session in a neutral directory and archives it afterwards.",
+    "runnerLabel": "Who generates titles",
+    "runnerFollow": "Follow the card's session",
+    "runnerHint": "Following the card's session uses the card Agent's provider and model; a configured Agent is always used instead"
   }
 }

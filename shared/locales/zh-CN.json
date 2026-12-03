@@ -3305,6 +3305,9 @@
     "prompt": "生成提示词",
     "promptHint": "助手收到的指令；对话会以 JSON 附在提示词后面",
     "resetPrompt": "恢复默认",
-    "helperNote": "生成时会在中性目录里临时运行一个受限助手会话，用完即归档。"
+    "helperNote": "生成时会在中性目录里临时运行一个受限助手会话，用完即归档。",
+    "runnerLabel": "谁来生成标题",
+    "runnerFollow": "跟随卡片会话",
+    "runnerHint": "跟随卡片会话用卡片 Agent 的提供方与模型；选已配置的 Agent 则固定用它"
   }
 }

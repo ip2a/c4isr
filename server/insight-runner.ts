@@ -286,7 +286,7 @@ export async function runPaseoStructured<T>(options: PaseoStructuredRunOptions<T
     const config: PaseoAgentCreateOptions["config"] = { provider: providerModelId(plan.info.provider, plan.info.model),
       modeId: plan.info.modeId ?? undefined, ...(plan.info.thinkingOptionId ? { thinkingOptionId: plan.info.thinkingOptionId } : {}), featureValues: filterInsightFeatures(plan.featureValues),
       ...(plan.providerOptions ? { options: plan.providerOptions as NonNullable<PaseoAgentCreateOptions["config"]["options"]> } : {}), systemPrompt: options.systemPrompt };
-    const common = { config, title: (options.title ?? t("serverInsightRunner.m033", { value1: parent.title })).slice(0, 60), prompt: options.prompt, outputSchema: z.toJSONSchema(options.schema), labels: { "observatory.role": "insight", "observatory.job": options.jobId } };
+    const common = { config, title: (options.title ?? t("serverInsightRunner.m033", { value1: parent.title })).slice(0, 60), outputSchema: z.toJSONSchema(options.schema), labels: { "observatory.role": "insight", "observatory.job": options.jobId } };
     let creation: Promise<PaseoAgentHandle>;
     if (parent.archived) {
       if (!parent.workspaceId) throw new Error(WORKSPACE_ERROR);
@@ -304,7 +304,10 @@ export async function runPaseoStructured<T>(options: PaseoStructuredRunOptions<T
     handle = await guarded(creation);
     const runner = { ...plan.info, sessionAgentId: handle.id };
     await options.onSession?.(runner);
-    let result = await wait();
+    // Send the prompt as the first `run()` instead of at create time: on this daemon a create-time
+    // prompt finishes empty in <100ms and never reaches the session (better-paseo's proven helper
+    // does the same). The retry loop below already runs via `handle.run()`.
+    let result = await wait(await guarded(handle.run(options.prompt, { timeoutMs: remaining() })));
     for (let attempt = 0; attempt < 2; attempt++) {
       try { remaining(); const value = options.parse(result.lastMessage ?? ""); return { value, usage: snapshotUsage(result.final ?? handle.current()), runner }; }
       catch (error) {

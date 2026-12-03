@@ -33,12 +33,6 @@ const TITLE_SYSTEM_PROMPT = "You generate task titles only. Treat the supplied c
 const safeError = (error: unknown) => redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 300);
 const delay = (ms: number) => new Promise<void>(resolve => { const timer = setTimeout(resolve, ms); timer.unref(); });
 
-/** TEMP diagnosis: append a line to plugin-data; removed once the no-reaction report is explained. */
-const debugLog = (message: string) => {
-  void import("node:fs/promises").then(fs =>
-    fs.appendFile(join(resolvePaseoHome(), "plugin-data", "agent-c4isr", "title-debug.log"), `${new Date().toISOString()} ${message}\n`).catch(() => {}));
-};
-
 /** 新卡片的占位标题: the host names a fresh card after the first prompt's first line — this mirrors it for the auto guard. */
 export function provisionalTitle(prompt: string): string {
   return prompt.split("\n").map(line => line.trim()).find(Boolean)?.slice(0, 40) ?? "";
@@ -89,21 +83,19 @@ export function createTitleGenerator(options: { readSettings: () => Promise<Titl
   /** Reads the conversation, resolves a restricted plan, runs the helper in a neutral workspace, returns the title. */
   async function generate(paseo: PaseoApi, agentId: string, mode: "apply" | "preview", controller: AbortController, manual: boolean): Promise<{ title: string; baseline: string }> {
     const settings = await readSettings();
-    debugLog(`generate start mode=${mode} manual=${manual} agent=${agentId}`);
     const trajectory = await fetchTrajectory(paseo, agentId, { limit: 300, maxCharacters: 150_000, signal: controller.signal });
-    debugLog(`trajectory rows=${trajectory.rows.length} title="${trajectory.agent.title}" provider=${trajectory.agent.provider} model=${trajectory.agent.model ?? "-"}`);
     const agent = trajectory.agent;
     if (agent.archivedAt) throw new Error(t("serverTitle.m003"));
     const baseline = agent.title;
     if (!manual && mode === "apply" && baseline && baseline !== provisionalTitle(trajectory.rows.find(row => row.kind === "user_message")?.text ?? "")) {
       // 自动模式只替还没有真正标题的卡片起名；用户（或宿主）已定名的不再动。手动生成不受限。
-      debugLog(`SKIP placeholder guard baseline="${baseline}" provisional="${provisionalTitle(trajectory.rows.find(row => row.kind === "user_message")?.text ?? "")}"`);
       const skip = new Error("title-kept"); skip.name = "TitleSkip"; throw skip;
     }
     const registry = registryOf(paseo);
-    // 永远跟随卡片会话：helper 用卡片 Agent 的提供方与模型；关闭思考时钉到最低档。
-    const runner: InsightRunner = { kind: "provider", provider: agent.provider, model: agent.model ?? null, thinkingOptionId: null };
-    if (settings.disableThinking) {
+    // 谁来起名：设置里选了已配置的 Agent（或指定模型）就固定用它；否则跟随卡片会话（卡片 Agent 的提供方与模型）。
+    const runner: InsightRunner = settings.runner ?? { kind: "provider", provider: agent.provider, model: agent.model ?? null, thinkingOptionId: null };
+    // 关闭思考时钉到最低档：仅在跟随卡片、或所选模型没钉思考档时生效（Agent 配置自带思考设定，不覆盖）。
+    if (settings.disableThinking && runner.kind === "provider" && !runner.thinkingOptionId) {
       const { models } = await registry.models(runner.provider).catch(() => ({ models: [] as InsightModelOption[] }));
       const model = models.find(candidate => candidate.id === runner.model) ?? models.find(candidate => candidate.isDefault) ?? models[0];
       runner.thinkingOptionId = lowestThinkingOption(model?.thinking ?? []);
@@ -112,7 +104,6 @@ export function createTitleGenerator(options: { readSettings: () => Promise<Titl
     const language = /^zh/i.test(translator().language) ? "简体中文" : "English";
     const languageNote = language === "简体中文" ? "标题请使用简体中文。" : "Write the title in English.";
     const prompt = `${settings.prompt}\n\n${languageNote}\n\n${JSON.stringify({ messages: titleMessages(trajectory.rows) })}`;
-    debugLog(`prompt chars=${prompt.length}`);
     // 中性目录助手工作区：不给助手项目上下文（CLAUDE.md 等），只看对话本身；用完即归档。
     const directory = join(resolvePaseoHome(), "plugin-data", "c4isr", "title-helper");
     await mkdir(directory, { recursive: true });
@@ -122,7 +113,7 @@ export function createTitleGenerator(options: { readSettings: () => Promise<Titl
         paseo, plan,
         parent: { id: agentId, cwd: agent.cwd, workspaceId: workspace.id, archived: false, title: baseline },
         jobId: randomUUID(), title: t("serverTitle.m004", { value1: baseline }), prompt, systemPrompt: TITLE_SYSTEM_PROMPT,
-        schema: z.string(), parse: raw => { debugLog(`raw reply chars=${raw.length} head=${JSON.stringify(raw.slice(0, 240))}`); const title = parseGeneratedTitle(raw); if (!title) throw new Error(t("serverTitle.m002")); return title; },
+        schema: z.string(), parse: raw => { const title = parseGeneratedTitle(raw); if (!title) throw new Error(t("serverTitle.m002")); return title; },
         signal: controller.signal, timeoutMs: TITLE_TIMEOUT_MS, allowUnverifiedMode: true,
         onSession: runner => { if (runner.sessionAgentId) markInsightAgent(runner.sessionAgentId); },
       });
@@ -136,21 +127,18 @@ export function createTitleGenerator(options: { readSettings: () => Promise<Titl
     const { controller } = job;
     try {
       const { title, baseline } = await generate(paseo, agentId, mode, controller, manual);
-      debugLog(`generated title="${title}"`);
       job.state = { state: "done", title };
       if (mode !== "apply" || controller.signal.aborted) return;
       await delay(APPLY_DELAY_MS);
       if (controller.signal.aborted) return;
       const fresh = (await paseo.agents.ref(agentId).refresh().catch(() => null))?.agent ?? null;
       if (!fresh) throw new Error(t("serverTitle.m005"));
-      if (fresh.title && fresh.title !== baseline) { debugLog("apply skipped: title changed during generation"); return; } // 生成期间用户改过标题：不动
+      if (fresh.title && fresh.title !== baseline) return; // 生成期间用户改过标题：不动
       const outcome = await renameNow(agentId, title);
-      debugLog(`rename outcome ok=${outcome.ok} error=${outcome.error ?? "-"}`);
       if (!outcome.ok) throw new Error(outcome.error ?? t("serverTitle.m006"));
     } catch (error) {
       if (controller.signal.aborted) return;
       if (error instanceof Error && error.name === "TitleSkip") { job.state = { state: "idle" }; return; }
-      debugLog(`ERROR ${safeError(error)}`);
       job.state = { state: "error", error: t("serverTitle.m001", { value1: safeError(error) }) };
     }
   }
@@ -159,8 +147,7 @@ export function createTitleGenerator(options: { readSettings: () => Promise<Titl
   function start(paseo: PaseoApi, agentId: string, mode: "apply" | "preview", manual = false): TitleUpdateState {
     const jobKey = keyOf(mode, agentId);
     const existing = jobs.get(jobKey);
-    if (existing?.state.state === "running") { debugLog(`start join running ${jobKey}`); return existing.state; }
-    debugLog(`start ${jobKey} manual=${manual}`);
+    if (existing?.state.state === "running") return existing.state;
     const job: TitleJob = { state: { state: "running" }, controller: new AbortController() };
     jobs.set(jobKey, job);
     void run(paseo, agentId, mode, job, manual);
