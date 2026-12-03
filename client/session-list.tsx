@@ -112,7 +112,7 @@ export function mixHex(a: string, b: string, amount: number): string {
 }
 
 /** Memoized: a clock tick re-renders only rows whose time label or signal changed; running timers tick on their own. */
-export const SessionRow = memo(function SessionRow({ item, theme, compact, selected, expanded, signal, rate, heartbeats, recap, day, now, marked = false, delegatedFrom = null, fields, navigation, serverId, onToggle, onSelect, onContext, pressRef }: {
+export const SessionRow = memo(function SessionRow({ item, theme, compact, selected, expanded, signal, rate, heartbeats, recap, day, now, marked = false, delegatedFrom = null, fields, navigation, serverId, onToggle, onSelect, onContext, pressRef, registerRow }: {
   item: Extract<SessionItem, { kind: "row" }>; theme: PluginTheme; compact: boolean; selected: boolean; expanded: boolean; signal?: string;
   /** Output tokens per second of a running agent (from the local provider logs), when it is writing. */
   rate?: number;
@@ -137,6 +137,8 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
   onToggle: (agentId: string) => void; onSelect: (agentId: string) => void;
   /** A right click on the card opens the board's context menu (web; like the reference tasks board). */
   onContext?: (agentId: string, at: WindowPoint) => void;
+  /** 方向键导航/抽屉关闭焦点归还：把本行的 Pressable ref 报给列板（卸载时报 null）。 */
+  registerRow?: (agentId: string, node: ComponentRef<typeof Pressable> | null) => void;
   /** For the two-column board's Esc/focus-return: focus this row again when its drawer closes. */
   pressRef?: Ref<ComponentRef<typeof Pressable>>;
 }) {
@@ -264,7 +266,7 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
       boxShadow: hover ? `0px 2px 6px rgba(0, 0, 0, ${dark ? 0.38 : 0.14})` : `0px 1px 2px rgba(0, 0, 0, ${dark ? 0.18 : 0.06})`,
       ...webTransition,
       ...(focused && !hover ? { outlineColor: colors.foregroundMuted, outlineWidth: hairline, outlineStyle: "solid", outlineOffset: 2 } : null) }}>
-      <Pressable ref={pressRef} accessibilityRole="button" accessibilityLabel={t("secondarySessionList.view", { value1: sessionTitle, value2: stateName(agent), value3: marked ? t("secondarySessionList.awaitingArchive") : "" })} accessibilityState={{ selected }} {...aria({ selected })} onPress={() => onSelect(agent.id)}
+      <Pressable ref={node => { if (typeof pressRef === "function") pressRef(node); else if (pressRef) pressRef.current = node; registerRow?.(agent.id, node); }} accessibilityRole="button" accessibilityLabel={t("secondarySessionList.view", { value1: sessionTitle, value2: stateName(agent), value3: marked ? t("secondarySessionList.awaitingArchive") : "" })} accessibilityState={{ selected }} {...aria({ selected })} onPress={() => onSelect(agent.id)}
         onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
         style={state => ({ paddingTop: space.sm + 2, paddingBottom: children > 0 || workflow.tags.length ? space.xs : space.sm + 2, paddingLeft: space.md, paddingRight: space.md,
           backgroundColor: pressedHot(state as { pressed?: boolean; hovered?: boolean }) ? cardHot : "transparent", ...webTransition })}>
@@ -477,13 +479,15 @@ export function SessionList({ items, theme, compact, selectedId, expanded, force
 const dayOf = (now: number) => { const date = new Date(now); return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime(); };
 
 /** One row with its per-item lookups (heartbeats, delegated-from label), shared by the single column and the two-column board. */
-export function SessionRowItem({ item, theme, compact, selectedId, expanded, forceExpanded = false, now, signals, rates, heartbeats, recaps, marked, fields, serverId, navigation, copy = false, onToggle, onSelect, onContext, pressRef }: {
+export function SessionRowItem({ item, theme, compact, selectedId, expanded, forceExpanded = false, now, signals, rates, heartbeats, recaps, marked, fields, serverId, navigation, copy = false, onToggle, onSelect, onContext, pressRef, registerRow }: {
   item: Extract<SessionItem, { kind: "row" }>; theme: PluginTheme; compact: boolean; selectedId: string | null; expanded: ReadonlySet<string>; forceExpanded?: boolean; now: number;
   signals: ReadonlyMap<string, string>; rates?: ReadonlyMap<string, number>; heartbeats?: ReadonlyMap<string, HeartbeatSummary[]>;
   recaps?: ReadonlyMap<string, RecapView>; marked?: ReadonlySet<string>; fields?: CardFields; serverId?: string; navigation?: PluginSurfaceProps["navigation"];
   /** 泳道动效的副本卡（better-paseo copy）：不向板的 store 注册自己。 */
   copy?: boolean;
   onToggle: (agentId: string) => void; onSelect: (agentId: string) => void; onContext?: (agentId: string, at: WindowPoint) => void; pressRef?: Ref<ComponentRef<typeof Pressable>>;
+  /** 卡片 Pressable ref 注册（列板的方向键滚动跟随/抽屉关闭焦点归还用；列表模式不注册）。 */
+  registerRow?: (agentId: string, node: ComponentRef<typeof Pressable> | null) => void;
 }) {
   const id = item.row.node.agent.id, from = parentServerOf(item.row.node.agent, serverId);
   const hostLabels = useHostLabels();
@@ -499,7 +503,7 @@ export function SessionRowItem({ item, theme, compact, selectedId, expanded, for
     <Animated.View style={motion ? { opacity: motion.opacity, transform: [{ translateX: motion.x }, { translateY: motion.y }] } : undefined}>
       <SessionRow item={item} theme={theme} compact={compact} selected={id === selectedId} expanded={forceExpanded || expanded.has(id)} now={minute}
         signal={signals.get(id)} rate={rates?.get(id)} heartbeats={heartbeats?.get(id)} recap={recaps?.get(id) ?? null} day={item.row.node.agent.stop ? minute : dayOf(minute)}
-        marked={marked?.has(id) ?? false} delegatedFrom={from ? hostLabels.get(from) ?? "" : null} fields={fields} navigation={navigation} serverId={serverId} onToggle={onToggle} onSelect={onSelect} onContext={onContext} pressRef={pressRef} />
+        marked={marked?.has(id) ?? false} delegatedFrom={from ? hostLabels.get(from) ?? "" : null} fields={fields} navigation={navigation} serverId={serverId} onToggle={onToggle} onSelect={onSelect} onContext={onContext} pressRef={pressRef} registerRow={copy ? undefined : registerRow} />
     </Animated.View>
   </View>;
 }

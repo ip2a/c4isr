@@ -1,7 +1,7 @@
 import { canFileWorkflow, hasPendingClaim, hasWorkflowDecision, workflowLane, workflowToken, type WorkflowEntry } from "../shared/workflow";
 import { t } from "../shared/text";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Text, View, type FlatList as NativeFlatList } from "react-native";
+import { Text, View, Platform, type FlatList as NativeFlatList } from "react-native";
 import { usePaseo, useRpc, useSettings, type PluginSurfaceProps, type PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
 import { copyText, useToast } from "@getpaseo/plugin/client/react-native";
 import { useQueryClient } from "@tanstack/react-query";
@@ -49,6 +49,18 @@ import { ViewTabs, type ViewTab } from "./view-tabs";
 import { Swimlane } from "./swimlane";
 import { SessionList, countRunningDescendants, groupTitles, type SessionItem } from "./session-list";
 import { SessionColumns, type SessionColumnsHandle, type SessionColumnsData } from "./session-columns";
+import { boardNav, type NavDir } from "./board-nav";
+
+/** 方向键导航用的最小 DOM 形状（项目无 DOM lib，学 open-shortcut.ts 手写）。 */
+interface DomKeyEvent {
+  key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; defaultPrevented: boolean; isComposing: boolean;
+  preventDefault(): void;
+}
+interface DomDocument {
+  activeElement?: { tagName: string; isContentEditable: boolean; value?: string } | null;
+  addEventListener(type: "keydown", listener: (event: DomKeyEvent) => void): void;
+  removeEventListener(type: "keydown", listener: (event: DomKeyEvent) => void): void;
+}
 import { ContextMenu } from "./context-menu";
 import { useWorkflowAction, withWorkflow } from "./use-workflow-action";
 import { toggleHostSidebar, type WindowPoint } from "./web";
@@ -444,6 +456,59 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const selectRow = useCallback((agentId: string) => selectRef.current(agentId), []);
   // 预览卡片右键 (web): the board's context menu — 打开会话 / 更改标题 / 稍后处理 / 归档 / 复制 Agent ID.
   const [cardMenu, setCardMenu] = useState<{ id: string; at: WindowPoint | null } | null>(null);
+  /* ---- 方向键导航（better-paseo board/navigation.ts 移植）：焦点就是选中卡的高亮，抽屉内容跟着翻。
+     上下在列内移动、左右跨列（空列不进 lane 列表；折叠列由 SessionColumns 上报后排除）。
+     列表模式单列可见行：左右不动，上下跟着列表滚（scrollToIndex 自带）。 ---- */
+  const [foldedColumns, setFoldedColumns] = useState<ReadonlySet<"running" | "attention" | "recent">>(() => new Set());
+  const navigable = useMemo(() => {
+    if (columns) {
+      type LaneGroup = "running" | "attention" | "recent";
+      const all: { ids: string[]; group: LaneGroup }[] = [
+        { group: "running", ids: columns.running.filter(item => item.row.depth === 0).map(item => item.row.node.agent.id) },
+        { group: "attention", ids: columns.attention.filter(item => item.row.depth === 0).map(item => item.row.node.agent.id) },
+        // 折叠形态的暂存箱在 attention 列尾，方向键不下来（仍可点）；单独成列时才是一条泳道。
+        ...(habits.recentColumn ? [{ group: "recent" as const, ids: columns.recent.map(item => item.row.node.agent.id) }] : []),
+      ];
+      const lanes: { ids: string[] }[] = all.filter((lane): lane is { ids: string[]; group: LaneGroup } => lane.ids.length > 0 && !foldedColumns.has(lane.group));
+      return { lanes, ids: lanes.flatMap(lane => lane.ids), offset: 0 };
+    }
+    const ids = items.filter(item => item.kind === "row").map(item => item.key);
+    return { lanes: [{ ids }], ids, offset: items.findIndex(item => item.kind === "row") };
+  }, [columns, items, foldedColumns, habits.recentColumn]);
+  const navRef = useRef(navigable);
+  navRef.current = navigable;
+  const selectionRef = useRef<{ id: string | null; open: boolean; sessions: boolean }>({ id: null, open: false, sessions: true });
+  selectionRef.current = { id: selectedId, open: !!sheet || menuOpen || !!cardMenu, sessions: (tab === "agents" || tab === "archives") && !compact };
+  const applyRef = useRef<(id: string) => void>(() => {});
+  applyRef.current = (id: string) => {
+    selectRow(id);
+    // 列板：DOM focus 自带 scrollIntoView（卡片已有 :focus outline 视觉）；列表：FlatList 定位。
+    if (columnsMode) { requestAnimationFrame(() => columnsRef.current?.focusRow(id)); return; }
+    const snapshot = navRef.current;
+    const index = snapshot.ids.indexOf(id);
+    if (snapshot.offset >= 0 && index >= 0) list.current?.scrollToIndex({ index: index + snapshot.offset, animated: true, viewPosition: 0.3 });
+  };
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    const doc = (globalThis as { document?: DomDocument }).document;
+    const body = (globalThis as { document?: { body?: unknown } }).document?.body;
+    if (!doc) return;
+    const onKey = (event: DomKeyEvent) => {
+      const dir = ({ ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" } as Record<string, NavDir | undefined>)[event.key];
+      if (!dir || event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented || event.isComposing) return;
+      const now = selectionRef.current;
+      if (!now.sessions || now.open) return; // 筛选/菜单弹着时方向键归它们
+      const active = doc.activeElement;
+      // 输入框非空才让路（InlineReply 的回复框开着抽屉就 autoFocus——空框挡住翻卡，抽屉跟着翻就没了；一旦打了字，方向键归光标）。
+      if (active && active !== body && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) && (active.value ?? "") !== "") return;
+      const next = boardNav(dir, now.id, navRef.current.lanes);
+      if (!next) return;
+      event.preventDefault();
+      if (next !== now.id) applyRef.current(next);
+    };
+    doc.addEventListener("keydown", onKey);
+    return () => doc.removeEventListener("keydown", onKey);
+  }, [columnsMode]);
   const rename = useRenameAgent();
   // AI 生成标题 (better-paseo 移植): menu entry applies directly; results toast through the shared bridge
   // (the rename itself lands via the daemon's push, so success is also visible on the card).
@@ -649,7 +714,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} marked={archiveMarks ?? undefined} fields={habits.cardFields} serverId={host.id} navigation={navigation} empty={empty} listRef={list} onScrollEnd={onScrollEnd} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} />;
   const boardWidth = columnsBoardWidth(surfaceWidth, habits.recentColumn ? 3 : 2);
   const sessionColumns = columns ? <SessionColumns ref={columnsRef} theme={theme} columns={columns} filtered={filtered} resetKey={resetKey} now={rowNow} selectedId={selectedId} expanded={expanded} forceExpanded={revealing} signals={signals} rates={rates}
-    heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} marked={archiveMarks ?? undefined} fields={habits.cardFields} serverId={host.id} navigation={navigation} recentLimit={habits.recentThreads} recentColumn={habits.recentColumn} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} undecided={undecided.length} onMarkUndecided={holdAllUndecided} ready={!data.loading} /> : null;
+    heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} marked={archiveMarks ?? undefined} fields={habits.cardFields} serverId={host.id} navigation={navigation} recentLimit={habits.recentThreads} recentColumn={habits.recentColumn} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} undecided={undecided.length} onMarkUndecided={holdAllUndecided} ready={!data.loading} onFoldedChange={setFoldedColumns} /> : null;
   const pushDetail = compact && !!selected && listTab;
   const chrome = !(compact && tab === "insights" && hubPushed);
   return <View onLayout={onLayout} style={{ flex: 1, minHeight: 0, backgroundColor: isDarkTheme(theme) ? colors.surface0 : colors.surface1 }}>
