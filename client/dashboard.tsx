@@ -490,6 +490,15 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     const index = snapshot.ids.indexOf(id);
     if (snapshot.offset >= 0 && index >= 0) list.current?.scrollToIndex({ index: index + snapshot.offset, animated: true, viewPosition: 0.3 });
   };
+  // 双击空格打开会话（焦点卡的「打开会话」，跟随新标签页配置）：打开逻辑与卡片菜单同款，经 ref 进 key handler。
+  const openFocusedRef = useRef<(id: string) => void>(() => {});
+  openFocusedRef.current = (id: string) => {
+    if (habits.openInNewTab && openAgentInNewTab(id)) return;
+    if (!navigation?.openAgent) { selectRow(id); return; }
+    try { Promise.resolve(navigation.openAgent({ agentId: id })).catch(error => toast.error(t("coreAgentDetail.couldNotOpenSession", { value1: error instanceof Error ? error.message : t("coreAgentDetail.tryAgainLater") }))); }
+    catch (error) { toast.error(t("coreAgentDetail.couldNotOpenSession", { value1: error instanceof Error ? error.message : t("coreAgentDetail.tryAgainLater") })); }
+  };
+  const lastSpaceRef = useRef(0);
   useEffect(() => {
     if (Platform.OS !== "web") return;
     const doc = (globalThis as { document?: DomDocument }).document;
@@ -497,7 +506,8 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     if (!doc) return;
     const onKey = (event: DomKeyEvent) => {
       const dir = ({ ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" } as Record<string, NavDir | undefined>)[event.key];
-      if (!dir && event.key !== "Escape") return;
+      const isSpace = event.key === " ";
+      if (!dir && !isSpace && event.key !== "Escape") return;
       if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented || event.isComposing) return;
       const now = selectionRef.current;
       if (!now.sessions || now.open) return; // 筛选/菜单弹着时键盘归它们
@@ -507,6 +517,17 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       const inReply = !!active && active.getAttribute?.("data-testid") === "inline-reply-input";
       if (active && active !== body && !inReply && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName))) return;
       if (inReply && event.key === "Escape") { (active as unknown as { blur(): void }).blur(); return; }
+      // 空格双击开焦点卡（350ms 内两下）：与方向键同一焦点域；回复框里有字时空格归光标。单击吞掉（防页面滚动/误输入）。
+      if (isSpace) {
+        if (inReply && (active?.value ?? "") !== "") return;
+        if (!now.id) return;
+        event.preventDefault();
+        event.stopImmediatePropagation(); // 不让 RN-web 的元素层收到（它会吞传播）
+        const at = Date.now();
+        if (at - lastSpaceRef.current <= 350) { lastSpaceRef.current = 0; openFocusedRef.current(now.id); return; }
+        lastSpaceRef.current = at;
+        return;
+      }
       if (!dir || (inReply && (active?.value ?? "") !== "")) return;
       event.preventDefault();
       event.stopImmediatePropagation(); // 不让 RN-web 的元素层收到（它会吞传播）
