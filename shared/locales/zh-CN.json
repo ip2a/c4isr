@@ -3248,6 +3248,8 @@
     "recentColumnHint": "「暂存箱」单独成为第三条立柱，或折在「待我处理」列尾",
     "recentFold": "折叠在待我处理列尾",
     "recentAsColumn": "单独一列",
+    "openInNewTab": "新标签页打开会话",
+    "openInNewTabHint": "「打开会话」在浏览器新标签页打开，看板留在原页（仅网页版生效）",
     "contextHigh": "上下文标黄阈值",
     "contextCritical": "上下文标红阈值",
     "contextHint": "会话上下文用量到达多少时提醒变紧",

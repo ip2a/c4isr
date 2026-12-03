@@ -3,7 +3,7 @@ import { useRpc, useSettings } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/react-native";
 import { SettingsCard, SettingsInput, SettingsSection, SettingsSelect } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef, useState } from "react";
-import { View } from "react-native";
+import { Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { HABITS_DEFAULTS, habitsSettings, type HabitsSettings, type WorkflowTag } from "../shared/habits";
 import { renameWorkflowTag } from "../shared/read-state";
@@ -65,6 +65,13 @@ export function HabitPreferencesSection({ theme }: { theme: PluginTheme }) {
       <SettingsSelect label={t("habitsSettings.recentColumn")} hint={t("habitsSettings.recentColumnHint")} disabled={!ready}
         value={values.recentColumn ? "column" : "fold"} onValueChange={value => save({ recentColumn: value === "column" })}
         options={[{ value: "fold", label: t("habitsSettings.recentFold") }, { value: "column", label: t("habitsSettings.recentAsColumn") }]} />
+      <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontSize: 14, fontWeight: "500" }}>{t("habitsSettings.openInNewTab")}</Text>
+          <Text style={{ fontSize: 12, opacity: 0.7, marginTop: 2 }}>{t("habitsSettings.openInNewTabHint")}</Text>
+        </View>
+        <Switch theme={theme} label={t("habitsSettings.openInNewTab")} value={values.openInNewTab} disabled={!ready} onChange={value => save({ openInNewTab: value })} />
+      </View>
       <SettingsSelect label={t("habitsSettings.contextHigh")} hint={t("habitsSettings.contextHint")} disabled={!ready}
         value={String(values.contextHigh)} onValueChange={contextHigh => save({ contextHigh: Number(contextHigh) })}
         options={["80", "85", "90"].map(value => ({ value, label: `${value}%` }))} />

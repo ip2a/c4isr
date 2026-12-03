@@ -3476,6 +3476,8 @@
     "recentColumnHint": "Holding box as a third standing column, or folded at the tail of Needs me",
     "recentFold": "Folded under Needs me",
     "recentAsColumn": "Its own column",
+    "openInNewTab": "Open sessions in a new tab",
+    "openInNewTabHint": "打开会话 opens a new browser tab so the board stays (web only)",
     "contextHigh": "Context amber threshold",
     "contextCritical": "Context red threshold",
     "contextHint": "How full a session's context gets before the warning tightens",

@@ -13,7 +13,7 @@ import { readReceiptQueryKey } from "./use-read-receipts";
 import { useInvalidateAttention } from "./attention-context";
 import { useWorkflowAction } from "./use-workflow-action";
 import { WorkflowTagChips } from "./workflow-tags";
-import { bindContextMenu, type WindowPoint } from "./web";
+import { bindContextMenu, openAgentInNewTab, type WindowPoint } from "./web";
 import { recapLook, type RecapView } from "../shared/recap";
 import { RecapLine } from "./recap";
 import { useCardMotion } from "./lane-motion";
@@ -208,6 +208,7 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
   const canFile = !marked && workflow.canFile, canBack = !marked && workflow.canUnfile;
   const showActions = !compact && (canRead || canFile || canBack || canArchive || canOpen);
   const openConversation = () => {
+    if (habitValues.openInNewTab && openAgentInNewTab(agent.id)) return;
     if (!navigation?.openAgent) { onSelect(agent.id); return; }
     const failed = (error: unknown) => toast.error(t("coreDashboard.couldNotOpenSession", { value1: error instanceof Error ? error.message : t("coreDashboard.tryAgainLater") }));
     try { Promise.resolve(navigation.openAgent({ agentId: agent.id })).catch(failed); } catch (error) { failed(error); }

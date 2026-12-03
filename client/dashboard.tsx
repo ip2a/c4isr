@@ -64,7 +64,7 @@ interface DomDocument {
 }
 import { ContextMenu } from "./context-menu";
 import { useWorkflowAction, withWorkflow } from "./use-workflow-action";
-import { toggleHostSidebar, type WindowPoint } from "./web";
+import { toggleHostSidebar, openAgentInNewTab, type WindowPoint } from "./web";
 import { useRenameAgent } from "./use-rename";
 import { onTitleEvent, useTitleUpdate } from "./title-update";
 import { stopAgentRpc } from "../shared/stop";
@@ -791,6 +791,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       if (!cardAgent) return null;
       const readState = completionReadState(cardAgent), ackKind = acknowledgement(cardAgent, readState);
       const openSession = () => {
+        if (habits.openInNewTab && openAgentInNewTab(cardAgent.id)) return;
         if (!navigation?.openAgent) { selectRow(cardAgent.id); return; }
         try { Promise.resolve(navigation.openAgent({ agentId: cardAgent.id })).catch(error => toast.error(t("coreAgentDetail.couldNotOpenSession", { value1: error instanceof Error ? error.message : t("coreAgentDetail.tryAgainLater") }))); }
         catch (error) { toast.error(t("coreAgentDetail.couldNotOpenSession", { value1: error instanceof Error ? error.message : t("coreAgentDetail.tryAgainLater") })); }
