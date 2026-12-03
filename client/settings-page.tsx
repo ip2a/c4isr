@@ -17,7 +17,8 @@ import { OpenShortcutSection } from "./shortcut-settings";
 /**
  * 设置 tab (顶栏): 卡片网格，better-paseo 式整页。通栏只有预览和两张 AI 卡（标题提示词编辑、小结 runner 选择）；
  * 其余两两一行——语言+观测台开关、使用习惯+提示音、标签管理+侧栏标签。窄屏全单列，预览置顶。
- * 同一组设置只此一处；观测台两个开关不是 host 设置，是 dashboard 传下来的 props。
+ * 同一组设置只此一个组件：观测台「设置」tab 和宿主设置页（language-screen.tsx，含预览）渲染的都是它；
+ * 观测台两个开关不是 host 设置，是调用方传下来的 props（数据走 observatory.preferences，host-wide）。
  */
 export function SettingsPage({ theme, childCompletions, backgroundWorkspaces, ready, onChildCompletions, onBackgroundWorkspaces }: {
   theme: PluginTheme;
