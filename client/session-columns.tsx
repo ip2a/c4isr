@@ -27,7 +27,10 @@ export interface SessionColumnsData {
   /** 「暂存箱」折叠段最多展示 `RECENT_THREAD_LIMIT` 个顶层线程；`recentHidden` 是折掉的数量。 */
   recent: RowItem[]; threads: { attention: number; running: number; recent: number }; recentHidden: number;
 }
-export interface SessionColumnsHandle { /** 抽屉关闭后把焦点还给刚选的卡。 */ focusRow(agentId: string): void }
+export interface SessionColumnsHandle {
+  /** 抽屉关闭后把焦点还给刚选的卡。 */ focusRow(agentId: string): void;
+  /** 方向键翻卡的滚动跟随：scrollIntoView 到最小可见，不抢焦点（焦点常驻抽屉回复框）。 */ revealRow(agentId: string): void;
+}
 
 /** Tracks top-level thread ids and claims the entrance of a single new arrival (单个新线程 160 ms 短入场). */
 function useArrivals(resetKey: string, topIds: readonly string[]): (id: string) => boolean {
@@ -292,6 +295,7 @@ export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, c
   const rows = useRef<Map<string, PressableRef>>(new Map());
   useImperativeHandle(ref, () => ({
     focusRow: (agentId: string) => { const node = rows.current.get(agentId) as { focus?: () => void } | undefined; node?.focus?.(); },
+    revealRow: (agentId: string) => { const node = rows.current.get(agentId) as unknown as { scrollIntoView?: (options?: { block?: string }) => void } | undefined; node?.scrollIntoView?.({ block: "nearest" }); },
   }), []);
   const hostLabels = useHostLabels();
   // Rows re-render only when a shown rate changes (rounded to 0.1 tok/s) — same extraData contract as SessionList.

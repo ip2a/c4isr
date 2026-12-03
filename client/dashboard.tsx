@@ -51,15 +51,16 @@ import { SessionList, countRunningDescendants, groupTitles, type SessionItem } f
 import { SessionColumns, type SessionColumnsHandle, type SessionColumnsData } from "./session-columns";
 import { boardNav, type NavDir } from "./board-nav";
 
-/** 方向键导航用的最小 DOM 形状（项目无 DOM lib，学 open-shortcut.ts 手写）。 */
+/** 方向键导航用的最小 DOM 形状（项目无 DOM lib，学 open-shortcut.ts 手写）。捕获期挂 window，
+ * 因为 RN-web 的 TextInput 在元素层 keydown 就 stopPropagation——冒泡到不了 document（实测 bubble=0）。 */
 interface DomKeyEvent {
   key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; defaultPrevented: boolean; isComposing: boolean;
-  preventDefault(): void;
+  preventDefault(): void; stopImmediatePropagation(): void;
 }
 interface DomDocument {
-  activeElement?: { tagName: string; isContentEditable: boolean; value?: string } | null;
-  addEventListener(type: "keydown", listener: (event: DomKeyEvent) => void): void;
-  removeEventListener(type: "keydown", listener: (event: DomKeyEvent) => void): void;
+  activeElement?: { tagName: string; isContentEditable: boolean; value?: string; getAttribute?(name: string): string | null } | null;
+  addEventListener(type: "keydown", listener: (event: DomKeyEvent) => void, capture?: boolean): void;
+  removeEventListener(type: "keydown", listener: (event: DomKeyEvent) => void, capture?: boolean): void;
 }
 import { ContextMenu } from "./context-menu";
 import { useWorkflowAction, withWorkflow } from "./use-workflow-action";
@@ -482,8 +483,9 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const applyRef = useRef<(id: string) => void>(() => {});
   applyRef.current = (id: string) => {
     selectRow(id);
-    // 列板：DOM focus 自带 scrollIntoView（卡片已有 :focus outline 视觉）；列表：FlatList 定位。
-    if (columnsMode) { requestAnimationFrame(() => columnsRef.current?.focusRow(id)); return; }
+    // 焦点常驻抽屉回复框（换卡 InlineReply autoFocus，打开即输入）——翻卡不抢焦点；
+    // 列板滚动跟随走 scrollIntoView（不聚焦），列表走 scrollToIndex。
+    if (columnsMode) { requestAnimationFrame(() => columnsRef.current?.revealRow(id)); return; }
     const snapshot = navRef.current;
     const index = snapshot.ids.indexOf(id);
     if (snapshot.offset >= 0 && index >= 0) list.current?.scrollToIndex({ index: index + snapshot.offset, animated: true, viewPosition: 0.3 });
@@ -495,19 +497,25 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     if (!doc) return;
     const onKey = (event: DomKeyEvent) => {
       const dir = ({ ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" } as Record<string, NavDir | undefined>)[event.key];
-      if (!dir || event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented || event.isComposing) return;
+      if (!dir && event.key !== "Escape") return;
+      if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented || event.isComposing) return;
       const now = selectionRef.current;
-      if (!now.sessions || now.open) return; // 筛选/菜单弹着时方向键归它们
+      if (!now.sessions || now.open) return; // 筛选/菜单弹着时键盘归它们
       const active = doc.activeElement;
-      // 输入框非空才让路（InlineReply 的回复框开着抽屉就 autoFocus——空框挡住翻卡，抽屉跟着翻就没了；一旦打了字，方向键归光标）。
-      if (active && active !== body && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) && (active.value ?? "") !== "") return;
-      const next = boardNav(dir, now.id, navRef.current.lanes);
-      if (!next) return;
+      // 抽屉回复框是导航的常驻焦点（autoFocus）：空框方向键归看板、非空归光标（写一半要用 ↑↓ 改字）、
+      // Esc 先退出输入回到看板；其他输入框（搜索/改名，用户主动聚焦）一律让路。
+      const inReply = !!active && active.getAttribute?.("data-testid") === "inline-reply-input";
+      if (active && active !== body && !inReply && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName))) return;
+      if (inReply && event.key === "Escape") { (active as unknown as { blur(): void }).blur(); return; }
+      if (!dir || (inReply && (active?.value ?? "") !== "")) return;
       event.preventDefault();
-      if (next !== now.id) applyRef.current(next);
+      event.stopImmediatePropagation(); // 不让 RN-web 的元素层收到（它会吞传播）
+      const next = boardNav(dir, now.id, navRef.current.lanes);
+      if (!next || next === now.id) return;
+      applyRef.current(next);
     };
-    doc.addEventListener("keydown", onKey);
-    return () => doc.removeEventListener("keydown", onKey);
+    doc.addEventListener("keydown", onKey, true);
+    return () => doc.removeEventListener("keydown", onKey, true);
   }, [columnsMode]);
   const rename = useRenameAgent();
   // AI 生成标题 (better-paseo 移植): menu entry applies directly; results toast through the shared bridge

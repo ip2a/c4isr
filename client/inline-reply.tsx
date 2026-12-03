@@ -230,7 +230,7 @@ export function InlineReply({ theme, agentId, agentTitle, compact = false, autoF
   };
   return <View testID="inline-reply" style={{ gap: space.sm }}>
     <PaneLabel theme={theme} icon="Reply" tone="info">{t("secondaryResultView.reply")}</PaneLabel>
-    <TextInput ref={input} accessibilityLabel={t("secondaryResultView.reply")} value={text} onChangeText={setText} placeholder={t("secondaryResultView.replyPlaceholder")}
+    <TextInput ref={input} testID="inline-reply-input" accessibilityLabel={t("secondaryResultView.reply")} value={text} onChangeText={setText} placeholder={t("secondaryResultView.replyPlaceholder")}
       placeholderTextColor={colors.foregroundMuted} multiline textAlignVertical="top" blurOnSubmit={false} onKeyPress={onKeyPress}
       style={{ color: colors.foreground, backgroundColor: colors.surface2, borderRadius: radius.md, minHeight: fieldHeight, paddingHorizontal: space.md, paddingVertical: space.sm, fontSize: fontSize.body, lineHeight: 20 }} />
     {confirming?.check.plan.confirm ? <Banner theme={theme} tone="warning" message={confirming.check.plan.confirm} /> : null}
