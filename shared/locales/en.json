@@ -3291,6 +3291,17 @@
     "looping": "Looping",
     "stuck": "Maybe stuck"
   },
+  "shortcutSettings": {
+    "title": "Shortcut",
+    "rowTitle": "Open panel",
+    "hint": "Press the combination to open the C4ISR panel; changes apply at once. Web and desktop only.",
+    "recording": "Press a new combination… (Esc to cancel)",
+    "record": "Record",
+    "cancel": "Cancel",
+    "clear": "Clear",
+    "reset": "Reset to default",
+    "none": "Not set"
+  },
   "alertsSettings": {
     "chimeTitle": "Chime",
     "chime": "Chime when something new needs you",

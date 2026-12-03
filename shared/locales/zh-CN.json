@@ -3066,6 +3066,17 @@
     "looping": "原地打转",
     "stuck": "可能卡住"
   },
+  "shortcutSettings": {
+    "title": "快捷键",
+    "rowTitle": "打开面板",
+    "hint": "按下组合键即打开 C4ISR 面板，改动即时生效；仅在网页版与桌面版生效。",
+    "recording": "按下新的组合键…（Esc 取消）",
+    "record": "录制",
+    "cancel": "取消",
+    "clear": "清除",
+    "reset": "恢复默认",
+    "none": "未设置"
+  },
   "alertsSettings": {
     "chimeTitle": "提示音",
     "chime": "待我处理有新条目时响一声",

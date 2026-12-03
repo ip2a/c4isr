@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { useI18n } from "./i18n-client";
 import { t } from "../shared/text";
 import { Platform, StyleSheet, Text, View, type TextStyle } from "react-native";
@@ -8,6 +9,7 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { SidebarStatusRing } from "./sidebar-ring";
 import { attentionCount, useAttentionStore, useAttentionView, type AttentionStores } from "./use-attention";
 import { useAgentActivity } from "./use-agent-activity";
+import { bindOpenShortcut } from "./open-shortcut";
 
 // The eager sidebar owns only these two palette shades, never the full UI kit.
 function darkTheme(theme: PluginTheme) {
@@ -36,6 +38,10 @@ export function ObservatorySidebarItem({ theme, host, currentScreen, openScreen,
   // While the page is open its directory observation reports changes; the badge follows them at once.
   // 1s debounce (default 3s): the badge is the sidebar's first impression; the RPC short-circuits on an unchanged revision.
   useAgentActivity(() => { void store.refresh(); }, 1_000);
+  // 全局「打开面板」快捷键（better-paseo bindTasksShortcut 移植）：侧栏项常驻挂载所以绑在这；ref 保回调最新。
+  const openRef = useRef<() => void>(() => {});
+  openRef.current = () => { void store.refresh(); openScreen({ screenId: "observatory" }); };
+  useEffect(() => bindOpenShortcut(() => openRef.current()), []);
   const count = attentionCount(view), state = view.state;
   const live = view.foreground !== false;
   // The counts share one gate: shown only while the last read is good, so 执行中 never shows stale either.

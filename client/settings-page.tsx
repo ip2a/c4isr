@@ -12,6 +12,7 @@ import { RecapSettingsSection } from "./recap-settings";
 import { HabitPreferencesSection, TagManagerSection } from "./habits-settings";
 import { TitleSettingsSection } from "./title-settings";
 import { BoardPreview } from "./settings-preview";
+import { OpenShortcutSection } from "./shortcut-settings";
 
 /**
  * 设置 tab (顶栏): 卡片网格，better-paseo 式整页。通栏只有预览和两张 AI 卡（标题提示词编辑、小结 runner 选择）；
@@ -58,5 +59,6 @@ export function SettingsPage({ theme, childCompletions, backgroundWorkspaces, re
     {row(<LanguageSettings />, displayCard)}
     {row(<HabitPreferencesSection theme={theme} />, <ChimeAlertsSection theme={theme} />)}
     {row(<TagManagerSection theme={theme} />, <SidebarLabelsSection theme={theme} />)}
+    {row(<OpenShortcutSection theme={theme} />, null)}
   </ScrollView>;
 }
