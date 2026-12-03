@@ -72,3 +72,17 @@ export function openPointLayer(node: unknown, point: WindowPoint, close: () => v
     if (element.matches?.(":popover-open")) element.hidePopover?.();
   };
 }
+
+type SyntheticKeyboardEvent = { key: string; code: string; bubbles: boolean; cancelable: boolean; altKey: boolean; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean };
+type KeyboardEventCtor = new (type: "keydown", init: SyntheticKeyboardEvent) => object;
+type DispatchingWindow = { dispatchEvent(event: object): boolean };
+
+/** 折叠/展开宿主侧边栏:SDK 没有切换 API,派发宿主自己的侧边栏快捷键(Mac=Cmd+B,其余=Ctrl+B),宿主 window 捕获监听接手——合成事件与真实按键走同一条管线(实测翻动一致)。非 web 或缺构造器的环境直接跳过。 */
+export function toggleHostSidebar(): void {
+  if (Platform.OS !== "web") return;
+  const ctor = (globalThis as { KeyboardEvent?: KeyboardEventCtor }).KeyboardEvent;
+  const win = (globalThis as { window?: DispatchingWindow }).window;
+  if (!ctor || !win) return;
+  const mac = /Mac|iPhone|iPad/.test((globalThis as { navigator?: { platform?: string } }).navigator?.platform ?? "");
+  win.dispatchEvent(new ctor("keydown", { key: "b", code: "KeyB", bubbles: true, cancelable: true, altKey: false, shiftKey: false, metaKey: mac, ctrlKey: !mac }));
+}

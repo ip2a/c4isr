@@ -51,7 +51,7 @@ import { SessionList, countRunningDescendants, groupTitles, type SessionItem } f
 import { SessionColumns, type SessionColumnsHandle, type SessionColumnsData } from "./session-columns";
 import { ContextMenu } from "./context-menu";
 import { useWorkflowAction, withWorkflow } from "./use-workflow-action";
-import type { WindowPoint } from "./web";
+import { toggleHostSidebar, type WindowPoint } from "./web";
 import { useRenameAgent } from "./use-rename";
 import { onTitleEvent, useTitleUpdate } from "./title-update";
 import { stopAgentRpc } from "../shared/stop";
@@ -106,6 +106,8 @@ const projectKey = (agent: AgentRecord) => agent.projectId || agent.projectRootP
 const checkoutKey = (agent: AgentRecord) => agent.worktreePath || agent.checkoutKind;
 /** A project leaves the running-projects bar this long after its last activity (still-running ones never age out). */
 const RUNNING_WINDOW_MS = 7 * 3_600_000;
+/** 级联筛选选项的单维度封顶数：超出部分折叠成「还有 N 项」。 */
+const CASCADE_CAP = 16;
 const filed = (agent: AgentRecord) => workflowLane(agent) === "holding";
 
 export function DashboardView({ theme, layout, host, navigation, workspaceId, initialAgentId, params, data, telemetry, telemetryError, background, analytics, analyticsLoading, analyticsError, workflowEntries, readReceipts, archiveOrigins, unreadMarks, readReceiptError, archiveMode: startArchives = false, onOpenSchedules, onRefresh, onAnalyticsVisible, onBackgroundWorkspaces }: DashboardProps & {
@@ -259,15 +261,42 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const scopeAgents = useMemo(() => loadedAgents.filter(agent => !workspaceId || agent.workspaceId === workspaceId), [loadedAgents, workspaceId]);
   const projectNames = useRef(new Map<string, string>());
   const projects = useMemo(() => { const found = new Map<string, { id: string; name: string; count: number }>(); for (const agent of scopeAgents) { const key = projectKey(agent); const entry = found.get(key) ?? { id: key, name: agent.projectName, count: 0 }; entry.count++; projectNames.current.set(key, agent.projectName); found.set(key, entry); } return [...found.values()].sort((a, b) => a.name.localeCompare(b.name)); }, [scopeAgents]);
-  const workspaces = useMemo(() => {
+  // 级联筛选选项（检出 / 工作区 / provider）：候选跟随其它已选维度——选了项目只列该项目里出现过的
+  // 检出与工作区，选了工作区再收窄检出；按最近活动排序、封顶 CASCADE_CAP（超出给「还有 N 项」提示），
+  // 当前已选值保证始终在列表里。项目表保持全局（顶栏项目表共用，见 scopeAgents 注释）。
+  const cascadePool = useCallback((except: "workspace" | "checkout" | "provider") => agents.filter(a =>
+    (!workspaceId || a.workspaceId === workspaceId) &&
+    (project === "all" || projectKey(a) === project) &&
+    (except === "workspace" || workspace === "all" || a.workspaceId === workspace) &&
+    (except === "checkout" || checkout === "all" || checkoutKey(a) === checkout) &&
+    (except === "provider" || provider === "all" || a.provider === provider)), [agents, workspaceId, project, workspace, checkout, provider]);
+  const [workspaces, moreWorkspaces] = useMemo(() => {
     const found = new Map<string, { name: string; folder: string }>();
     for (const agent of agents) if (agent.workspaceId && !found.has(agent.workspaceId)) { const folder = agent.cwd?.split("/").filter(Boolean).pop() || t("coreDashboard.workspace"); found.set(agent.workspaceId, { name: agent.workspaceName || folder, folder }); }
     const repeated = new Set([...found.values()].map(item => item.name).filter((name, index, names) => names.indexOf(name) !== index));
+    const label = (id: string) => { const item = found.get(id); return item ? (repeated.has(item.name) ? t("coreDashboard.message", { value1: item.name, value2: item.folder }) : item.name) : id; };
+    const at = new Map<string, number>();
+    for (const agent of cascadePool("workspace")) if (agent.workspaceId) at.set(agent.workspaceId, Math.max(at.get(agent.workspaceId) ?? 0, historyActivityTimestamp(agent) ?? 0));
+    const ranked = [...at.entries()].sort((x, y) => y[1] - x[1] || label(x[0]).localeCompare(label(y[0]))).map(([id]) => [id, label(id)] as const);
+    const visible = ranked.slice(0, CASCADE_CAP);
     // Workspaces may share a title; the folder tells them apart.
-    return [...found.entries()].map(([id, item]) => [id, repeated.has(item.name) ? t("coreDashboard.message", { value1: item.name, value2: item.folder }) : item.name] as const).sort((a, b) => a[1].localeCompare(b[1]));
-  }, [agents]);
-  const checkouts = useMemo(() => [...new Map(agents.map(a => [checkoutKey(a), checkoutName(a)] as const)).entries()].sort((a, b) => a[1].localeCompare(b[1])), [agents]);
-  const providers = useMemo(() => [...new Set(agents.map(a => a.provider))].sort(), [agents]);
+    if (workspace !== "all" && !visible.some(([id]) => id === workspace)) visible.push([workspace, label(workspace)]);
+    return [visible, Math.max(0, ranked.length - CASCADE_CAP)] as const;
+  }, [agents, cascadePool, workspace]);
+  const [checkouts, moreCheckouts] = useMemo(() => {
+    const at = new Map<string, { label: string; at: number }>();
+    for (const agent of cascadePool("checkout")) { const id = checkoutKey(agent); const stamp = historyActivityTimestamp(agent) ?? 0; const cur = at.get(id); if (cur) cur.at = Math.max(cur.at, stamp); else at.set(id, { label: checkoutName(agent), at: stamp }); }
+    const ranked = [...at.entries()].sort((x, y) => y[1].at - x[1].at || x[1].label.localeCompare(y[1].label)).map(([id, v]) => [id, v.label] as const);
+    const visible = ranked.slice(0, CASCADE_CAP);
+    if (checkout !== "all" && !visible.some(([id]) => id === checkout)) { const sel = agents.find(a => checkoutKey(a) === checkout); if (sel) visible.push([checkout, checkoutName(sel)]); }
+    return [visible, Math.max(0, ranked.length - CASCADE_CAP)] as const;
+  }, [agents, cascadePool, checkout]);
+  const [providers, moreProviders] = useMemo(() => {
+    const ranked = [...new Set(cascadePool("provider").map(a => a.provider))].sort((a, b) => a.localeCompare(b));
+    const visible = ranked.slice(0, CASCADE_CAP);
+    if (provider !== "all" && !visible.includes(provider)) visible.push(provider);
+    return [visible, Math.max(0, ranked.length - CASCADE_CAP)] as const;
+  }, [cascadePool, provider]);
   const snoozedAt = useCallback((agent: AgentRecord) => isCompletionSnoozed(agent, snoozes, filterNow), [snoozes, filterNow]);
   // Host-wide settings (shared with the sidebar badge): child Agents' results count only when asked to (opus-F15).
   const settings = preferences.snapshot?.settings ?? defaultObservatorySettings;
@@ -628,6 +657,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       {chrome ? veryNarrow ? <>
         <Toolbar theme={theme} border={false}>{tabsRow}</Toolbar>
         <Toolbar theme={theme}><Spacer />{searchControls}{syncBadge}
+          <IconButton theme={theme} icon="PanelLeft" label={t("coreDashboard.toggleSidebar")} onPress={toggleHostSidebar} />
           <IconButton theme={theme} icon="Ellipsis" label={t("coreDashboard.moreActions")} onPress={() => setMenuOpen(true)} />
         </Toolbar>
       </> : <Toolbar theme={theme}>
@@ -635,6 +665,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
         <Spacer />
         {searchControls}
         {syncBadge}
+        <IconButton theme={theme} icon="PanelLeft" label={t("coreDashboard.toggleSidebar")} onPress={toggleHostSidebar} />
         <IconButton theme={theme} icon="Ellipsis" label={t("coreDashboard.moreActions")} onPress={() => setMenuOpen(true)} />
       </Toolbar> : null}
       {searching ? <View style={{ paddingHorizontal: space.md, paddingTop: space.sm }}><SearchField theme={theme} value={query} onChangeText={setQuery} placeholder={t("coreDashboard.searchTasksProjectsOrBranches")} accessibilityLabel={t("coreDashboard.searchSessions")} autoFocus={!query} grow={false} /></View> : null}
@@ -718,7 +749,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       ]} />;
     })()}
     {rename.sheet(theme)}
-    <FilterSheet theme={theme} open={sheet === "filters"} onClose={() => setSheet(null)} archiveMode={archiveMode} compact={compact} state={filterState} projects={projects} checkouts={checkouts} workspaces={workspaces} providers={providers} showWorkspace={!workspaceId}
+    <FilterSheet theme={theme} open={sheet === "filters"} onClose={() => setSheet(null)} archiveMode={archiveMode} compact={compact} state={filterState} projects={projects} checkouts={checkouts} workspaces={workspaces} providers={providers} moreWorkspaces={moreWorkspaces} moreCheckouts={moreCheckouts} moreProviders={moreProviders} showWorkspace={!workspaceId}
       onChange={changeFilters} onReset={() => { resetFilters(); resetScope(); }} savedViews={savedViews} canSave={preferences.ready} loadStatusCounts={loadStatusCounts}
       onSaveView={name => preferences.mutate({ saveView: { name, view: withScroll(currentView) } }).then(() => { toast.show(t("coreDashboard.viewSaved"), { variant: "success" }); })}
       onApplyView={saved => applyView(saved.view)} onDeleteView={saved => { void preferences.mutate({ deleteSavedViewId: saved.id }).catch(() => {}); }} />
