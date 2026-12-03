@@ -32,9 +32,10 @@ export const titleUpdateStateSchema = z.discriminatedUnion("state", [
 ]);
 export type TitleUpdateState = z.output<typeof titleUpdateStateSchema>;
 
-/** Jobs outlive the menu and fit the host's 30-second RPC limit: `start` returns at once, `status` polls. */
+/** Jobs outlive the menu and fit the host's 30-second RPC limit: `start` returns at once, `status` polls.
+ *  `manual` marks a user-initiated job: apply mode's placeholder guard only protects the auto path. */
 export const titleUpdateRpc = defineRpc({
   name: "observatory.title.update",
-  input: z.object({ agentId: z.string().min(1).max(256), action: z.enum(["start", "status"]), mode: z.enum(["apply", "preview"]).default("apply") }),
+  input: z.object({ agentId: z.string().min(1).max(256), action: z.enum(["start", "status"]), mode: z.enum(["apply", "preview"]).default("apply"), manual: z.boolean().default(false) }),
   output: titleUpdateStateSchema,
 });

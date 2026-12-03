@@ -51,7 +51,7 @@ import { SessionList, countRunningDescendants, groupTitles, type SessionItem } f
 import { SessionColumns, type SessionColumnsHandle, type SessionColumnsData } from "./session-columns";
 import { ContextMenu } from "./context-menu";
 import { useWorkflowAction, withWorkflow } from "./use-workflow-action";
-import type { WindowPoint } from "./web";
+import { toggleHostSidebar, type WindowPoint } from "./web";
 import { useRenameAgent } from "./use-rename";
 import { onTitleEvent, useTitleUpdate } from "./title-update";
 import { stopAgentRpc } from "../shared/stop";
@@ -657,6 +657,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       {chrome ? veryNarrow ? <>
         <Toolbar theme={theme} border={false}>{tabsRow}</Toolbar>
         <Toolbar theme={theme}><Spacer />{searchControls}{syncBadge}
+          <IconButton theme={theme} icon="PanelLeft" label={t("coreDashboard.toggleSidebar")} onPress={toggleHostSidebar} />
           <IconButton theme={theme} icon="Ellipsis" label={t("coreDashboard.moreActions")} onPress={() => setMenuOpen(true)} />
         </Toolbar>
       </> : <Toolbar theme={theme}>
@@ -664,6 +665,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
         <Spacer />
         {searchControls}
         {syncBadge}
+        <IconButton theme={theme} icon="PanelLeft" label={t("coreDashboard.toggleSidebar")} onPress={toggleHostSidebar} />
         <IconButton theme={theme} icon="Ellipsis" label={t("coreDashboard.moreActions")} onPress={() => setMenuOpen(true)} />
       </Toolbar> : null}
       {searching ? <View style={{ paddingHorizontal: space.md, paddingTop: space.sm }}><SearchField theme={theme} value={query} onChangeText={setQuery} placeholder={t("coreDashboard.searchTasksProjectsOrBranches")} accessibilityLabel={t("coreDashboard.searchSessions")} autoFocus={!query} grow={false} /></View> : null}

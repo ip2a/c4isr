@@ -208,7 +208,8 @@
     "parentOnHost": "在 {host} 上，用 Paseo 打开",
     "anotherHost": "另一台主机",
     "parentHost": "上级 Agent 所在主机",
-    "markUnread": "标为未读"
+    "markUnread": "标为未读",
+    "aiTitleStartFailed": "AI 生成标题启动失败，请重试"
   },
   "coreAgentDigest": {
     "modelTimeShare": "{fraction} 的时间模型在思考和写回复。",
@@ -554,6 +555,7 @@
     "searchSessions": "搜索会话",
     "search": "搜索",
     "moreActions": "更多操作",
+    "toggleSidebar": "折叠/展开侧边栏",
     "needsAttention": "待我处理",
     "running": "执行中",
     "unread": "未读",

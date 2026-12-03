@@ -170,7 +170,7 @@ export class InsightRunnerRegistry {
       .sort((a, b) => a.rank - b.rank || a.read - b.read || a.index - b.index)[0]?.entry;
     return choice ? { kind: "provider", provider: choice.provider, model: null, thinkingOptionId: null } : null;
   }
-  async resolve(runner: InsightRunner): Promise<InsightRunnerPlan> {
+  async resolve(runner: InsightRunner, opts?: { allowUnverified?: boolean }): Promise<InsightRunnerPlan> {
     if (runner.kind === "auto") {
       const chosen = await this.autoRunner();
       if (!chosen) throw new Error(NO_RUNNER_ERROR);
@@ -182,7 +182,11 @@ export class InsightRunnerRegistry {
     if (runner.kind === "profile" && !profile) throw new Error(t("serverInsightRunner.m015"));
     const provider = runner.kind === "provider" ? runner.provider : profile!.provider;
     const entry = catalog.entries.find(candidate => candidate.provider === provider);
-    const reason = this.unavailable(entry); if (reason || !entry) throw new Error(t("serverInsightRunner.m016", { reason: reason }));
+    const reason = this.unavailable(entry); if (reason || !entry) {
+      // 生成标题这类读自己对话的助手允许跑在未验证模式上（无 tools 提示 + 一次性中性工作区 + 用完归档），
+      // 只有 provider 真的不可用（停用/出错）才拒绝；无模式/模式不安全则落到 provider 默认模式。
+      if (!opts?.allowUnverified || reason === t("serverInsightRunner.m013") || reason === t("serverInsightRunner.m014") || !entry) throw new Error(t("serverInsightRunner.m016", { reason: reason }));
+    }
     // No model chosen: the provider's default (or first) one; a provider that lists none runs as "<provider>/default".
     const modelId = (runner.kind === "provider" ? runner.model : profile?.model) ?? defaultModelOf(entry.models);
     const model = entry.models.find(candidate => candidate.id === modelId);
@@ -220,10 +224,11 @@ export class InsightRunnerRegistry {
 export interface InsightRunnerParent { id: string; cwd: string | null; workspaceId: string | null; archived: boolean; title: string }
 export interface InsightRunnerTimers { set(callback: () => void, delayMs: number): unknown; clear(timer: unknown): void }
 export interface PaseoStructuredRunOptions<T> {
-  paseo: PaseoApi; plan: InsightRunnerPlan; parent: InsightRunnerParent; jobId: string; prompt: string; systemPrompt: string;
-  schema: z.ZodType; parse: (text: string) => T; signal: AbortSignal; title?: string;
+  paseo: PaseoApi; plan: InsightRunnerPlan; parent: InsightRunnerParent; jobId: string; prompt: string; systemPrompt: string;  schema: z.ZodType; parse: (text: string) => T; signal: AbortSignal; title?: string;
   onSession?: (runner: InsightRunnerInfo) => void | Promise<void>; onRetry?: () => void | Promise<void>; onCleanupError?: (error: Error) => void;
   now?: () => number; timeoutMs?: number; timers?: InsightRunnerTimers;
+  /** 生成标题用：读自己对话的一次性助手，允许无验证模式（provider 默认模式）跑；洞察读不可信转录，不开这个口。 */
+  allowUnverifiedMode?: boolean;
 }
 export interface PaseoStructuredResult<T> { value: T; usage: InsightJob["usage"]; runner: InsightRunnerInfo }
 const defaultTimers: InsightRunnerTimers = { set(callback, delay) { const timer = setTimeout(callback, delay); timer.unref(); return timer; }, clear(timer) { clearTimeout(timer as ReturnType<typeof setTimeout>); } };
@@ -242,8 +247,9 @@ function snapshotUsage(snapshot: PaseoAgent | null): InsightJob["usage"] {
 export async function runPaseoStructured<T>(options: PaseoStructuredRunOptions<T>): Promise<PaseoStructuredResult<T>> {
   const { paseo, plan, parent, signal } = options;
   if (plan.info.kind === "grok" || plan.info.kind === "auto" || !plan.info.provider) throw new Error(t("serverInsightRunner.m022"));
-  // Never create a helper whose mode is not pinned to a verified restricted one: without a mode it would inherit the analysed Agent's.
-  if (!plan.info.modeId || (plan.access !== "read" && plan.access !== "ask")) throw new Error(UNVERIFIED_MODE_ERROR);
+  // Never create a helper whose mode is not pinned to a verified restricted one: without a mode it would inherit the
+  // analysed Agent's. Title helpers opt out (own conversation, no-tools prompt, scratch workspace, archived after).
+  if (!options.allowUnverifiedMode && (!plan.info.modeId || (plan.access !== "read" && plan.access !== "ask"))) throw new Error(UNVERIFIED_MODE_ERROR);
   if (signal.aborted) throw new Error(t("serverInsightRunner.m023"));
   const now = options.now ?? Date.now, timeoutMs = options.timeoutMs ?? 20 * 60_000, deadline = now() + timeoutMs, timers = options.timers ?? defaultTimers;
   let handle: PaseoAgentHandle | undefined, terminated: Error | undefined, denials = 0;
@@ -278,7 +284,7 @@ export async function runPaseoStructured<T>(options: PaseoStructuredRunOptions<T
   try {
     remaining();
     const config: PaseoAgentCreateOptions["config"] = { provider: providerModelId(plan.info.provider, plan.info.model),
-      modeId: plan.info.modeId, ...(plan.info.thinkingOptionId ? { thinkingOptionId: plan.info.thinkingOptionId } : {}), featureValues: filterInsightFeatures(plan.featureValues),
+      modeId: plan.info.modeId ?? undefined, ...(plan.info.thinkingOptionId ? { thinkingOptionId: plan.info.thinkingOptionId } : {}), featureValues: filterInsightFeatures(plan.featureValues),
       ...(plan.providerOptions ? { options: plan.providerOptions as NonNullable<PaseoAgentCreateOptions["config"]["options"]> } : {}), systemPrompt: options.systemPrompt };
     const common = { config, title: (options.title ?? t("serverInsightRunner.m033", { value1: parent.title })).slice(0, 60), prompt: options.prompt, outputSchema: z.toJSONSchema(options.schema), labels: { "observatory.role": "insight", "observatory.job": options.jobId } };
     let creation: Promise<PaseoAgentHandle>;

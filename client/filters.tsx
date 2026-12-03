@@ -251,7 +251,7 @@ export function RunningProjectsBar({ theme, projects, onSelectProject }: {
   const { colors } = theme;
   const run = hueColor(theme, "run");
   const warn = hueColor(theme, "warn");
-  const nameColor = hueColor(theme, "blue", "text");
+  const runningName = hueColor(theme, "blue", "text");
   const [open, setOpen] = useState<RunningAnchor | null>(null);
   const counts = useRef(new Map<string, View | null>());
   const toggle = (project: RunningProject, kind: MetricKind) => {
@@ -281,7 +281,7 @@ export function RunningProjectsBar({ theme, projects, onSelectProject }: {
       {projects.map(item => <View key={item.key} style={{ flexDirection: "row", alignItems: "center", gap: space.xs + 1, minHeight: control.sm }}>
         <Pressable accessibilityRole="link" accessibilityLabel={item.name} onPress={() => onSelectProject(item.key)} hitSlop={{ top: 6, bottom: 6 }}
           style={state => ({ maxWidth: 140, opacity: state.pressed ? 0.75 : 1 })}>
-          {(state) => <Text numberOfLines={1} style={{ color: nameColor, fontSize: fontSize.small, fontWeight: "500", textDecorationLine: (state as { hovered?: boolean }).hovered ? "underline" : "none" }}>{item.name}</Text>}
+          {(state) => <Text numberOfLines={1} style={{ color: item.count > 0 ? runningName : colors.foreground, fontSize: fontSize.small, fontWeight: "500", textDecorationLine: (state as { hovered?: boolean }).hovered ? "underline" : "none" }}>{item.name}</Text>}
         </Pressable>
         {metric(item, "running", item.count, run, "info", <StatusGlyph theme={theme} phase="running" size={12} />, t("coreDashboard.running"))}
         {metric(item, "attention", item.attention, warn, "warning", <Icon name="Megaphone" size={12} color={warn} />, t("coreDashboard.needsAttention"))}

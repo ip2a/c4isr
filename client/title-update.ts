@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { useRpc } from "@getpaseo/plugin/client";
 import { titleUpdateRpc, type TitleUpdateState } from "../shared/title-generation";
+import { t } from "../shared/text";
 
 /**
  * AI 生成标题 client control (better-paseo 移植). Jobs live server-side and outlive menus, so the
@@ -61,7 +62,16 @@ export function useTitleUpdate(mode: "apply" | "preview", agentId: string | null
     cache.set(key, { state: "running" }); emit();
     running.add(key);
     if (!timer) timer = setInterval(tick, POLL_MS);
+    // 手动启动必须真正发出 start RPC（任务在 server 侧，轮询只读状态）；失败落 error 态让桥接 toast 报错，
+    // 不再悄无声息地回到 idle。
+    void call({ agentId, action: "start", mode, manual: true }).then(started => {
+      if (JSON.stringify(cache.get(key)) !== JSON.stringify(started)) { cache.set(key, started); emit(); }
+      if (started.state !== "running") running.delete(key);
+    }).catch(() => {
+      running.delete(key);
+      cache.set(key, { state: "error", error: t("coreAgentDetail.aiTitleStartFailed") }); emit();
+    });
     tick();
-  }, [mode, agentId]);
+  }, [call, mode, agentId]);
   return { state, start };
 }

@@ -223,7 +223,8 @@
     "parentOnHost": "On {host}, opens in Paseo",
     "anotherHost": "another host",
     "parentHost": "Parent agent's host",
-    "markUnread": "Mark unread"
+    "markUnread": "Mark unread",
+    "aiTitleStartFailed": "Could not start title generation"
   },
   "coreAgentDigest": {
     "modelTimeShare": "{fraction} of the time was spent thinking and writing replies.",
@@ -605,6 +606,7 @@
     "searchSessions": "Search sessions",
     "search": "Search",
     "moreActions": "More actions",
+    "toggleSidebar": "Toggle sidebar",
     "needsAttention": "Needs me",
     "running": "Running",
     "unread": "Unread",
