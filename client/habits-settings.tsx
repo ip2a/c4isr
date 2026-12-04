@@ -1,16 +1,13 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useRpc, useSettings } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/react-native";
-import { SettingsCard, SettingsInput, SettingsSection, SettingsSelect } from "@getpaseo/plugin/client/ui";
-import { useEffect, useRef, useState } from "react";
-import { Text, View } from "react-native";
+import { SettingsAction, SettingsCard, SettingsInput, SettingsSection, SettingsSelect, SettingsSwitch } from "@getpaseo/plugin/client/ui";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { HABITS_DEFAULTS, habitsSettings, type HabitsSettings, type WorkflowTag } from "../shared/habits";
 import { renameWorkflowTag } from "../shared/read-state";
 import { readReceiptQueryKey } from "./use-read-receipts";
 import { workflowTagLabel } from "../shared/workflow-tags";
-import { Button, IconButton, TextField, space } from "./kit";
-import { Switch } from "./ui";
 import { t } from "../shared/text";
 
 const useHabits = () => {
@@ -39,7 +36,7 @@ const useDebouncedWrites = () => {
  * `habits`, so every device shows the same thing (shared/habits.ts). Selects save at once; the quick-reply texts debounce,
  * since a keystroke is not an edit worth a write.
  */
-export function HabitPreferencesSection({ theme }: { theme: PluginTheme }) {
+export function HabitPreferencesSection({ theme: _theme }: { theme: PluginTheme }) {
   const { values, ready, save } = useHabits();
   const { drafts, write } = useDebouncedWrites();
   const replyField = (key: string, label: string, placeholder: string) =>
@@ -65,13 +62,8 @@ export function HabitPreferencesSection({ theme }: { theme: PluginTheme }) {
       <SettingsSelect label={t("habitsSettings.recentColumn")} hint={t("habitsSettings.recentColumnHint")} disabled={!ready}
         value={values.recentColumn ? "column" : "fold"} onValueChange={value => save({ recentColumn: value === "column" })}
         options={[{ value: "fold", label: t("habitsSettings.recentFold") }, { value: "column", label: t("habitsSettings.recentAsColumn") }]} />
-      <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
-        <View style={{ flex: 1 }}>
-          <Text style={{ fontSize: 14, fontWeight: "500" }}>{t("habitsSettings.openInNewTab")}</Text>
-          <Text style={{ fontSize: 12, opacity: 0.7, marginTop: 2 }}>{t("habitsSettings.openInNewTabHint")}</Text>
-        </View>
-        <Switch theme={theme} label={t("habitsSettings.openInNewTab")} value={values.openInNewTab} disabled={!ready} onChange={value => save({ openInNewTab: value })} />
-      </View>
+      <SettingsSwitch label={t("habitsSettings.openInNewTab")} hint={t("habitsSettings.openInNewTabHint")}
+        value={values.openInNewTab} disabled={!ready} onValueChange={value => save({ openInNewTab: value })} />
       <SettingsSelect label={t("habitsSettings.contextHigh")} hint={t("habitsSettings.contextHint")} disabled={!ready}
         value={String(values.contextHigh)} onValueChange={contextHigh => save({ contextHigh: Number(contextHigh) })}
         options={["80", "85", "90"].map(value => ({ value, label: `${value}%` }))} />
@@ -88,7 +80,7 @@ export function HabitPreferencesSection({ theme }: { theme: PluginTheme }) {
 
 /** 标签管理: renames debounce like the replies (a keystroke is not a rename). A committed rename rewrites the stored
 // entries via the rename RPC — tags are display text, so old sessions follow the new name. */
-export function TagManagerSection({ theme }: { theme: PluginTheme }) {
+export function TagManagerSection({ theme: _theme }: { theme: PluginTheme }) {
   const { values, ready, save } = useHabits();
   const { drafts: tagDrafts, write } = useDebouncedWrites();
   // Keeping workflowDefaultTag a member of the list is enforced here: deletion falls back to the first remaining tag.
@@ -98,6 +90,7 @@ export function TagManagerSection({ theme }: { theme: PluginTheme }) {
   };
   const toast = useToast(), cache = useQueryClient(), rename = useRpc(renameWorkflowTag);
   const [newTag, setNewTag] = useState("");
+  const [addKey, setAddKey] = useState(0);
   const commitRename = (index: number, oldName: string, text: string) => {
     const name = text.trim();
     if (!name || name === oldName) return;
@@ -108,28 +101,21 @@ export function TagManagerSection({ theme }: { theme: PluginTheme }) {
       .then(answer => { void cache.invalidateQueries({ queryKey: readReceiptQueryKey }); if (answer.renamed) toast.show(t("habitsSettings.tagRenamed", { value1: answer.renamed })); })
       .catch(error => toast.error(error instanceof Error ? error.message : t("coreDashboard.tryAgainLater")));
   };
-  const tagRow = (tag: WorkflowTag, index: number) =>
-    <View key={`${index}:${tag.name}`} style={{ flexDirection: "row", alignItems: "flex-end", gap: space.sm }}>
-      <View style={{ flex: 1 }}>
-        <SettingsInput label={t("habitsSettings.tagName")} initialValue={tagDrafts[index] ?? tag.name} disabled={!ready}
-          onChangeText={text => write(String(index), text, text => commitRename(index, tag.name, text))} />
-      </View>
-      <View style={{ paddingBottom: space.xs + 2, flexDirection: "row", alignItems: "center", gap: space.xs + 2 }}>
-        <Switch theme={theme} label={t("habitsSettings.tagPinned")} value={tag.pinned} disabled={!ready} onChange={value => setTags(values.workflowTags.map((item, i) => i === index ? { ...item, pinned: value } : item))} />
-        <IconButton theme={theme} icon="Trash2" label={t("habitsSettings.tagDelete")} onPress={() => setTags(values.workflowTags.filter((_, i) => i !== index))} disabled={!ready} />
-      </View>
-    </View>;
   return <SettingsSection title={t("habitsSettings.tagManager")} info={t("habitsSettings.tagManagerHint")}>
     <SettingsCard>
-      {values.workflowTags.map(tagRow)}
-      <View style={{ flexDirection: "row", alignItems: "flex-end", gap: space.sm }}>
-        <View style={{ flex: 1 }}>
-          <TextField theme={theme} label={t("workflowActions.addTag")} value={newTag} onChangeText={setNewTag} placeholder={t("workflowActions.tagPlaceholder")} />
-        </View>
-        <Button theme={theme} label={t("workflowActions.addTag")} variant="secondary"
-          disabled={!ready || !newTag.trim() || values.workflowTags.some(tag => tag.name === newTag.trim()) || values.workflowTags.length >= 16}
-          onPress={() => { const name = newTag.trim(); if (!name) return; setTags([...values.workflowTags, { name, pinned: false }]); setNewTag(""); }} />
-      </View>
+      {values.workflowTags.map((tag, index) => <Fragment key={`${index}:${tag.name}`}>
+        <SettingsInput label={t("habitsSettings.tagName")} initialValue={tagDrafts[index] ?? tag.name} disabled={!ready}
+          onChangeText={text => write(String(index), text, text => commitRename(index, tag.name, text))} />
+        <SettingsSwitch label={t("habitsSettings.tagPinned")} value={tag.pinned} disabled={!ready}
+          onValueChange={value => setTags(values.workflowTags.map((item, i) => i === index ? { ...item, pinned: value } : item))} />
+        <SettingsAction label={tag.name} actionLabel={t("habitsSettings.tagDelete")} disabled={!ready}
+          onPress={() => setTags(values.workflowTags.filter((_, i) => i !== index))} />
+      </Fragment>)}
+      <SettingsInput key={addKey} label={t("workflowActions.addTag")} placeholder={t("workflowActions.tagPlaceholder")} initialValue="" disabled={!ready}
+        onChangeText={setNewTag} />
+      <SettingsAction label={t("workflowActions.addTag")} actionLabel={t("workflowActions.addTag")}
+        disabled={!ready || !newTag.trim() || values.workflowTags.some(tag => tag.name === newTag.trim()) || values.workflowTags.length >= 16}
+        onPress={() => { const name = newTag.trim(); if (!name) return; setTags([...values.workflowTags, { name, pinned: false }]); setNewTag(""); setAddKey(key => key + 1); }} />
       <SettingsSelect label={t("habitsSettings.tagDefault")} hint={t("habitsSettings.tagDefaultHint")} disabled={!ready || !values.workflowTags.length}
         value={values.workflowDefaultTag} onValueChange={workflowDefaultTag => save({ workflowDefaultTag })}
         options={values.workflowTags.map(tag => ({ value: tag.name, label: `#${workflowTagLabel(tag.name)}` }))} />
