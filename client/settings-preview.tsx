@@ -1,18 +1,18 @@
 import { useSettings } from "@getpaseo/plugin/client";
+import { SettingsCard, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch } from "@getpaseo/plugin/client/ui";
 import { useMemo, useState } from "react";
-import { Pressable, Text, View } from "react-native";
-import { Icon } from "@getpaseo/plugin/client/react-native";
+import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { HABITS_DEFAULTS, habitsSettings, type CardFields, type HabitsSettings } from "../shared/habits";
 import { buildDashboardRows, dashboardColumns, groupDashboardRows, needsAttention, type DashboardRow } from "../shared/dashboard-model";
 import { t } from "../shared/text";
-import { Segmented, fontSize, hairline, radius, space, toneColor, webTransition } from "./kit";
+import { hairline, radius, space } from "./kit";
 import { SessionColumns, type SessionColumnsData } from "./session-columns";
 import { groupTitles, SessionList, type SessionItem } from "./session-list";
 import { sampleAgents } from "./sample-agents";
 
-/** 卡片字段 chips（better-paseo FieldChip 对应物）：preview 下方一排开关，点即写宿主设置，真卡片同步隐藏。 */
-const FIELD_CHIPS: { key: keyof CardFields; label: string }[] = [
+/** 卡片字段 switches：preview 下方一排开关，点即写宿主设置，真卡片同步隐藏。 */
+const FIELD_SWITCHES: { key: keyof CardFields; label: string }[] = [
   { key: "path", label: t("settingsPreview.fieldPath") },
   { key: "recap", label: t("settingsPreview.fieldRecap") },
   { key: "meta", label: t("settingsPreview.fieldMeta") },
@@ -23,22 +23,10 @@ const FIELD_CHIPS: { key: keyof CardFields; label: string }[] = [
   { key: "delegated", label: t("settingsPreview.fieldDelegated") },
 ];
 
-function FieldChip({ theme, label, on, onToggle }: { theme: PluginTheme; label: string; on: boolean; onToggle: () => void }) {
-  const { colors } = theme;
-  const accent = toneColor(theme, "accent");
-  return <Pressable accessibilityRole="button" accessibilityState={{ selected: on }} onPress={onToggle}
-    style={state => ({ flexDirection: "row", alignItems: "center", gap: 4, height: 24, paddingHorizontal: space.xs + 2, borderRadius: radius.full,
-      borderWidth: hairline, borderColor: on ? toneColor(theme, "accent", "line") : colors.border,
-      backgroundColor: on ? toneColor(theme, "accent", "soft") : "transparent", opacity: (state as { pressed?: boolean }).pressed ? 0.6 : 1, ...webTransition })}>
-    {on ? <Icon name="Check" size={11} color={accent} /> : null}
-    <Text style={{ color: on ? accent : colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: on ? "600" : "400" }}>{label}</Text>
-  </Pressable>;
-}
-
 /**
  * 设置页的看板预览（better-paseo PreviewCard / TasksBoardPreview 移植）：真组件、假数据——示例 Agent 走真实
  * 管线（buildDashboardRows → 泳道分组 → SessionColumns / SessionList），时间在挂载时冻结，回调全是空操作，
- * 不接任何数据源。双列/单列开关是本地状态（竞品的桌面/手机切换）；使用习惯（第三列、折叠条数、树/列表、
+ * 不接任何数据源。双列/单列开关与卡片字段用宿主 Settings*；使用习惯（第三列、折叠条数、树/列表、
  * 卡片字段）从宿主设置实时读——改同一页下面的选项，预览立即生效。
  */
 export function BoardPreview({ theme }: { theme: PluginTheme }) {
@@ -69,26 +57,24 @@ export function BoardPreview({ theme }: { theme: PluginTheme }) {
     if (settings.status !== "ready") return;
     void settings.save({ ...settings.values, cardFields: { ...habits.cardFields, [key]: !habits.cardFields[key] } }, settings.revision);
   };
-  return <View style={{ borderRadius: radius.md, borderWidth: hairline, borderColor: colors.border, backgroundColor: colors.surface1, gap: space.md, padding: space.md }}>
-    <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text style={{ color: colors.foreground, fontSize: fontSize.body, fontWeight: "500" }}>{t("settingsPreview.title")}</Text>
-        <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, lineHeight: 17 }}>{t("settingsPreview.hint")}</Text>
-      </View>
-      <Segmented theme={theme} value={form} onChange={setForm} size="sm" accessibilityLabel={t("settingsPreview.title")}
+  return <SettingsSection title={t("settingsPreview.title")} info={t("settingsPreview.hint")}>
+    <SettingsCard>
+      <SettingsSelect label={t("settingsPreview.title")} value={form}
+        onValueChange={next => setForm(next === "list" ? "list" : "columns")}
         options={[{ value: "columns", label: t("settingsPreview.columns") }, { value: "list", label: t("settingsPreview.list") }]} />
-    </View>
-    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.xs }}>
-      <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, marginRight: space.xxs }}>{t("settingsPreview.cardFields")}</Text>
-      {FIELD_CHIPS.map(field => <FieldChip key={field.key} theme={theme} label={field.label} on={habits.cardFields[field.key]} onToggle={() => toggleField(field.key)} />)}
-    </View>
-    <View style={{ height: 460, borderRadius: radius.sm, borderWidth: hairline, borderColor: colors.border, backgroundColor: colors.surface0, overflow: "hidden" }}>
-      {form === "columns"
-        ? <SessionColumns theme={theme} columns={data.columns} filtered={false} resetKey="preview" now={now} selectedId={null} expanded={new Set<string>()}
-            signals={new Map()} marked={new Set<string>()} fields={habits.cardFields} recentColumn={habits.recentColumn} recentLimit={habits.recentThreads} ready
-            onToggle={noop} onSelect={noop} />
-        : <SessionList items={data.items} theme={theme} compact={false} selectedId={null} expanded={new Set<string>()} now={now} signals={new Map()} fields={habits.cardFields} empty=""
-            onToggle={noop} onSelect={noop} />}
-    </View>
-  </View>;
+      <SettingsRow label={t("settingsPreview.cardFields")} />
+      {FIELD_SWITCHES.map(field => <SettingsSwitch key={field.key} label={field.label} value={habits.cardFields[field.key]}
+        disabled={settings.status !== "ready"} onValueChange={() => toggleField(field.key)} />)}
+      <SettingsRow label={form === "columns" ? t("settingsPreview.columns") : t("settingsPreview.list")}>
+        <View style={{ height: 460, width: "100%", borderRadius: radius.sm, borderWidth: hairline, borderColor: colors.border, backgroundColor: colors.surface0, overflow: "hidden", marginTop: space.xs }}>
+          {form === "columns"
+            ? <SessionColumns theme={theme} columns={data.columns} filtered={false} resetKey="preview" now={now} selectedId={null} expanded={new Set<string>()}
+                signals={new Map()} marked={new Set<string>()} fields={habits.cardFields} recentColumn={habits.recentColumn} recentLimit={habits.recentThreads} ready
+                onToggle={noop} onSelect={noop} />
+            : <SessionList items={data.items} theme={theme} compact={false} selectedId={null} expanded={new Set<string>()} now={now} signals={new Map()} fields={habits.cardFields} empty=""
+                onToggle={noop} onSelect={noop} />}
+        </View>
+      </SettingsRow>
+    </SettingsCard>
+  </SettingsSection>;
 }
