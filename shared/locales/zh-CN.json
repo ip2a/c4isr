@@ -542,6 +542,7 @@
     "sessions2": "会话",
     "archivedTab": "归档",
     "todosTab": "待办",
+    "lineageTab": "血脉",
     "dashboard": "看板",
     "tokens": "Token",
     "details": "明细",
@@ -1005,6 +1006,13 @@
     "reportHistory": "{state} · {time}",
     "newActivityTurns": "报告之后又有 {count} 轮新执行，结论只针对当时的证据",
     "newActivity": "报告之后又有新执行，结论只针对当时的证据"
+  },
+  "coreLineage": {
+    "empty": "还没有会话之间的血缘",
+    "emptyHint": "分叉会话或委派子代理后，这里会画出它们从哪里来。",
+    "sessions": "共 {count} 个会话",
+    "child": "子代理",
+    "fork": "分支"
   },
   "coreLiveRate": {
     "minuteSummary": "{time} 这一分钟 · {rate} · {calls} 次调用",

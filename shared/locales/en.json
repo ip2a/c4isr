@@ -593,6 +593,7 @@
     "sessions2": "Sessions",
     "archivedTab": "Archive",
     "todosTab": "Todos",
+    "lineageTab": "Lineage",
     "dashboard": "Dashboard",
     "tokens": "Tokens",
     "details": "Details",
@@ -1086,6 +1087,13 @@
       "other": "There have been {count} new turns since this report. Its conclusions apply only to the evidence available then"
     },
     "newActivity": "There has been new execution since this report. Its conclusions apply only to the evidence available then"
+  },
+  "coreLineage": {
+    "empty": "No lineage between sessions yet",
+    "emptyHint": "Fork a session or delegate subagents and their connections will appear here.",
+    "sessions": "{count} sessions",
+    "child": "Subagent",
+    "fork": "Fork"
   },
   "coreLiveRate": {
     "minuteSummary": "{time} this minute · {rate} · {calls} calls",

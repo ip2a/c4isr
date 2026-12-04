@@ -46,7 +46,9 @@ export function registerForkSend(server: PluginServerContext, bridge: Pick<Provi
     } else {
       config = { provider: providerModelId(agent.provider, agent.model), ...(agent.currentModeId ? { modeId: agent.currentModeId } : {}), ...(agent.thinkingOptionId ? { thinkingOptionId: agent.thinkingOptionId } : {}) };
     }
-    const create = { config, title, prompt: text, attachments: [attachment] };
+    // 血脉 label: the fork is a new session, so its lineage is the plugin's own label — a native
+    // `paseo.parent-agent-id` would also mark it a delegated child and cost it the reply box (result-view canCompose).
+    const create = { config, title, prompt: text, attachments: [attachment], labels: { "c4isr.fork-source": agentId } };
     try {
       const handle = agent.workspaceId
         ? await paseo.workspaces.ref(agent.workspaceId).agents.create(create)
