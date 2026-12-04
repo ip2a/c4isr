@@ -487,7 +487,9 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const detailNavRef = useRef(false);
   useEffect(() => { detailNavRef.current = false; setDetailNav(false); }, [selectedId, tab]);
   const selectionRef = useRef<{ id: string | null; open: boolean; sessions: boolean }>({ id: null, open: false, sessions: true });
-  selectionRef.current = { id: selectedId, open: !!sheet || menuOpen || !!cardMenu, sessions: (tab === "agents" || tab === "archives") && !compact };
+  // open 的 cardMenu 用 .at 判：菜单关掉后 cardMenu 故意残留（WorkflowCardMenu 注释：保住 tag 编辑器），
+  // 但 point 已是 null——若按整个对象判真，右键一次之后 selectionRef.open 永远 true，键盘导航全死。
+  selectionRef.current = { id: selectedId, open: !!sheet || menuOpen || !!cardMenu?.at, sessions: (tab === "agents" || tab === "archives") && !compact };
   const applyRef = useRef<(id: string) => void>(() => {});
   applyRef.current = (id: string) => {
     selectRow(id);
@@ -522,6 +524,9 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       if (event.defaultPrevented || event.isComposing) return;
       const now = selectionRef.current;
       if (!now.sessions || now.open) return; // 筛选/菜单弹着时键盘归它们
+      // 宿主 Modal（改名/定时发送/tag 编辑，host 渲染 role=dialog）开着时键盘全归它——
+      // 这些 Modal 不在 selectionRef.open 的账上，不挡住的话 Esc 会被下面的退环分支吃掉。
+      if (doc.querySelector('[role="dialog"]')) return;
       const active = doc.activeElement;
       // 抽屉回复框是导航的常驻焦点（autoFocus）：空框方向键归看板、非空归光标（写一半要用 ↑↓ 改字）、
       // Esc 先退出输入回到看板；其他输入框/按钮（搜索/改名，用户主动聚焦）一律让路。

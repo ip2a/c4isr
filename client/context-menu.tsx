@@ -8,8 +8,8 @@ import { fontSize, hairline, radius, space, type MenuAction, toneColor } from ".
 /** Right-click menus sit at the pointer (web Popover API, like the reference tasks board) instead
  *  of the centered overflow dialog. Web-only by construction: only bindContextMenu opens it, and
  *  that no-ops off the web. Rows mirror ActionMenu's. */
-type WebDocument = { addEventListener(type: "keydown", listener: (event: WebKeyEvent) => void): void; removeEventListener(type: "keydown", listener: (event: WebKeyEvent) => void): void };
-type WebKeyEvent = { key?: string; defaultPrevented?: boolean; target?: { tagName?: string } | null; preventDefault?(): void };
+type WebDocument = { addEventListener(type: "keydown", listener: (event: WebKeyEvent) => void, options?: { capture?: boolean }): void; removeEventListener(type: "keydown", listener: (event: WebKeyEvent) => void, options?: { capture?: boolean }): void };
+type WebKeyEvent = { key?: string; isComposing?: boolean; defaultPrevented?: boolean; target?: { tagName?: string } | null; preventDefault?(): void; stopImmediatePropagation?(): void };
 
 export function ContextMenu({ theme, point, onClose, actions }: { theme: PluginTheme; point: WindowPoint; onClose: () => void; actions: readonly MenuAction[] }) {
   const { colors } = theme;
@@ -21,24 +21,25 @@ export function ContextMenu({ theme, point, onClose, actions }: { theme: PluginT
   // Re-run per open: each right click makes a fresh point object, so a menu dismissed by the
   // browser (Escape/light-dismiss) reopens even at the same coordinates.
   useLayoutEffect(() => openPointLayer(anchor.current, point, () => closeRef.current()), [point]);
-  // Menu-row shortcuts (Enter opens, letters fire their row) while the menu is open. Typing into
-  // an input never reaches here; Escape stays the Popover's own close.
+  // Menu-row shortcuts (Enter opens, letters fire their row) while the menu is open. Bound at the
+  // capture phase: the reply box holds resident focus and RN-web TextInput stops propagation at the
+  // element level, so the bubble-phase document listener never saw those keys — letters fired the
+  // menu instead of landing in the box behind it. Escape stays the Popover's own close.
   useEffect(() => {
     const document = (globalThis as { document?: WebDocument }).document;
     if (!document) return;
     const onKey = (event: WebKeyEvent) => {
-      if (event.defaultPrevented) return;
-      const tag = event.target?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      if (event.defaultPrevented || event.isComposing) return;
       const pressed = event.key === "Enter" ? "Enter" : event.key?.length === 1 ? event.key.toLowerCase() : null;
       const hit = pressed ? actions.find(action => action.shortcut === pressed && !action.disabled) : null;
       if (!hit) return;
       event.preventDefault?.();
+      event.stopImmediatePropagation?.();
       closeRef.current();
       hit.onPress();
     };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey, { capture: true });
+    return () => document.removeEventListener("keydown", onKey, { capture: true });
   }, [actions]);
   const onLayout = (event: LayoutChangeEvent) => setSize({ w: event.nativeEvent.layout.width, h: event.nativeEvent.layout.height });
   // Flip left/up when the menu would leave the window (reference menu-model's edge rule, simplified to one menu).
