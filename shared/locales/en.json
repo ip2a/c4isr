@@ -3409,11 +3409,11 @@
     "collapseRunners": "Hide",
     "runnerSaved": "Summaries will be written by {runner}",
     "runnerModel": "{provider} · {model}",
-    "grokDetail": "Low reasoning effort by default: quick and light. No tools; its session and search-index record are deleted afterwards",
-    "defaultBadge": "Default",
-    "providerNote": "With a profile or another model, each summary starts a temporary read-only sub-agent in the agent's workspace and archives it when done; usage counts against that account. An agent gets at most one such summary every 30 minutes, for its latest turn, and shows its old summary as Old meanwhile. The archived sub-agents and their session records in the host and the provider stay in the workspace and add up; the plugin cannot delete them. The Grok CLI leaves none.",
-    "problemGrok": "Grok CLI not found (it must be installed and signed in), so summaries are paused. You can choose a profile or another model.",
-    "problemRunner": "The chosen model can't run right now, so summaries are paused: {reason}",
+    "runnerFollow": "Follow the card's session",
+    "runnerHint": "Following the card's session uses the card Agent's provider and model; a configured Agent is always used instead",
+    "providerNote": "With a configured Agent, each summary starts a temporary read-only sub-agent in the session's workspace and archives it when done; usage counts against that account. An agent gets at most one such summary every 30 minutes, for its latest turn, and shows its old summary as Old meanwhile.",
+    "problemGrok": "No usable writer, so summaries are paused. Check the card session's model, or pick a configured Agent.",
+    "problemRunner": "The chosen Agent can't run right now, so summaries are paused: {reason}",
     "problemBackoff": "The last summary failed. Paused until {time}, then it tries again",
     "lastWritten": "Last written {when}",
     "runnersFailed": "Couldn't load the available models: {error}",
@@ -3489,6 +3489,7 @@
     "replyKeepGoingHold": "It says what it will do next — \"hold\"",
     "tagManager": "Workflow tags",
     "tagManagerHint": "Hold-and-shelve files the default tag; pinned tags are one tap in a session's Edit tags; renames rewrite sessions carrying the tag",
+    "tagManagerSummary": "{count} tags · default #{default}",
     "tagName": "Tag name",
     "tagPinned": "Pinned",
     "tagDelete": "Delete tag",
@@ -3536,10 +3537,17 @@
     "disableThinkingHint": "The helper runs at the lowest thinking tier (or none): faster and cheaper",
     "prompt": "Generation prompt",
     "promptHint": "The instruction the helper follows; the conversation is appended as JSON",
+    "editPrompt": "Edit",
     "resetPrompt": "Reset to default",
     "helperNote": "Generation runs a restricted helper session in a neutral directory and archives it afterwards.",
     "runnerLabel": "Who generates titles",
     "runnerFollow": "Follow the card's session",
     "runnerHint": "Following the card's session uses the card Agent's provider and model; a configured Agent is always used instead"
+  },
+  "settingsReset": {
+    "title": "Restore default settings",
+    "hint": "Resets everything to factory values: habits, workflow tags, alerts and sidebar labels, AI titles (incl. prompt), recaps, language (back to follow system), shortcuts, this device's mute. The page reloads afterwards",
+    "confirm": "Restore all settings to defaults? Language returns to follow-system; custom shortcuts and the tag vocabulary are cleared.",
+    "button": "Restore all defaults"
   }
 }
