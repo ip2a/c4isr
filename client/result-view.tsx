@@ -65,7 +65,7 @@ export function ResultView({ theme, agent, data, loading, error, header, lead, i
   const copy = () => { if (!reply) return; void copyText(reply.text).then(() => toast.show(t("secondaryResultView.latestReplyCopied"), { variant: "success" })).catch(() => toast.error(t("secondaryResultView.copyFailedTouchAndHoldTo"))); };
   // The header slot is always rendered: web counts null children when indexing sticky headers, native drops them.
   // 最初输入 lives in the session-info fold (AgentDetail); only the result body scrolls here.
-  return <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ paddingBottom: space.xxl }}>
+  return <ScrollView testID="detail-scroller" style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ paddingBottom: space.xxl }}>
     <View style={{ paddingHorizontal: inset }}>{header}</View>
     <View style={{ paddingHorizontal: inset, paddingTop: space.lg, gap: space.xl }}>
       {lead}

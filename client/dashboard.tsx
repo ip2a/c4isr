@@ -57,8 +57,10 @@ interface DomKeyEvent {
   key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; defaultPrevented: boolean; isComposing: boolean;
   preventDefault(): void; stopImmediatePropagation(): void;
 }
+interface DomScroller { scrollBy(options: { top: number; behavior?: string }): void; clientHeight: number }
 interface DomDocument {
   activeElement?: { tagName: string; isContentEditable: boolean; value?: string; getAttribute?(name: string): string | null } | null;
+  querySelector(selectors: string): unknown;
   addEventListener(type: "keydown", listener: (event: DomKeyEvent) => void, capture?: boolean): void;
   removeEventListener(type: "keydown", listener: (event: DomKeyEvent) => void, capture?: boolean): void;
 }
@@ -478,6 +480,11 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   }, [columns, items, foldedColumns, habits.recentColumn]);
   const navRef = useRef(navigable);
   navRef.current = navigable;
+  // 详情聚焦模式：卡片上的第一次 Enter 把右侧详情圈进聚焦环（DetailDrawer navFocus），此后方向键在卡内
+  // 翻页而不再翻卡；Esc 退环回到看板导航。换卡/关抽屉/换 tab 一律自动退环。
+  const [detailNav, setDetailNav] = useState(false);
+  const detailNavRef = useRef(false);
+  useEffect(() => { detailNavRef.current = false; setDetailNav(false); }, [selectedId, tab]);
   const selectionRef = useRef<{ id: string | null; open: boolean; sessions: boolean }>({ id: null, open: false, sessions: true });
   selectionRef.current = { id: selectedId, open: !!sheet || menuOpen || !!cardMenu, sessions: (tab === "agents" || tab === "archives") && !compact };
   const applyRef = useRef<(id: string) => void>(() => {});
@@ -497,19 +504,44 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     if (!doc) return;
     const onKey = (event: DomKeyEvent) => {
       const dir = ({ ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" } as Record<string, NavDir | undefined>)[event.key];
-      if (!dir && event.key !== "Escape") return;
+      if (!dir && event.key !== "Escape" && event.key !== "Enter") return;
       if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented || event.isComposing) return;
       const now = selectionRef.current;
       if (!now.sessions || now.open) return; // 筛选/菜单弹着时键盘归它们
       const active = doc.activeElement;
       // 抽屉回复框是导航的常驻焦点（autoFocus）：空框方向键归看板、非空归光标（写一半要用 ↑↓ 改字）、
-      // Esc 先退出输入回到看板；其他输入框（搜索/改名，用户主动聚焦）一律让路。
+      // Esc 先退出输入回到看板；其他输入框/按钮（搜索/改名，用户主动聚焦）一律让路。
       const inReply = !!active && active.getAttribute?.("data-testid") === "inline-reply-input";
-      if (active && active !== body && !inReply && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName))) return;
+      // 详情聚焦环开着时 Esc 先退环（回到看板导航态），之后才是原有档位：退输入 → 关抽屉。
+      if (event.key === "Escape" && detailNavRef.current) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        detailNavRef.current = false; setDetailNav(false);
+        if (inReply) (active as unknown as { blur(): void }).blur();
+        return;
+      }
+      if (active && active !== body && !inReply && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(active.tagName))) return;
       if (inReply && event.key === "Escape") { (active as unknown as { blur(): void }).blur(); return; }
-      if (!dir || (inReply && (active?.value ?? "") !== "")) return;
+      const replyText = active?.value ?? "";
+      // 卡片上的第一次 Enter：聚焦右侧详情（聚焦环可见）；打字后 Enter 是发送，归 inline-reply 的 onKeyPress。
+      if (event.key === "Enter") {
+        if (!now.id || (inReply && replyText !== "")) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        detailNavRef.current = true; setDetailNav(true);
+        return;
+      }
+      if (!dir || (inReply && replyText !== "")) return;
       event.preventDefault();
       event.stopImmediatePropagation(); // 不让 RN-web 的元素层收到（它会吞传播）
+      if (detailNavRef.current) {
+        // 详情聚焦：↑↓ 在卡内翻页（约一屏，平滑）；←→ 不翻卡也不动详情。
+        if (dir === "up" || dir === "down") {
+          const scroller = doc.querySelector('[data-testid="detail-scroller"]') as unknown as DomScroller | null;
+          if (scroller) scroller.scrollBy({ top: (dir === "down" ? 1 : -1) * Math.max(240, scroller.clientHeight * 0.85), behavior: "smooth" });
+        }
+        return;
+      }
       const next = boardNav(dir, now.id, navRef.current.lanes);
       if (!next || next === now.id) return;
       applyRef.current(next);
@@ -761,7 +793,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
         // 抽屉只盖 SplitView 的右侧详情半区：工具栏、筛选和两列不动；整体为空时仍显示原兜底态。
         ? <SplitView theme={theme} compact={compact} showDetail={false} listWidth={boardWidth}
           list={rows.length ? sessionColumns : <View style={{ flex: 1 }}>{empty}</View>}
-          detail={<View style={{ flex: 1, minHeight: 0 }}>{heroDetail}<DetailDrawer theme={theme} open={!!selected} onClose={detailClosed}>{agentDetail}</DetailDrawer></View>} />
+          detail={<View style={{ flex: 1, minHeight: 0 }}>{heroDetail}<DetailDrawer theme={theme} open={!!selected} navFocus={detailNav} onClose={detailClosed}>{agentDetail}</DetailDrawer></View>} />
         : <SplitView theme={theme} compact={compact} showDetail={false} list={sessionList} detail={detail} />)
         : tab === "todos" ? <TodoBoard theme={theme} compact={compact} />
         : tab === "activity" ? <>

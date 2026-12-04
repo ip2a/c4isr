@@ -12,7 +12,7 @@ type WebDocument = { addEventListener(type: string, listener: (event: { key?: st
  * 动效（审美定值）：入 180 ms 从右偏 16 px 淡入归位，出 120 ms 反向，无回弹；动画可打断，换选时
  * 抽屉留在原位直接换内容，只入场一次；跟随系统的减少动态效果直接取终态。
  */
-export function DetailDrawer({ theme, open, onClose, children }: { theme: PluginTheme; open: boolean; onClose?: () => void; children: ReactNode }) {
+export function DetailDrawer({ theme, open, onClose, navFocus, children }: { theme: PluginTheme; open: boolean; onClose?: () => void; navFocus?: boolean; children: ReactNode }) {
   const reduce = useReducedMotion();
   const progress = useRef(new Animated.Value(0)).current;
   const [mounted, setMounted] = useState(open);
@@ -48,6 +48,7 @@ export function DetailDrawer({ theme, open, onClose, children }: { theme: Plugin
   if (!mounted) return null;
   return <Animated.View accessibilityLabel={t("secondarySessionColumns.detail")} pointerEvents={open ? "auto" : "none"}
     style={{ ...absolute, overflow: "hidden", backgroundColor: theme.colors.surface0, opacity: progress,
+      borderWidth: navFocus ? 2 : 0, borderColor: navFocus ? theme.colors.accent : "transparent", // 键盘详情聚焦环（方向键在卡内翻页时）
       transform: [{ translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) }] }}>
     {open ? children : last.current}
   </Animated.View>;
