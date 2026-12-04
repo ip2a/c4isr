@@ -67,7 +67,7 @@ interface DomDocument {
 }
 import { ContextMenu } from "./context-menu";
 import { useWorkflowAction, withWorkflow } from "./use-workflow-action";
-import { toggleHostSidebar, openAgentInNewTab, type WindowPoint } from "./web";
+import { toggleHostSidebar, openAgentInNewTab, visibleDialog, type WindowPoint } from "./web";
 import { useRenameAgent } from "./use-rename";
 import { onTitleEvent, useTitleUpdate } from "./title-update";
 import { stopAgentRpc } from "../shared/stop";
@@ -524,9 +524,9 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       if (event.defaultPrevented || event.isComposing) return;
       const now = selectionRef.current;
       if (!now.sessions || now.open) return; // 筛选/菜单弹着时键盘归它们
-      // 宿主 Modal（改名/定时发送/tag 编辑，host 渲染 role=dialog）开着时键盘全归它——
+      // 宿主 Modal（改名/定时发送/tag 编辑，kit Sheet → 宿主 role=dialog）开着时键盘全归它——
       // 这些 Modal 不在 selectionRef.open 的账上，不挡住的话 Esc 会被下面的退环分支吃掉。
-      if (doc.querySelector('[role="dialog"]')) return;
+      if (visibleDialog()) return;
       const active = doc.activeElement;
       // 抽屉回复框是导航的常驻焦点（autoFocus）：空框方向键归看板、非空归光标（写一半要用 ↑↓ 改字）、
       // Esc 先退出输入回到看板；其他输入框/按钮（搜索/改名，用户主动聚焦）一律让路。

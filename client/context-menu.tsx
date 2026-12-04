@@ -9,7 +9,7 @@ import { fontSize, hairline, radius, space, type MenuAction, toneColor } from ".
  *  of the centered overflow dialog. Web-only by construction: only bindContextMenu opens it, and
  *  that no-ops off the web. Rows mirror ActionMenu's. */
 type WebDocument = { addEventListener(type: "keydown", listener: (event: WebKeyEvent) => void, options?: { capture?: boolean }): void; removeEventListener(type: "keydown", listener: (event: WebKeyEvent) => void, options?: { capture?: boolean }): void };
-type WebKeyEvent = { key?: string; isComposing?: boolean; defaultPrevented?: boolean; target?: { tagName?: string } | null; preventDefault?(): void; stopImmediatePropagation?(): void };
+type WebKeyEvent = { key?: string; isComposing?: boolean; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean; defaultPrevented?: boolean; target?: { tagName?: string } | null; preventDefault?(): void; stopImmediatePropagation?(): void };
 
 export function ContextMenu({ theme, point, onClose, actions }: { theme: PluginTheme; point: WindowPoint; onClose: () => void; actions: readonly MenuAction[] }) {
   const { colors } = theme;
@@ -30,6 +30,8 @@ export function ContextMenu({ theme, point, onClose, actions }: { theme: PluginT
     if (!document) return;
     const onKey = (event: WebKeyEvent) => {
       if (event.defaultPrevented || event.isComposing) return;
+      // 修饰键组合（Cmd+R 刷新等）是浏览器/宿主的，不是菜单单键。
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
       const pressed = event.key === "Enter" ? "Enter" : event.key?.length === 1 ? event.key.toLowerCase() : null;
       const hit = pressed ? actions.find(action => action.shortcut === pressed && !action.disabled) : null;
       if (!hit) return;

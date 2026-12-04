@@ -2,6 +2,7 @@ import { t } from "../shared/text";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Animated, Easing, Platform } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
+import { visibleDialog } from "./web";
 import { useReducedMotion } from "./motion";
 
 type WebDocument = { addEventListener(type: string, listener: (event: { key?: string; defaultPrevented?: boolean }) => void, options?: boolean): void; removeEventListener(type: string, listener: unknown, options?: boolean): void };
@@ -36,12 +37,16 @@ export function DetailDrawer({ theme, open, onClose, navFocus, children }: { the
     animation.start(({ finished }) => { if (finished) setMounted(false); });
     return () => animation.stop();
   }, [open, reduce, progress]);
-  // Esc 关闭（桌面）：宿主 Modal 打开时不抢它的 Esc。
+  // Esc 关闭（桌面）：宿主 Modal 打开时不抢它的 Esc（也不抢 Modal 下面的关闭权——
+  // 否则改名 Sheet 开着按 Esc，抽屉会先被关在 Modal 底下）。
   useEffect(() => {
     if (!open || Platform.OS !== "web") return;
     const document = (globalThis as { document?: WebDocument }).document;
     if (!document) return;
-    const onKey = (event: { key?: string; defaultPrevented?: boolean }) => { if (event.key === "Escape" && !event.defaultPrevented) onClose?.(); };
+    const onKey = (event: { key?: string; defaultPrevented?: boolean }) => {
+      if (event.key !== "Escape" || event.defaultPrevented || visibleDialog()) return;
+      onClose?.();
+    };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [open, onClose]);

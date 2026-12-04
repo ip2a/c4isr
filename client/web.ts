@@ -98,3 +98,15 @@ export function openAgentInNewTab(agentId: string): boolean {
   if (!win?.open || !server) return false;
   try { return win.open(`/h/${server}/agent/${encodeURIComponent(agentId)}`, "_blank") != null; } catch { return false; }
 }
+
+type DialogProbe = { getClientRects?(): { length: number } };
+/** 有可见的宿主 Modal (role=dialog,改名/定时/tag 等 kit Sheet) 开着时返回 true——键盘归它。
+ *  只数可见节点:display:none 的残留不算,否则又是一个「状态残留永久杀键盘」。 */
+export function visibleDialog(): boolean {
+  if (Platform.OS !== "web") return false;
+  const document = (globalThis as { document?: { querySelectorAll?(selector: string): ArrayLike<DialogProbe> } }).document;
+  const nodes = document?.querySelectorAll?.('[role="dialog"]');
+  if (!nodes) return false;
+  for (const node of Array.from(nodes)) if (!node.getClientRects || node.getClientRects().length > 0) return true;
+  return false;
+}
