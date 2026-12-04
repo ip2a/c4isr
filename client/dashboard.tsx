@@ -802,7 +802,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const sessionList = <SessionList items={items} theme={theme} compact={compact} selectedId={selectedId} expanded={expanded} forceExpanded={revealing} now={rowNow} signals={signals} rates={rates}
     heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} marked={archiveMarks ?? undefined} fields={habits.cardFields} serverId={host.id} navigation={navigation} empty={empty} listRef={list} onScrollEnd={onScrollEnd} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} />;
   const boardWidth = columnsBoardWidth(surfaceWidth, habits.recentColumn ? 3 : 2);
-  const sessionColumns = columns ? <SessionColumns ref={columnsRef} theme={theme} columns={columns} filtered={filtered} resetKey={resetKey} now={rowNow} selectedId={selectedId} expanded={expanded} forceExpanded={revealing} signals={signals} rates={rates}
+  const sessionColumns = columns ? <SessionColumns ref={columnsRef} theme={theme} columns={columns} filtered={filtered} resetKey={resetKey} boardWidth={surfaceWidth > 0 ? boardWidth : undefined} now={rowNow} selectedId={selectedId} expanded={expanded} forceExpanded={revealing} signals={signals} rates={rates}
     heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} marked={archiveMarks ?? undefined} fields={habits.cardFields} serverId={host.id} navigation={navigation} recentLimit={habits.recentThreads} recentColumn={habits.recentColumn} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} undecided={undecided.length} onMarkUndecided={holdAllUndecided} ready={!data.loading} onFoldedChange={setFoldedColumns} /> : null;
   const pushDetail = compact && !!selected && listTab;
   const chrome = !(compact && tab === "insights" && hubPushed);
@@ -840,9 +840,10 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       </View> : null}
       {sessionsTab ? (columnsMode && sessionColumns
         // 抽屉只盖 SplitView 的右侧详情半区：工具栏、筛选和两列不动；整体为空时仍显示原兜底态。
-        ? <SplitView theme={theme} compact={compact} showDetail={false} listWidth={boardWidth}
+        // surfaceWidth 未测得前不出板（onLayout 渲染后才回）：否则按最小宽 672/320 先画一帧再跳到 752/360，就是进板的闪宽。
+        ? surfaceWidth > 0 ? <SplitView theme={theme} compact={compact} showDetail={false} listWidth={boardWidth}
           list={rows.length ? sessionColumns : <View style={{ flex: 1 }}>{empty}</View>}
-          detail={<View style={{ flex: 1, minHeight: 0 }}>{heroDetail}<DetailDrawer theme={theme} open={!!selected} navFocus={detailNav} onClose={detailClosed}>{agentDetail}</DetailDrawer></View>} />
+          detail={<View style={{ flex: 1, minHeight: 0 }}>{heroDetail}<DetailDrawer theme={theme} open={!!selected} navFocus={detailNav} onClose={detailClosed}>{agentDetail}</DetailDrawer></View>} /> : null
         : <SplitView theme={theme} compact={compact} showDetail={false} list={sessionList} detail={detail} />)
         : tab === "todos" ? <TodoBoard theme={theme} compact={compact} />
         : tab === "activity" ? <>
