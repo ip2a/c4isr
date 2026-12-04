@@ -50,11 +50,12 @@ import { Swimlane } from "./swimlane";
 import { SessionList, countRunningDescendants, groupTitles, type SessionItem } from "./session-list";
 import { SessionColumns, type SessionColumnsHandle, type SessionColumnsData } from "./session-columns";
 import { boardNav, type NavDir } from "./board-nav";
+import { isShortcutMac, readOpenAgentShortcut, shortcutFromEvent } from "./shortcut-model";
 
 /** 方向键导航用的最小 DOM 形状（项目无 DOM lib，学 open-shortcut.ts 手写）。捕获期挂 window，
  * 因为 RN-web 的 TextInput 在元素层 keydown 就 stopPropagation——冒泡到不了 document（实测 bubble=0）。 */
 interface DomKeyEvent {
-  key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; defaultPrevented: boolean; isComposing: boolean;
+  key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; repeat: boolean; defaultPrevented: boolean; isComposing: boolean;
   preventDefault(): void; stopImmediatePropagation(): void;
 }
 interface DomScroller { scrollBy(options: { top: number; behavior?: string }): void; clientHeight: number }
@@ -66,7 +67,7 @@ interface DomDocument {
 }
 import { ContextMenu } from "./context-menu";
 import { useWorkflowAction, withWorkflow } from "./use-workflow-action";
-import { toggleHostSidebar, type WindowPoint } from "./web";
+import { toggleHostSidebar, openAgentInNewTab, type WindowPoint } from "./web";
 import { useRenameAgent } from "./use-rename";
 import { onTitleEvent, useTitleUpdate } from "./title-update";
 import { stopAgentRpc } from "../shared/stop";
@@ -497,6 +498,15 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     const index = snapshot.ids.indexOf(id);
     if (snapshot.offset >= 0 && index >= 0) list.current?.scrollToIndex({ index: index + snapshot.offset, animated: true, viewPosition: 0.3 });
   };
+  // 双击空格打开会话（焦点卡的「打开会话」，跟随新标签页配置）：打开逻辑与卡片菜单同款，经 ref 进 key handler。
+  const openFocusedRef = useRef<(id: string) => void>(() => {});
+  openFocusedRef.current = (id: string) => {
+    if (habits.openInNewTab && openAgentInNewTab(id)) return;
+    if (!navigation?.openAgent) { selectRow(id); return; }
+    try { Promise.resolve(navigation.openAgent({ agentId: id })).catch(error => toast.error(t("coreAgentDetail.couldNotOpenSession", { value1: error instanceof Error ? error.message : t("coreAgentDetail.tryAgainLater") }))); }
+    catch (error) { toast.error(t("coreAgentDetail.couldNotOpenSession", { value1: error instanceof Error ? error.message : t("coreAgentDetail.tryAgainLater") })); }
+  };
+  const lastSpaceRef = useRef(0);
   useEffect(() => {
     if (Platform.OS !== "web") return;
     const doc = (globalThis as { document?: DomDocument }).document;
@@ -504,8 +514,12 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     if (!doc) return;
     const onKey = (event: DomKeyEvent) => {
       const dir = ({ ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" } as Record<string, NavDir | undefined>)[event.key];
-      if (!dir && event.key !== "Escape" && event.key !== "Enter") return;
-      if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented || event.isComposing) return;
+      // 打开会话键（设置页可录制，默认 Space 双击）：每次按下现读存储，改动即时生效；裸键双击、带修饰键单击。
+      const openChord = shortcutFromEvent(event, isShortcutMac(), false);
+      const isOpen = openChord !== null && openChord === readOpenAgentShortcut();
+      if (!dir && !isOpen && event.key !== "Escape" && event.key !== "Enter") return;
+      if ((event.metaKey || event.ctrlKey || event.altKey) && !isOpen) return; // 修饰键组合只归录制的会话键
+      if (event.defaultPrevented || event.isComposing) return;
       const now = selectionRef.current;
       if (!now.sessions || now.open) return; // 筛选/菜单弹着时键盘归它们
       const active = doc.activeElement;
@@ -522,6 +536,19 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       }
       if (active && active !== body && !inReply && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(active.tagName))) return;
       if (inReply && event.key === "Escape") { (active as unknown as { blur(): void }).blur(); return; }
+      // 打开焦点卡（裸键双击 350ms 窗口、组合键单击）：与方向键同一焦点域；回复框里有字时按键归光标。
+      if (isOpen) {
+        if (inReply && (active?.value ?? "") !== "") return;
+        if (!now.id) return;
+        event.preventDefault();
+        event.stopImmediatePropagation(); // 不让 RN-web 的元素层收到（它会吞传播）
+        if (event.repeat) { lastSpaceRef.current = 0; return; }
+        const at = Date.now();
+        if (!openChord!.includes("+") && at - lastSpaceRef.current > 350) { lastSpaceRef.current = at; return; }
+        lastSpaceRef.current = 0;
+        openFocusedRef.current(now.id);
+        return;
+      }
       const replyText = active?.value ?? "";
       // 卡片上的第一次 Enter：聚焦右侧详情（聚焦环可见）；打字后 Enter 是发送，归 inline-reply 的 onKeyPress。
       if (event.key === "Enter") {
@@ -823,6 +850,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       if (!cardAgent) return null;
       const readState = completionReadState(cardAgent), ackKind = acknowledgement(cardAgent, readState);
       const openSession = () => {
+        if (habits.openInNewTab && openAgentInNewTab(cardAgent.id)) return;
         if (!navigation?.openAgent) { selectRow(cardAgent.id); return; }
         try { Promise.resolve(navigation.openAgent({ agentId: cardAgent.id })).catch(error => toast.error(t("coreAgentDetail.couldNotOpenSession", { value1: error instanceof Error ? error.message : t("coreAgentDetail.tryAgainLater") }))); }
         catch (error) { toast.error(t("coreAgentDetail.couldNotOpenSession", { value1: error instanceof Error ? error.message : t("coreAgentDetail.tryAgainLater") })); }

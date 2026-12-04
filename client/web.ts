@@ -86,3 +86,15 @@ export function toggleHostSidebar(): void {
   const mac = /Mac|iPhone|iPad/.test((globalThis as { navigator?: { platform?: string } }).navigator?.platform ?? "");
   win.dispatchEvent(new ctor("keydown", { key: "b", code: "KeyB", bubbles: true, cancelable: true, altKey: false, shiftKey: false, metaKey: mac, ctrlKey: !mac }));
 }
+
+/** 新标签页打开会话: 拼宿主自己的会话深链 (/h/{serverId}/agent/{agentId},宿主桌面通知同款路由) window.open;
+ *  serverId 从当前路由解析 (看板本身就在 /h/{serverId}/ 下),与 host.id 无关。调用必须发生在用户手势内,
+ *  否则会被弹窗拦截——被拦 (open 返回 null) 或非 web、路由解析不到时返回 false,调用方落回 navigation.openAgent。 */
+export function openAgentInNewTab(agentId: string): boolean {
+  if (Platform.OS !== "web") return false;
+  const win = (globalThis as { window?: { open?: (url: string, target: string) => unknown } }).window;
+  const path = (globalThis as { location?: { pathname?: string } }).location?.pathname ?? "";
+  const server = /^\/h\/([^/]+)\//.exec(path)?.[1];
+  if (!win?.open || !server) return false;
+  try { return win.open(`/h/${server}/agent/${encodeURIComponent(agentId)}`, "_blank") != null; } catch { return false; }
+}

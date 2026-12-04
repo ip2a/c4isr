@@ -1,9 +1,10 @@
 import { joinList } from "../shared/i18n";
 import { currentLanguage } from "../shared/i18n";
+import { HABITS_DEFAULTS, habitsSettings } from "../shared/habits";
 import { t } from "../shared/text";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
-import { usePaseo, useRpc, type PluginSurfaceProps } from "@getpaseo/plugin/client";
+import { usePaseo, useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { Icon, ScrollView, copyText, useToast } from "@getpaseo/plugin/client/react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PluginTheme } from "@getpaseo/plugin";
@@ -47,7 +48,7 @@ import { DeferredList, useDeferredQueue } from "./deferred";
 import { isScheduledView } from "./schedule-send";
 import { useRenameAgent } from "./use-rename";
 import { ContextMenu } from "./context-menu";
-import { bindContextMenu, type WindowPoint } from "./web";
+import { bindContextMenu, openAgentInNewTab, type WindowPoint } from "./web";
 import { useWorkflowAction } from "./use-workflow-action";
 import { WorkflowTagChips } from "./workflow-tags";
 
@@ -175,7 +176,12 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
   // native receipt — the 标记已读/已读并看下一个 buttons file through acknowledge()'s first step, as does 知道了. Only
   // 移入暂存箱's own native half skips the re-file (acknowledge(_, false)); replying never files anything.
   const workflow = useWorkflowAction(agent, { serverId: hostId, nativeRead: async () => (ackKind ? acknowledge(false, false) : true) });
-  const openConversation = () => { try { Promise.resolve(navigation?.openAgent({ agentId: agent.id })).catch(error => toast.error(t("coreAgentDetail.couldNotOpenSession", { value1: error instanceof Error ? error.message : t("coreAgentDetail.tryAgainLater") }))); } catch (error) { toast.error(t("coreAgentDetail.couldNotOpenSession", { value1: error instanceof Error ? error.message : t("coreAgentDetail.tryAgainLater") })); } };
+  const habitStore = useSettings(habitsSettings);
+  const openInNewTab = (habitStore.status === "ready" ? habitStore.values : HABITS_DEFAULTS).openInNewTab;
+  const openConversation = () => {
+    if (openInNewTab && openAgentInNewTab(agent.id)) return;
+    try { Promise.resolve(navigation?.openAgent({ agentId: agent.id })).catch(error => toast.error(t("coreAgentDetail.couldNotOpenSession", { value1: error instanceof Error ? error.message : t("coreAgentDetail.tryAgainLater") }))); } catch (error) { toast.error(t("coreAgentDetail.couldNotOpenSession", { value1: error instanceof Error ? error.message : t("coreAgentDetail.tryAgainLater") })); }
+  };
   const openParent = (agentId: string, serverId: string) => {
     const failed = (error: unknown) => toast.error(t("coreAgentDetail.couldNotOpenParent", { value1: error instanceof Error ? error.message : t("coreAgentDetail.tryAgainLater") }));
     try { Promise.resolve(navigation?.openAgent({ agentId, serverId })).catch(failed); } catch (error) { failed(error); }

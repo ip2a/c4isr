@@ -3303,6 +3303,8 @@
     "cancel": "Cancel",
     "clear": "Clear",
     "reset": "Reset to default",
+    "agentRowTitle": "Open focused session",
+    "agentHint": "Press on a focused board card. Default is double Space: bare keys fire on double-tap, modified combos fire once. Board keyboard domain only — typing is unaffected. Browser-reserved keys (e.g. Cmd+O/T) never reach the page",
     "none": "Not set"
   },
   "alertsSettings": {
@@ -3476,6 +3478,8 @@
     "recentColumnHint": "Holding box as a third standing column, or folded at the tail of Needs me",
     "recentFold": "Folded under Needs me",
     "recentAsColumn": "Its own column",
+    "openInNewTab": "Open sessions in a new tab",
+    "openInNewTabHint": "打开会话 opens a new browser tab so the board stays (web only)",
     "contextHigh": "Context amber threshold",
     "contextCritical": "Context red threshold",
     "contextHint": "How full a session's context gets before the warning tightens",
