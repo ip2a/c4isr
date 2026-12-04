@@ -486,6 +486,10 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const [detailNav, setDetailNav] = useState(false);
   const detailNavRef = useRef(false);
   useEffect(() => { detailNavRef.current = false; setDetailNav(false); }, [selectedId, tab]);
+  // 继续处理：回复发送成功后选区落到「回车之前」的下一张卡。必须在 Enter 按下的那一刻记下下一张——
+  // 发送会把卡片换列（空闲→执行中），等 onReplied 回来泳道顺序已经变了，再算就指到别处。
+  const advanceRef = useRef<string | null>(null);
+  useEffect(() => { advanceRef.current = null; }, [selectedId]);
   const selectionRef = useRef<{ id: string | null; open: boolean; sessions: boolean }>({ id: null, open: false, sessions: true });
   // open 的 cardMenu 用 .at 判：菜单关掉后 cardMenu 故意残留（WorkflowCardMenu 注释：保住 tag 编辑器），
   // 但 point 已是 null——若按整个对象判真，右键一次之后 selectionRef.open 永远 true，键盘导航全死。
@@ -531,6 +535,11 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       // 抽屉回复框是导航的常驻焦点（autoFocus）：空框方向键归看板、非空归光标（写一半要用 ↑↓ 改字）、
       // Esc 先退出输入回到看板；其他输入框/按钮（搜索/改名，用户主动聚焦）一律让路。
       const inReply = !!active && active.getAttribute?.("data-testid") === "inline-reply-input";
+      // 回复框里的 Enter(+有字) 是发送：发送会把卡片换列，下一张必须此刻就记下（见 advanceRef 注释）。
+      if (event.key === "Enter" && inReply && (active?.value ?? "") !== "" && !event.shiftKey) {
+        const snapshot = navRef.current;
+        advanceRef.current = snapshot.ids[snapshot.ids.indexOf(now.id ?? "") + 1] ?? null;
+      }
       // 详情聚焦环开着时 Esc 先退环（回到看板导航态），之后才是原有档位：退输入 → 关抽屉。
       if (event.key === "Escape" && detailNavRef.current) {
         event.preventDefault();
@@ -723,7 +732,15 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     }
   };
   const agentDetail = selected
-    ? <AgentDetail key={`${host.id}:${selected.id}`} hostId={host.id} heartbeats={heartbeats.data?.byAgent.get(selected.id)} agent={selected} agents={loadedAgents} theme={theme} compact={compact} navigation={navigation} onSelectAgent={selectAgent} onClose={detailClosed} telemetry={telemetry} onReadNext={harvestQueue.length ? receipt => nextHarvest(receipt.agentId) : undefined} onSnooze={preferences.ready ? snoozeAgent : undefined} queue={detailQueue} onOpenSchedules={onOpenSchedules} initialEvidenceRef={evidenceTarget?.agentId === selected.id ? evidenceTarget.ref : undefined} />
+    ? <AgentDetail key={`${host.id}:${selected.id}`} hostId={host.id} heartbeats={heartbeats.data?.byAgent.get(selected.id)} agent={selected} agents={loadedAgents} theme={theme} compact={compact} navigation={navigation} onSelectAgent={selectAgent} onClose={detailClosed} telemetry={telemetry}
+      // 继续处理：详情里回复发出后，选区落到发送前的下一张卡（Enter 按下时已记下，见 advanceRef）。
+      // 发送失败时不清空，下一张卡选中后由 selectedId effect 归零。环随 selectedId 变化自动退出。
+      onReplied={() => {
+        if (!selectionRef.current.sessions) return;
+        const next = advanceRef.current;
+        advanceRef.current = null;
+        if (next) applyRef.current(next);
+      }} onReadNext={harvestQueue.length ? receipt => nextHarvest(receipt.agentId) : undefined} onSnooze={preferences.ready ? snoozeAgent : undefined} queue={detailQueue} onOpenSchedules={onOpenSchedules} initialEvidenceRef={evidenceTarget?.agentId === selected.id ? evidenceTarget.ref : undefined} />
     : null;
   // The board keeps this mounted under the drawer, so 关闭后 Hero 原位回来 without a reload flash.
   // Column layout (not ScrollView): LiveRateCard fills the leftover height under Hero; its agent list scrolls inside.
