@@ -37,6 +37,7 @@ import { AnalyticsDashboard } from "./analytics-dashboard";
 import { InsightsHub } from "./insights";
 import { SettingsPage } from "./settings-page";
 import { TodoBoard } from "./todo-board";
+import { LineageBoard } from "./lineage-board";
 import { useTodos } from "./use-todos";
 import { ActivityFeed } from "./activity-feed";
 import { StatsBoard, StatsHero, type SessionScopeTarget } from "./stats-board";
@@ -87,7 +88,7 @@ type DashboardProps = PluginSurfaceProps & { workspaceId?: string; initialAgentI
 type ScheduleLink = { onOpenSchedules?: (focus: ScheduleFocus) => void };
 export type ObservatoryData = ReturnType<typeof useObservatory>;
 /** 会话 · 已归档 · 看板 · Token · 明细 (internal value "analytics") · 横评 · 事件 · 分析 */
-export type DashboardTab = "agents" | "archives" | "todos" | "board" | "tokens" | "analytics" | "compare" | "activity" | "insights" | "settings";
+export type DashboardTab = "agents" | "archives" | "lineage" | "todos" | "board" | "tokens" | "analytics" | "compare" | "activity" | "insights" | "settings";
 export type { DashboardRow } from "../shared/dashboard-model";
 const noSnoozes: CompletionSnooze[] = [];
 // Search text stays on this device for this app session. Synced, it followed people to other devices and emptied the list there.
@@ -807,6 +808,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     { value: "agents", label: t("coreDashboard.sessions2"), count: !compact && known && !archiveMode ? scoped.length : undefined },
     { value: "archives", label: t("coreDashboard.archivedTab"), count: !compact && known && archiveMode ? scoped.length : undefined },
     { value: "todos", label: t("coreDashboard.todosTab"), count: !compact && todoOpenCount > 0 ? todoOpenCount : undefined },
+    { value: "lineage", label: t("coreDashboard.lineageTab") },
     { value: "board", label: t("coreDashboard.dashboard") },
     { value: "tokens", label: t("coreDashboard.tokens") },
     { value: "analytics", label: t("coreDashboard.details") },
@@ -873,6 +875,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
           list={rows.length ? sessionColumns : <View style={{ flex: 1 }}>{empty}</View>}
           detail={<View style={{ flex: 1, minHeight: 0 }}>{heroDetail}<DetailDrawer theme={theme} open={!!selected} navFocus={detailNav} onClose={detailClosed}>{agentDetail}</DetailDrawer></View>} /> : null
         : <SplitView theme={theme} compact={compact} showDetail={false} list={sessionList} detail={detail} />)
+        : tab === "lineage" ? <LineageBoard theme={theme} agents={agents} now={rowNow} onSelectAgent={openFromView} />
         : tab === "todos" ? <TodoBoard theme={theme} compact={compact} />
         : tab === "activity" ? <>
           {hiddenEvents ? <View style={{ paddingHorizontal: space.md, paddingTop: space.md }}><Banner theme={theme} tone="neutral" icon="Filter"

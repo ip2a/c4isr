@@ -1,6 +1,5 @@
 import { defineRpc, defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
-import { insightRunnerSchema } from "./insights";
 import { quickReplyText, type QuickReply } from "./reply";
 import { foldFind } from "./timeline-find";
 
@@ -12,14 +11,15 @@ import { foldFind } from "./timeline-find";
 
 /** How long a recap may be: what the model is asked for (characters for Chinese, Japanese and Korean, words otherwise), and what is kept. */
 export const RECAP_LIMITS = { summaryCharacters: 25, nextCharacters: 12, summaryWords: 20, nextWords: 8, summaryStored: 300, nextStored: 120, replyStored: 60 } as const;
-/** A recap's own default effort for the built-in Grok CLI: quick rather than deep (an analysis defaults to xhigh). */
-export const RECAP_GROK_EFFORT = "low";
+
+/** Who writes a recap: null = 跟随卡片会话；否则固定用用户已配置的 Agent（profile）。旧版 grok/auto 读入时 catch 成 null。 */
+export const recapRunnerSchema = z.object({ kind: z.literal("profile"), profileId: z.string().min(1).max(200) });
+export type RecapRunner = z.output<typeof recapRunnerSchema>;
 
 /**
  * The host setting `recap` (`$PASEO_HOME/plugin-settings/c4isr/recap.json`). `enabled`: write recaps (sends
  * conversation text to the chosen model); `suggestions`: also ask for the next message, shown as an AI-suggested reply;
- * `runner`: who writes them, the built-in Grok CLI (low effort unless set) or a profile or provider (a temporary sub-agent
- * per recap). `auto` is not offered here and runs as the Grok CLI.
+ * `runner`: null = follow the card Agent's provider/model, or a configured profile (temporary sub-agent per recap).
  */
 export const recapSettings = defineSettings({
   id: "recap",
@@ -28,11 +28,11 @@ export const recapSettings = defineSettings({
   schema: z.object({
     enabled: z.boolean().default(false),
     suggestions: z.boolean().default(false),
-    runner: insightRunnerSchema.default({ kind: "grok" }),
+    runner: recapRunnerSchema.nullable().catch(null).default(null),
   }),
 });
 export type RecapSettings = z.output<typeof recapSettings.schema>;
-export const RECAP_DEFAULTS: RecapSettings = { enabled: false, suggestions: false, runner: { kind: "grok" } };
+export const RECAP_DEFAULTS: RecapSettings = { enabled: false, suggestions: false, runner: null };
 
 const id = z.string().min(1).max(256), revision = z.string().min(1).max(80), instant = z.iso.datetime().nullable();
 /**
@@ -51,7 +51,7 @@ export const recapViewSchema = z.object({
   endedAt: instant,
   stale: z.boolean(),
   state: z.enum(["idle", "pending", "generating"]),
-  /** Who wrote it ("Grok 4.7 · low", a profile's name …). */
+  /** Who wrote it ("跟随卡片会话", a profile's name …). */
   runner: z.string().max(160).nullable(),
 });
 export type RecapView = z.infer<typeof recapViewSchema>;
@@ -67,8 +67,8 @@ export type RecapAnswer = z.infer<typeof getRecaps.output>;
 export type RecapList = Extract<RecapAnswer, { mode: "full" }>;
 
 /**
- * For the settings: who writes recaps and whether it can now. `problem`: `grok` (no Grok CLI found), `runner` (the chosen
- * profile or provider cannot run; `reason` says why), `backoff` (recent runs failed: recaps pause until `until`).
+ * For the settings: who writes recaps and whether it can now. `problem`: `grok` (follow-card session cannot resolve),
+ * `runner` (the chosen profile cannot run; `reason` says why), `backoff` (recent runs failed: recaps pause until `until`).
  */
 export const getRecapStatus = defineRpc({
   name: "observatory.recap.status",

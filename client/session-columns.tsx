@@ -12,7 +12,7 @@ import { aria, fontSize, hairline, isDarkTheme, radius, space, webTransition } f
 import { Breathe, useReducedMotion } from "./motion";
 import { Spinner, hueColor } from "./status";
 import { useHostLabels } from "./hosts";
-import type { WindowPoint } from "./web";
+import { ensureLaneScrollStyles, type WindowPoint } from "./web";
 import type { HeartbeatSummary } from "../shared/schedules";
 import type { RecapView } from "../shared/recap";
 
@@ -237,7 +237,7 @@ function Column({ group, title, threads, rows, empty, footer, env, claim, extraD
       <View style={{ paddingTop: space.xs, paddingBottom: space.sm, gap: space.sm }}>
         {[0, 1, 2].map(index => <SkeletonCard key={index} theme={theme} index={index} />)}
       </View>
-    </Breathe> : <FlatList ref={listRef} data={rows} keyExtractor={item => item.key}
+    </Breathe> : <FlatList ref={listRef} testID="board-lane-scroll" data={rows} keyExtractor={item => item.key}
       style={covered ? { flex: 1, minHeight: 0, opacity: 0 } : { flex: 1, minHeight: 0 }} contentContainerStyle={{ paddingTop: space.xs, paddingBottom: space.xl }}
       initialNumToRender={8} maxToRenderPerBatch={4} windowSize={7} keyboardShouldPersistTaps="handled" extraData={extraData}
       ListEmptyComponent={<Text style={{ color: theme.colors.foregroundMuted, fontSize: fontSize.small, lineHeight: 19, paddingHorizontal: space.md, paddingTop: space.xs }}>{empty}</Text>}
@@ -334,6 +334,7 @@ export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, c
   const shared = { env, claim, extraData, ready };
   // 页面即 surface0，层次交给泳道面板（Linear 式）；亮色 surface1 与白卡几乎不可分，弃用。
   // 泳道动效：Provider 供列/卡读取 store；幽灵层垫在最后（绝对定位盖住列区，pointerEvents none），副本画在列上方。
+  useEffect(() => { ensureLaneScrollStyles(); }, []);
   return <View onLayout={onLayout} style={{ flex: 1, minHeight: 0, backgroundColor: colors.surface0 }}>
     <LaneMotionProvider value={motion}>
       {geometry.sideBySide

@@ -189,6 +189,9 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
   // shadow rises; keyboard focus draws a muted outline. `!hover` keeps the pointer click (which focuses too) ring-free.
   // 选中/按压底色走纯样式切换 + `webTransition`（外壳上不用 Animated 驱动颜色，否则 web 双重插值）。
   const [hover, setHover] = useState(false), [focused, setFocused] = useState(false);
+  // 焦点环的 :focus-visible 闸门：程序化 focus（抽屉关闭的 focusRow）在 focus 事件当帧读 :focus-visible
+  // 还是 false（模态下一帧才结算，真机复现过），推迟一帧再读；blur 先到就作废这次读取（序号防串扰）。
+  const focusSeq = useRef(0);
   const reduce = useReducedMotion();
   // 悬停操作 (the tasks board's card footer): 标记已读 for an unread turn, 归档 for a quiet read one, 打开 always last.
   // The row keeps its height: the footer strip is reserved, buttons only fade in (4px drift) while hovered.
@@ -268,8 +271,17 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
       ...webTransition,
       ...(focused && !hover ? { outlineColor: colors.foregroundMuted, outlineWidth: hairline, outlineStyle: "solid", outlineOffset: 2 } : null) }}>
       <Pressable ref={node => { if (typeof pressRef === "function") pressRef(node); else if (pressRef) pressRef.current = node; registerRow?.(agent.id, node); }} accessibilityRole="button" accessibilityLabel={t("secondarySessionList.view", { value1: sessionTitle, value2: stateName(agent), value3: marked ? t("secondarySessionList.awaitingArchive") : "" })} accessibilityState={{ selected }} {...aria({ selected })} onPress={() => onSelect(agent.id)}
-        onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+        // 焦点环只归键盘：指针点击也聚焦，但抽屉回复框 350ms 延迟 autoFocus 会再抢走——期间鼠标移开
+        // 就闪一帧环（真机复现的「短暂闪框」）；:focus-visible 为 false 的聚焦不进 focused 态。
+        onFocus={event => {
+          const el = event.currentTarget as { matches?: (query: string) => boolean };
+          const seq = ++focusSeq.current;
+          requestAnimationFrame(() => { if (focusSeq.current === seq) setFocused(!!el.matches?.(":focus-visible")); });
+        }}
+        onBlur={() => { focusSeq.current++; setFocused(false); }}
         style={state => ({ paddingTop: space.sm + 2, paddingBottom: children > 0 || workflow.tags.length ? space.xs : space.sm + 2, paddingLeft: space.md, paddingRight: space.md,
+          // 宿主全局 :focus-visible 绿环在这里和外壳自绘环叠成双框，卡片的焦点指示只有外壳环这一份。
+          outlineWidth: 0,
           backgroundColor: pressedHot(state as { pressed?: boolean; hovered?: boolean }) ? cardHot : "transparent", ...webTransition })}>
         <View style={{ gap: space.xxs + 1 }}>
           {fields?.path !== false && pathParts.length ? <Text numberOfLines={1} style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, lineHeight: 17, fontWeight: "400" }}>
