@@ -110,3 +110,47 @@ export function visibleDialog(): boolean {
   for (const node of Array.from(nodes)) if (!node.getClientRects || node.getClientRects().length > 0) return true;
   return false;
 }
+
+type StyleSheetHead = {
+  getElementById?(id: string): { id: string } | null;
+  createElement?(tag: "style"): { id: string; textContent: string };
+  head?: { appendChild?(node: { id: string; textContent: string }): void };
+};
+const LANE_SCROLL_STYLE_ID = "c4isr-board-lane-scroll";
+/**
+ * 泳道列表细滚动条（4px）：不预留内容沟，把列宽还给卡片。对 `[data-testid="board-lane-scroll"]`
+ * 注入一次；非 web / 无 document 时跳过。
+ */
+export function ensureLaneScrollStyles(): void {
+  if (Platform.OS !== "web") return;
+  const document = (globalThis as { document?: StyleSheetHead }).document;
+  if (!document?.getElementById || !document.createElement || !document.head?.appendChild) return;
+  if (document.getElementById(LANE_SCROLL_STYLE_ID)) return;
+  const style = document.createElement("style");
+  style.id = LANE_SCROLL_STYLE_ID;
+  style.textContent = `
+[data-testid="board-lane-scroll"],
+[data-testid="board-lane-scroll"] * {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(113, 113, 122, 0.4) transparent;
+}
+[data-testid="board-lane-scroll"]::-webkit-scrollbar,
+[data-testid="board-lane-scroll"] *::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+[data-testid="board-lane-scroll"]::-webkit-scrollbar-thumb,
+[data-testid="board-lane-scroll"] *::-webkit-scrollbar-thumb {
+  background: rgba(113, 113, 122, 0.4);
+  border-radius: 999px;
+}
+[data-testid="board-lane-scroll"]::-webkit-scrollbar-thumb:hover,
+[data-testid="board-lane-scroll"] *::-webkit-scrollbar-thumb:hover {
+  background: rgba(113, 113, 122, 0.65);
+}
+[data-testid="board-lane-scroll"]::-webkit-scrollbar-track,
+[data-testid="board-lane-scroll"] *::-webkit-scrollbar-track {
+  background: transparent;
+}`;
+  document.head.appendChild(style);
+}

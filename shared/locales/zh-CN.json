@@ -3189,11 +3189,11 @@
     "collapseRunners": "收起",
     "runnerSaved": "之后的小结由 {runner} 写",
     "runnerModel": "{provider} · {model}",
-    "grokDetail": "默认 low 推理档，快且省；没有任何工具，写完删除会话和搜索索引里的记录",
-    "defaultBadge": "默认",
-    "providerNote": "用 Profile 或其他模型时，每次小结会在这个 Agent 的工作区里临时建一个只读子 Agent，写完即归档，用量计入对应账号。同一个 Agent 30 分钟内最多这样写一次，只写最新一轮，等待期间旧小结显示为过时。这些归档的子 Agent 和它们在宿主、Provider 里的会话记录会留在工作区里，越积越多，插件删不掉；用 Grok CLI 不会留下。",
-    "problemGrok": "没有找到 Grok CLI（需要装好并登录），小结暂停。可以换成 Profile 或其他模型。",
-    "problemRunner": "所选模型现在用不了，小结暂停：{reason}",
+    "runnerFollow": "跟随卡片会话",
+    "runnerHint": "跟随卡片会话用卡片 Agent 的提供方与模型；选已配置的 Agent 则固定用它",
+    "providerNote": "选已配置的 Agent 时，每次小结会在这个会话工作区里临时建一个只读子 Agent，写完即归档，用量计入对应账号。同一个 Agent 30 分钟内最多这样写一次，只写最新一轮，等待期间旧小结显示为过时。",
+    "problemGrok": "没有可用的写作者，小结暂停。请检查卡片会话的模型，或改选已配置的 Agent。",
+    "problemRunner": "所选 Agent 现在用不了，小结暂停：{reason}",
     "problemBackoff": "最近一次没写成，{time} 之前暂停，之后自动再试",
     "lastWritten": "最近一次：{when}",
     "runnersFailed": "读不到可用的模型：{error}",
@@ -3269,6 +3269,7 @@
     "replyKeepGoingHold": "它说接下来做什么 —— 「先别动」",
     "tagManager": "工作流标签",
     "tagManagerHint": "「暂存并搁置」打默认标签；常驻标签在会话的「编辑标签」里一键打/摘；改名会同步到已打标的会话",
+    "tagManagerSummary": "{count} 个标签 · 默认 #{default}",
     "tagName": "标签名",
     "tagPinned": "常驻",
     "tagDelete": "删除标签",
@@ -3316,10 +3317,17 @@
     "disableThinkingHint": "起名助手按最低思考档（或无思考）运行，更快更省",
     "prompt": "生成提示词",
     "promptHint": "助手收到的指令；对话会以 JSON 附在提示词后面",
+    "editPrompt": "编辑",
     "resetPrompt": "恢复默认",
     "helperNote": "生成时会在中性目录里临时运行一个受限助手会话，用完即归档。",
     "runnerLabel": "谁来生成标题",
     "runnerFollow": "跟随卡片会话",
     "runnerHint": "跟随卡片会话用卡片 Agent 的提供方与模型；选已配置的 Agent 则固定用它"
+  },
+  "settingsReset": {
+    "title": "恢复默认设置",
+    "hint": "把所有设置还原为初始值：使用习惯、工作流标签、提醒与侧栏标签、AI 标题（含提示词）、小结、语言（回到跟随系统）、快捷键、本机静音。完成后页面会自动刷新",
+    "confirm": "把全部设置恢复为默认值？语言会回到「跟随系统」，自定义快捷键和标签词汇表会被清除。",
+    "button": "恢复全部默认"
   }
 }

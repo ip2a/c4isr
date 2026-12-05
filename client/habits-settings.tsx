@@ -8,6 +8,7 @@ import { HABITS_DEFAULTS, habitsSettings, type HabitsSettings, type WorkflowTag 
 import { renameWorkflowTag } from "../shared/read-state";
 import { readReceiptQueryKey } from "./use-read-receipts";
 import { workflowTagLabel } from "../shared/workflow-tags";
+import { Sheet } from "./kit";
 import { t } from "../shared/text";
 
 const useHabits = () => {
@@ -78,8 +79,7 @@ export function HabitPreferencesSection({ theme: _theme }: { theme: PluginTheme 
   </SettingsSection>;
 }
 
-/** 标签管理: renames debounce like the replies (a keystroke is not a rename). A committed rename rewrites the stored
-// entries via the rename RPC — tags are display text, so old sessions follow the new name. */
+/** 标签管理: 设置页只留一行 SettingsAction，点开 Sheet 再增删改；renames debounce，改名走 rename RPC。 */
 export function TagManagerSection({ theme: _theme }: { theme: PluginTheme }) {
   const { values, ready, save } = useHabits();
   const { drafts: tagDrafts, write } = useDebouncedWrites();
@@ -89,6 +89,7 @@ export function TagManagerSection({ theme: _theme }: { theme: PluginTheme }) {
     save({ workflowTags: tags, workflowDefaultTag: defaultTag ?? fallback });
   };
   const toast = useToast(), cache = useQueryClient(), rename = useRpc(renameWorkflowTag);
+  const [open, setOpen] = useState(false);
   const [newTag, setNewTag] = useState("");
   const [addKey, setAddKey] = useState(0);
   const commitRename = (index: number, oldName: string, text: string) => {
@@ -101,25 +102,35 @@ export function TagManagerSection({ theme: _theme }: { theme: PluginTheme }) {
       .then(answer => { void cache.invalidateQueries({ queryKey: readReceiptQueryKey }); if (answer.renamed) toast.show(t("habitsSettings.tagRenamed", { value1: answer.renamed })); })
       .catch(error => toast.error(error instanceof Error ? error.message : t("coreDashboard.tryAgainLater")));
   };
+  const summary = t("habitsSettings.tagManagerSummary", {
+    count: values.workflowTags.length,
+    default: workflowTagLabel(values.workflowDefaultTag),
+  });
   return <SettingsSection title={t("habitsSettings.tagManager")} info={t("habitsSettings.tagManagerHint")}>
     <SettingsCard>
-      {values.workflowTags.map((tag, index) => <Fragment key={`${index}:${tag.name}`}>
-        <SettingsInput label={t("habitsSettings.tagName")} initialValue={tagDrafts[index] ?? tag.name} disabled={!ready}
-          onChangeText={text => write(String(index), text, text => commitRename(index, tag.name, text))} />
-        <SettingsSwitch label={t("habitsSettings.tagPinned")} value={tag.pinned} disabled={!ready}
-          onValueChange={value => setTags(values.workflowTags.map((item, i) => i === index ? { ...item, pinned: value } : item))} />
-        <SettingsAction label={tag.name} actionLabel={t("habitsSettings.tagDelete")} disabled={!ready}
-          onPress={() => setTags(values.workflowTags.filter((_, i) => i !== index))} />
-      </Fragment>)}
-      <SettingsInput key={addKey} label={t("workflowActions.addTag")} placeholder={t("workflowActions.tagPlaceholder")} initialValue="" disabled={!ready}
-        onChangeText={setNewTag} />
-      <SettingsAction label={t("workflowActions.addTag")} actionLabel={t("workflowActions.addTag")}
-        disabled={!ready || !newTag.trim() || values.workflowTags.some(tag => tag.name === newTag.trim()) || values.workflowTags.length >= 16}
-        onPress={() => { const name = newTag.trim(); if (!name) return; setTags([...values.workflowTags, { name, pinned: false }]); setNewTag(""); setAddKey(key => key + 1); }} />
-      <SettingsSelect label={t("habitsSettings.tagDefault")} hint={t("habitsSettings.tagDefaultHint")} disabled={!ready || !values.workflowTags.length}
-        value={values.workflowDefaultTag} onValueChange={workflowDefaultTag => save({ workflowDefaultTag })}
-        options={values.workflowTags.map(tag => ({ value: tag.name, label: `#${workflowTagLabel(tag.name)}` }))} />
+      <SettingsAction label={t("habitsSettings.tagManager")} hint={summary}
+        actionLabel={t("workflowActions.editTags")} onPress={() => setOpen(true)} disabled={!ready} />
     </SettingsCard>
+    <Sheet title={t("habitsSettings.tagManager")} open={open} onClose={() => setOpen(false)}>
+      <SettingsCard>
+        {values.workflowTags.map((tag, index) => <Fragment key={`${index}:${tag.name}`}>
+          <SettingsInput label={t("habitsSettings.tagName")} initialValue={tagDrafts[index] ?? tag.name} disabled={!ready}
+            onChangeText={text => write(String(index), text, text => commitRename(index, tag.name, text))} />
+          <SettingsSwitch label={t("habitsSettings.tagPinned")} value={tag.pinned} disabled={!ready}
+            onValueChange={value => setTags(values.workflowTags.map((item, i) => i === index ? { ...item, pinned: value } : item))} />
+          <SettingsAction label={tag.name} actionLabel={t("habitsSettings.tagDelete")} disabled={!ready}
+            onPress={() => setTags(values.workflowTags.filter((_, i) => i !== index))} />
+        </Fragment>)}
+        <SettingsInput key={addKey} label={t("workflowActions.addTag")} placeholder={t("workflowActions.tagPlaceholder")} initialValue="" disabled={!ready}
+          onChangeText={setNewTag} />
+        <SettingsAction label={t("workflowActions.addTag")} actionLabel={t("workflowActions.addTag")}
+          disabled={!ready || !newTag.trim() || values.workflowTags.some(tag => tag.name === newTag.trim()) || values.workflowTags.length >= 16}
+          onPress={() => { const name = newTag.trim(); if (!name) return; setTags([...values.workflowTags, { name, pinned: false }]); setNewTag(""); setAddKey(key => key + 1); }} />
+        <SettingsSelect label={t("habitsSettings.tagDefault")} hint={t("habitsSettings.tagDefaultHint")} disabled={!ready || !values.workflowTags.length}
+          value={values.workflowDefaultTag} onValueChange={workflowDefaultTag => save({ workflowDefaultTag })}
+          options={values.workflowTags.map(tag => ({ value: tag.name, label: `#${workflowTagLabel(tag.name)}` }))} />
+      </SettingsCard>
+    </Sheet>
   </SettingsSection>;
 }
 
