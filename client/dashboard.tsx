@@ -9,7 +9,7 @@ import { useInvalidateAttention } from "./attention-context";
 import { acknowledgement, AGENT_STATUSES, applyArchiveReadOrigin, applyReadReceipt, completionReadState, heldBySnooze, isUnreadCompletion, knownCompletionAt, matchesAgentStatus, matchesStatus, stopUnseen, waitingKind, type AgentRecord, type AgentStatus } from "../shared/model";
 import { applyLiveExtras, threadAttention } from "../shared/attention";
 import { enrichAgents, type BackgroundState } from "../shared/background";
-import { buildDashboardRows, columnsBoardWidth, dashboardColumns, groupDashboardRows, needsAttention, sectionOrderByActivity, sessionColumnsLayout, type DashboardRow } from "../shared/dashboard-model";
+import { buildDashboardRows, columnsBoardWidth, dashboardColumns, groupDashboardRows, laneWidth, needsAttention, sectionOrderByActivity, sessionColumnsLayout, type DashboardRow } from "../shared/dashboard-model";
 import { hiddenEventCount, type TelemetrySnapshot } from "../shared/telemetry";
 import { historyActivityTimestamp, nextRangeChange, nextWindowExit, rangeSpanDays, withinRange, rangeLabels, type TimeRange } from "../shared/time-range";
 import type { AnalyticsSnapshot } from "../shared/analytics";
@@ -469,9 +469,15 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   // 预览卡片右键 (web): the board's context menu — 打开会话 / 更改标题 / 稍后处理 / 归档 / 复制 Agent ID.
   const [cardMenu, setCardMenu] = useState<{ id: string; at: WindowPoint | null } | null>(null);
   /* ---- 方向键导航（better-paseo board/navigation.ts 移植）：焦点就是选中卡的高亮，抽屉内容跟着翻。
-     上下在列内移动、左右跨列（空列不进 lane 列表；折叠列由 SessionColumns 上报后排除）。
+     上下在列内移动、左右跨列（空列不进 lane 列表；折叠列排除）。
      列表模式单列可见行：左右不动，上下跟着列表滚（scrollToIndex 自带）。 ---- */
+  // 泳道折叠的 source of truth：同时驱动板宽（折叠列收缩、邻列定宽、腾出的宽给详情半区）、导航跳过和 SessionColumns。
   const [foldedColumns, setFoldedColumns] = useState<ReadonlySet<"running" | "attention" | "recent">>(() => new Set());
+  const toggleColumn = useCallback((group: "running" | "attention" | "recent") => setFoldedColumns(current => {
+    const next = new Set(current);
+    if (next.has(group)) next.delete(group); else next.add(group);
+    return next;
+  }), []);
   const navigable = useMemo(() => {
     if (columns) {
       type LaneGroup = "running" | "attention" | "recent";
@@ -836,9 +842,12 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const tabsRow = <ViewTabs theme={theme} value={tab} onChange={changeTab} tabs={tabs} accessibilityLabel={t("coreDashboard.view")} />;
   const sessionList = <SessionList items={items} theme={theme} compact={compact} selectedId={selectedId} expanded={expanded} forceExpanded={revealing} now={rowNow} signals={signals} rates={rates}
     heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} marked={archiveMarks ?? undefined} fields={habits.cardFields} serverId={host.id} navigation={navigation} empty={empty} listRef={list} onScrollEnd={onScrollEnd} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} />;
-  const boardWidth = columnsBoardWidth(surfaceWidth, habits.recentColumn ? 3 : 2);
-  const sessionColumns = columns ? <SessionColumns ref={columnsRef} theme={theme} columns={columns} filtered={filtered} resetKey={resetKey} boardWidth={surfaceWidth > 0 ? boardWidth : undefined} now={rowNow} selectedId={selectedId} expanded={expanded} forceExpanded={revealing} signals={signals} rates={rates}
-    heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} marked={archiveMarks ?? undefined} fields={habits.cardFields} serverId={host.id} navigation={navigation} recentLimit={habits.recentThreads} recentColumn={habits.recentColumn} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} undecided={undecided.length} onMarkUndecided={holdAllUndecided} ready={!data.loading} onFoldedChange={setFoldedColumns} /> : null;
+  const columnCount = habits.recentColumn ? 3 : 2;
+  // 折叠一条泳道：邻列保持 laneWidth 不动，折叠列缩成 40px 竖条，板宽收缩——腾出的宽由 SplitView 右侧详情半区吃掉。
+  const lane = laneWidth(surfaceWidth, columnCount);
+  const boardWidth = columnsBoardWidth(surfaceWidth, columnCount, foldedColumns.size);
+  const sessionColumns = columns ? <SessionColumns ref={columnsRef} theme={theme} columns={columns} filtered={filtered} resetKey={resetKey} boardWidth={surfaceWidth > 0 ? boardWidth : undefined} laneWidth={surfaceWidth > 0 ? lane : undefined} foldedColumns={foldedColumns} onToggleColumn={toggleColumn} now={rowNow} selectedId={selectedId} expanded={expanded} forceExpanded={revealing} signals={signals} rates={rates}
+    heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} marked={archiveMarks ?? undefined} fields={habits.cardFields} serverId={host.id} navigation={navigation} recentLimit={habits.recentThreads} recentColumn={habits.recentColumn} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} undecided={undecided.length} onMarkUndecided={holdAllUndecided} ready={!data.loading} /> : null;
   const pushDetail = compact && !!selected && listTab;
   const chrome = !(compact && tab === "insights" && hubPushed);
   return <View onLayout={onLayout} style={{ flex: 1, minHeight: 0, backgroundColor: isDarkTheme(theme) ? colors.surface0 : colors.surface1 }}>

@@ -53,6 +53,12 @@ export function BoardPreview({ theme }: { theme: PluginTheme }) {
     return { items, columns };
   }, [now, habits.defaultViewMode]);
   const noop = () => {};
+  const [previewFolded, setPreviewFolded] = useState<ReadonlySet<"running" | "attention" | "recent">>(() => new Set());
+  const togglePreviewFolded = (group: "running" | "attention" | "recent") => setPreviewFolded(current => {
+    const next = new Set(current);
+    if (next.has(group)) next.delete(group); else next.add(group);
+    return next;
+  });
   const toggleField = (key: keyof CardFields) => {
     if (settings.status !== "ready") return;
     void settings.save({ ...settings.values, cardFields: { ...habits.cardFields, [key]: !habits.cardFields[key] } }, settings.revision);
@@ -70,6 +76,7 @@ export function BoardPreview({ theme }: { theme: PluginTheme }) {
           {form === "columns"
             ? <SessionColumns theme={theme} columns={data.columns} filtered={false} resetKey="preview" now={now} selectedId={null} expanded={new Set<string>()}
                 signals={new Map()} marked={new Set<string>()} fields={habits.cardFields} recentColumn={habits.recentColumn} recentLimit={habits.recentThreads} ready
+                foldedColumns={previewFolded} onToggleColumn={togglePreviewFolded}
                 onToggle={noop} onSelect={noop} />
             : <SessionList items={data.items} theme={theme} compact={false} selectedId={null} expanded={new Set<string>()} now={now} signals={new Map()} fields={habits.cardFields} empty=""
                 onToggle={noop} onSelect={noop} />}

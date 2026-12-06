@@ -5,7 +5,7 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { FlatList, Icon, ScrollView } from "@getpaseo/plugin/client/react-native";
 import { LaneMotionLayer, LaneMotionProvider, scrollNode, useLaneCovered, useLaneMotion, useLaneTarget } from "./lane-motion";
-import { columnGeometry, RECENT_THREAD_LIMIT, SESSION_COLUMN } from "../shared/dashboard-model";
+import { laneWidth as computeLaneWidth, RECENT_THREAD_LIMIT, SESSION_COLUMN } from "../shared/dashboard-model";
 import type { CardFields } from "../shared/habits";
 import { GroupHeader, SessionRowItem, groupTitles, mixHex, type SessionItem } from "./session-list";
 import { aria, fontSize, hairline, isDarkTheme, radius, space, webTransition } from "./kit";
@@ -171,9 +171,9 @@ function Swap({ fade, children }: { fade: boolean; children: ReactNode }) {
   return <Animated.View style={{ flex: 1, minHeight: 0, opacity }}>{children}</Animated.View>;
 }
 
-function Column({ group, title, threads, rows, empty, footer, env, claim, extraData, width, flex, ready = true, collapsed = false, onToggleCollapsed }: {
+function Column({ group, title, threads, rows, empty, footer, env, claim, extraData, width, ready = true, collapsed = false, onToggleCollapsed }: {
   group: "attention" | "running" | "recent"; title: string; threads: number; rows: RowItem[]; empty: string; footer?: ReactElement | null; env: RowEnv;
-  claim: (id: string) => boolean; extraData: string; width?: number; flex?: boolean;
+  claim: (id: string) => boolean; extraData: string; width?: number;
   /** 首轮数据未就绪：画三张呼吸骨架卡，不画「空」文案（空是结论，骨架是进行时）。 */
   ready?: boolean;
   /** 泳道折叠（better-paseo 移植）：true 时整列收成 40px 竖条，点竖条展开。 */
@@ -209,19 +209,14 @@ function Column({ group, title, threads, rows, empty, footer, env, claim, extraD
     {ready ? <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontVariant: ["tabular-nums"] }}>{threads}</Text>
       : <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta }}>{""}</Text>}
   </Pressable>;
-  // 宽度过渡（better-paseo useLaneWidth）：clip 在折叠宽度 ↔ 展开宽度之间缓动。flex 列的展开宽度由 onLayout
-  // 量得（窗口缩放时跟着更新）；不掺 flex 进动画容器（Yoga flex-basis 0% 压过 width，宿主踩过）。
-  const [clipWidth, setClipWidth] = useState<number | null>(null);
+  // 宽度过渡（better-paseo useLaneWidth）：clip 在折叠宽度 ↔ 展开宽度之间缓动。列宽是父级算好的定值（laneWidth），
+  // 折叠不改变邻列宽——动画期间行被 overflow hidden 裁住，腾出的空隙由详情半区吃掉。不掺 flex 进动画容器
+  // （Yoga flex-basis 0% 压过 width，宿主踩过；两个尺寸来源只留一个）。
   const foldCount = useRef(0);
   const wasCollapsed = useRef(collapsed);
   if (wasCollapsed.current !== collapsed) { wasCollapsed.current = collapsed; foldCount.current += 1; }
-  const expandedTarget = flex ? clipWidth ?? 0 : width ?? 0;
+  const expandedTarget = width ?? 0;
   const { width: foldWidth, moving } = useFoldWidth(collapsed ? 40 : expandedTarget, foldCount.current);
-  const onClipLayout = (event: LayoutChangeEvent) => {
-    if (collapsed || moving) return;
-    const w = Math.round(event.nativeEvent.layout.width);
-    if (w > 0 && w !== clipWidth) setClipWidth(w);
-  };
   // better-paseo 定值（FlatList）：首屏 8 张、每批补 4 张——一次 mount 二十张不可见卡在切换帧上卡出一个 60 ms 长帧（iPad 实测）。
   const body = collapsed ? strip : <>
     <View style={{ position: "relative" }}>
@@ -249,8 +244,8 @@ function Column({ group, title, threads, rows, empty, footer, env, claim, extraD
       }} />}
   </>;
   // 外层 clip 缓动宽度；内层 surface 一次就位到目标宽（内容只重排一次），换入的整块淡入。
-  return <Animated.View onLayout={onClipLayout} style={[{ minHeight: 0, borderRadius: radius.sm, backgroundColor: panel, overflow: "hidden" },
-    collapsed || moving ? { width: foldWidth, flexShrink: 0 } : flex ? { flex: 1 } : { width }]}>
+  return <Animated.View style={[{ minHeight: 0, borderRadius: radius.sm, backgroundColor: panel, overflow: "hidden" },
+    collapsed || moving ? { width: foldWidth, flexShrink: 0 } : { width }]}>
     <View style={{ width: collapsed || moving ? (collapsed ? 40 : expandedTarget) : undefined, flex: 1, minHeight: 0,
       paddingTop: collapsed ? 0 : space.xs, paddingHorizontal: collapsed ? 0 : space.xs }}>
       <Swap key={collapsed ? "strip" : "list"} fade={moving}>{body}</Swap>
@@ -263,17 +258,20 @@ function Column({ group, title, threads, rows, empty, footer, env, claim, extraD
  * 列尾（使用习惯 recentColumn 开启时升为第三条立柱，使用习惯 recentThreads 只约束折叠形态）。可用宽度容不下全部
  * 320 px 列时板区横向滚动，单列不缩。页面 surface0，各列为 Linear 式泳道面板（亮色 surface1↔surface2 中点、暗色 surface1）。
  */
-export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, columns, filtered, resetKey, boardWidth, now, selectedId, expanded, forceExpanded, signals, rates, heartbeats, recaps, recapsRevision, marked, fields, serverId, navigation, recentLimit = RECENT_THREAD_LIMIT, recentColumn = false, undecided = 0, onMarkUndecided, onToggle, onSelect, onContext, ready = true, onFoldedChange }: {
+export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, columns, filtered, resetKey, boardWidth, laneWidth, foldedColumns, onToggleColumn, now, selectedId, expanded, forceExpanded, signals, rates, heartbeats, recaps, recapsRevision, marked, fields, serverId, navigation, recentLimit = RECENT_THREAD_LIMIT, recentColumn = false, undecided = 0, onMarkUndecided, onToggle, onSelect, onContext, ready = true }: {
   theme: PluginTheme; columns: SessionColumnsData; filtered: boolean; resetKey: string; boardWidth?: number; now: number; selectedId: string | null; expanded: ReadonlySet<string>;
   forceExpanded?: boolean; signals: ReadonlyMap<string, string>; rates?: ReadonlyMap<string, number>; heartbeats?: ReadonlyMap<string, HeartbeatSummary[]>;
   recaps?: ReadonlyMap<string, RecapView>; recapsRevision?: string; marked?: ReadonlySet<string>; fields?: CardFields; serverId?: string; navigation?: PluginSurfaceProps["navigation"];
+  /** 展开列的定宽（dashboard 按 surfaceWidth 算出，折叠无关——折叠列只让详情半区变宽，邻列不动）。 */
+  laneWidth?: number;
+  /** 泳道折叠集合（dashboard 持有：既是这里的高矮，也是板宽与方向键导航的输入）。 */
+  foldedColumns: ReadonlySet<"running" | "attention" | "recent">;
+  onToggleColumn: (group: "running" | "attention" | "recent") => void;
   /** 使用习惯 「暂存箱」折叠条数 (shared/habits.ts); the default stands until the host setting is read. */
   recentLimit?: number;
   /** 使用习惯 「暂存箱」单独一列: render the recent rows as a third standing column instead of the fold. */
   recentColumn?: boolean; undecided?: number; onMarkUndecided?: () => void;
   onToggle: (agentId: string) => void; onSelect: (agentId: string) => void;
-  /** 泳道折叠集合变化时上报（dashboard 的方向键导航要跳过折叠列）。 */
-  onFoldedChange?: (folded: ReadonlySet<"running" | "attention" | "recent">) => void;
   /** A right click on a card opens the board's context menu (web). */
   onContext?: (agentId: string, at: WindowPoint) => void;
   /** 首轮数据未就绪（dashboard 的 `!data.loading`）：各列画呼吸骨架卡而不是空文案。 */
@@ -282,16 +280,6 @@ export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, c
   const { colors } = theme;
   const [width, setWidth] = useState(0);
   const [recentOpen, setRecentOpen] = useState(true);
-  // 泳道折叠（better-paseo 移植）：会话内状态，重载即忘；要跨会话记忆再进 habits。
-  const [foldedColumns, setFoldedColumns] = useState<ReadonlySet<"running" | "attention" | "recent">>(() => new Set());
-  const toggleColumn = useCallback((group: "running" | "attention" | "recent") => setFoldedColumns(current => {
-    const next = new Set(current);
-    if (next.has(group)) next.delete(group); else next.add(group);
-    return next;
-  }), []);
-  const foldedRef = useRef(onFoldedChange);
-  foldedRef.current = onFoldedChange;
-  useEffect(() => { foldedRef.current?.(foldedColumns); }, [foldedColumns]);
   const rows = useRef<Map<string, PressableRef>>(new Map());
   useImperativeHandle(ref, () => ({
     focusRow: (agentId: string) => { const node = rows.current.get(agentId) as { focus?: () => void } | undefined; node?.focus?.(); },
@@ -318,9 +306,11 @@ export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, c
   const motion = useLaneMotion(laneModels, { enabled: ready && !reduced, scope: resetKey, flights: true, churnLimit: Platform.OS === "web" ? undefined : 6 });
   const renderCopy = useCallback((item: RowItem) => <SessionRowItem item={item} {...env} copy />, [env]);
   const count = recentColumn ? 3 : 2;
-  // boardWidth 由宿主直接给（SplitView 泳道区的确定宽）：同步可用，不落后一帧——内部 onLayout 是渲染后测量，
-  // 等它就是「先按 320 兜底画一帧再跳宽」的进板闪宽。settings-preview 不传 prop 时走原兜底/自测路径。
-  const geometry = useMemo(() => columnGeometry(boardWidth ?? (width || count * SESSION_COLUMN.min + (count - 1) * SESSION_COLUMN.gap + 2 * SESSION_COLUMN.inset), count), [boardWidth, width, count]);
+  // 展开列宽是定值：dashboard 按 surfaceWidth 算好传进（laneWidth，折叠无关——折叠列只收缩板宽让详情半区变宽，
+  // 邻列一像素不动）。settings-preview 不传 prop 时走 boardWidth/自测兜底（无折叠，老算法等价）。
+  const lane = laneWidth ?? computeLaneWidth(boardWidth ?? (width || count * SESSION_COLUMN.min + (count - 1) * SESSION_COLUMN.gap + 2 * SESSION_COLUMN.inset), count);
+  // 与 min 相等即滚动模式的老 320 定宽；并列放下时用定宽铺满（板宽公式保证刚好，不加 flex 让两个尺寸来源打架）。
+  const sideBySide = lane > SESSION_COLUMN.min;
   const onLayout = (event: LayoutChangeEvent) => setWidth(Math.round(event.nativeEvent.layout.width));
   const emptyOf = (group: "attention" | "running" | "recent") => filtered ? t("secondarySessionColumns.emptyFiltered")
     : group === "attention" ? t("secondarySessionColumns.emptyAttention") : group === "running" ? t("secondarySessionColumns.emptyRunning") : t("secondarySessionColumns.emptyRecent");
@@ -328,8 +318,8 @@ export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, c
     ? <RecentFold theme={theme} threads={columns.threads.recent} rows={columns.recent} hidden={columns.recentHidden} open={recentOpen}
       onToggle={() => setRecentOpen(value => !value)} env={env} limit={recentLimit} undecided={undecided} onMarkUndecided={onMarkUndecided} />
     : null;
-  const recentColumnView = (fit: { flex?: boolean; width?: number }) => recentColumn
-    ? <Column group="recent" title={groupTitles.recent} threads={columns.threads.recent} rows={columns.recent} empty={emptyOf("recent")} footer={undecided && onMarkUndecided ? <UndecidedHint theme={theme} count={undecided} onMark={onMarkUndecided} /> : null} collapsed={foldedColumns.has("recent")} onToggleCollapsed={() => toggleColumn("recent")} {...fit} {...shared} />
+  const recentColumnView = () => recentColumn
+    ? <Column group="recent" title={groupTitles.recent} threads={columns.threads.recent} rows={columns.recent} empty={emptyOf("recent")} footer={undecided && onMarkUndecided ? <UndecidedHint theme={theme} count={undecided} onMark={onMarkUndecided} /> : null} collapsed={foldedColumns.has("recent")} onToggleCollapsed={() => onToggleColumn("recent")} width={lane} {...shared} />
     : null;
   const shared = { env, claim, extraData, ready };
   // 页面即 surface0，层次交给泳道面板（Linear 式）；亮色 surface1 与白卡几乎不可分，弃用。
@@ -337,16 +327,16 @@ export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, c
   useEffect(() => { ensureLaneScrollStyles(); }, []);
   return <View onLayout={onLayout} style={{ flex: 1, minHeight: 0, backgroundColor: colors.surface0 }}>
     <LaneMotionProvider value={motion}>
-      {geometry.sideBySide
-        ? <View testID="board-lanes" style={{ flex: 1, minHeight: 0, flexDirection: "row", gap: space.sm, paddingHorizontal: SESSION_COLUMN.inset }}>
-          <Column group="running" title={groupTitles.running} threads={columns.threads.running} rows={columns.running} empty={emptyOf("running")} collapsed={foldedColumns.has("running")} onToggleCollapsed={() => toggleColumn("running")} flex {...shared} />
-          <Column group="attention" title={groupTitles.attention} threads={columns.threads.attention} rows={columns.attention} empty={emptyOf("attention")} footer={recent} collapsed={foldedColumns.has("attention")} onToggleCollapsed={() => toggleColumn("attention")} flex {...shared} />
-          {recentColumnView({ flex: true })}
+      {sideBySide
+        ? <View testID="board-lanes" style={{ flex: 1, minHeight: 0, flexDirection: "row", gap: space.sm, paddingHorizontal: SESSION_COLUMN.inset, overflow: "hidden" }}>
+          <Column group="running" title={groupTitles.running} threads={columns.threads.running} rows={columns.running} empty={emptyOf("running")} collapsed={foldedColumns.has("running")} onToggleCollapsed={() => onToggleColumn("running")} width={lane} {...shared} />
+          <Column group="attention" title={groupTitles.attention} threads={columns.threads.attention} rows={columns.attention} empty={emptyOf("attention")} footer={recent} collapsed={foldedColumns.has("attention")} onToggleCollapsed={() => onToggleColumn("attention")} width={lane} {...shared} />
+          {recentColumnView()}
         </View>
         : <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={{ flexDirection: "row", gap: space.sm, paddingHorizontal: SESSION_COLUMN.inset, minHeight: "100%" }}>
-          <Column group="running" title={groupTitles.running} threads={columns.threads.running} rows={columns.running} empty={emptyOf("running")} collapsed={foldedColumns.has("running")} onToggleCollapsed={() => toggleColumn("running")} width={geometry.columnWidth} {...shared} />
-          <Column group="attention" title={groupTitles.attention} threads={columns.threads.attention} rows={columns.attention} empty={emptyOf("attention")} footer={recent} collapsed={foldedColumns.has("attention")} onToggleCollapsed={() => toggleColumn("attention")} width={geometry.columnWidth} {...shared} />
-          {recentColumnView({ width: geometry.columnWidth })}
+          <Column group="running" title={groupTitles.running} threads={columns.threads.running} rows={columns.running} empty={emptyOf("running")} collapsed={foldedColumns.has("running")} onToggleCollapsed={() => onToggleColumn("running")} width={lane} {...shared} />
+          <Column group="attention" title={groupTitles.attention} threads={columns.threads.attention} rows={columns.attention} empty={emptyOf("attention")} footer={recent} collapsed={foldedColumns.has("attention")} onToggleCollapsed={() => onToggleColumn("attention")} width={lane} {...shared} />
+          {recentColumnView()}
         </ScrollView>}
       <LaneMotionLayer store={motion} renderCard={renderCopy} />
     </LaneMotionProvider>
