@@ -2,7 +2,7 @@ import { existsSync, openSync, closeSync, readFileSync, renameSync, unlinkSync, 
 import { join } from "node:path";
 import { contentRevision } from "./revision";
 import { ensurePrivateDirectory } from "./paseo-home";
-import type { Todo } from "../shared/todo";
+import { todoSchema, type Todo } from "../shared/todo";
 
 const FILE = "todos.json";
 /** Same ceiling as recaps: refuse to grow past 4 MB instead of silently truncating (autogpt BrainDump lesson). */
@@ -26,8 +26,9 @@ export class TodoStorage {
   private load(): Todo[] {
     const file = join(this.directory, FILE);
     try {
-      const parsed = JSON.parse(readFileSync(file, "utf8")) as { todos?: Todo[] };
-      this.todos = Array.isArray(parsed.todos) ? parsed.todos : [];
+      const parsed = JSON.parse(readFileSync(file, "utf8")) as { todos?: unknown[] };
+      // 逐条过 schema: 新增的可选字段（brief/skills/profileId…）给存量记录补默认值，坏条目丢弃而非整文件报废。
+      this.todos = Array.isArray(parsed.todos) ? parsed.todos.flatMap(row => { const result = todoSchema.safeParse(row); return result.success ? [result.data] : []; }) : [];
     } catch {
       if (existsSync(file)) { try { renameSync(file, `${file}.backup`); } catch { /* 已被并发处理 */ } }
       this.todos = [];

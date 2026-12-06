@@ -876,7 +876,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
           detail={<View style={{ flex: 1, minHeight: 0 }}>{heroDetail}<DetailDrawer theme={theme} open={!!selected} navFocus={detailNav} onClose={detailClosed}>{agentDetail}</DetailDrawer></View>} /> : null
         : <SplitView theme={theme} compact={compact} showDetail={false} list={sessionList} detail={detail} />)
         : tab === "lineage" ? <LineageBoard theme={theme} agents={agents} now={rowNow} onSelectAgent={openFromView} />
-        : tab === "todos" ? <TodoBoard theme={theme} compact={compact} />
+        : tab === "todos" ? <TodoBoard theme={theme} compact={compact} navigation={navigation} />
         : tab === "activity" ? <>
           {hiddenEvents ? <View style={{ paddingHorizontal: space.md, paddingTop: space.md }}><Banner theme={theme} tone="neutral" icon="Filter"
             message={t("coreDashboard.hiddenByFilters", { value1: hiddenEvents })} action={{ label: t("coreDashboard.clearFilters"), onPress: resetFilters }} /></View> : null}

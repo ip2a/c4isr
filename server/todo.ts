@@ -5,6 +5,7 @@ import { deleteTodo, dispatchPrompt, dispatchTodo, fullTodoState, getTodos, save
   type Todo, type TodoState } from "../shared/todo";
 import { TodoStorage } from "./todo-storage";
 import { telemetryDirectory } from "./telemetry";
+import { profileSummaries } from "./profiles";
 import type { PaseoApi } from "./paseo-types";
 
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
@@ -77,7 +78,15 @@ export function registerTodos(server: PluginServerContext, options: { directory?
     const provider = todo.assign.providerModel ?? await defaultProviderModel(paseo);
     if (!provider) return fail(t("serverTodo.m004"));
     // workspace 优先，cwd 兜底（fork-send.ts 同款分支）；dispatch 的快照发出后不回改。
-    const create = { config: { provider }, title: `⧉ ${todo.title}`.slice(0, 60), prompt: dispatchPrompt(todo) };
+    // 选了 profile（哪个 AC 干活）就用它的完整配置：provider/model/mode/thinking/features，fork-send 同款。
+    let config: { provider: string; modeId?: string; thinkingOptionId?: string; featureValues?: Record<string, unknown> } = { provider };
+    if (todo.assign.profileId) {
+      const profile = profileSummaries((await paseo.config.get().catch(() => null))?.config.agentProfiles).find(entry => entry.id === todo.assign!.profileId);
+      if (!profile) return fail(t("serverTodo.m005"));
+      config = { provider: providerModelId(profile.provider, profile.model), ...(profile.modeId ? { modeId: profile.modeId } : {}),
+        ...(profile.thinkingOptionId ? { thinkingOptionId: profile.thinkingOptionId } : {}), ...(profile.featureValues ? { featureValues: profile.featureValues } : {}) };
+    }
+    const create = { config, title: `⧉ ${todo.title}`.slice(0, 60), prompt: dispatchPrompt(todo), labels: { "c4isr.todo": todo.id } };
     try {
       const handle = todo.assign.workspaceId
         ? await paseo.workspaces.ref(todo.assign.workspaceId).agents.create(create)
