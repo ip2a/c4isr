@@ -9,7 +9,7 @@ import { columnGeometry, SESSION_COLUMN } from "../shared/dashboard-model";
 import { polishTodo, todoTargets, type Todo } from "../shared/todo";
 import { listProfiles } from "../shared/profiles";
 import { useDeleteTodo, useDispatchTodo, useSaveTodo, useTodos } from "./use-todos";
-import { Badge, Button, Chip, EmptyState, IconButton, MetaLine, ProjectMark, Sheet, Skeleton, TextField, fontSize, hairline, isDarkTheme, radius, relativeTime, space, toneColor } from "./kit";
+import { Badge, Button, Chip, EmptyState, IconButton, MetaLine, Sheet, Skeleton, TextField, fontSize, hairline, isDarkTheme, radius, relativeTime, space, toneColor } from "./kit";
 import { mixHex } from "./session-list";
 import { Spinner, hueColor } from "./status";
 
@@ -108,6 +108,7 @@ function TodoSheet({ theme, todo, onClose, navigation }: {
         if (state.state === "running") continue;
         if (state.state === "done" && state.text) { setRestoreBrief(before); setBrief(state.text); }
         else if (state.state === "error") toast.error(state.error ?? t("todo.polishFailed"));
+        else if (state.state === "idle") { /* helper 进程换过代：任务丢了，按失败收场 */ toast.error(t("todo.polishFailed")); }
         break;
       }
     } catch (error) { if (alive.current) failed(error); }
