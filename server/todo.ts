@@ -5,6 +5,7 @@ import { deleteTodo, dispatchPrompt, dispatchTodo, fullTodoState, getTodos, save
   type Todo, type TodoState } from "../shared/todo";
 import { TodoStorage } from "./todo-storage";
 import { telemetryDirectory } from "./telemetry";
+import { profileSummaries } from "./profiles";
 import type { PaseoApi } from "./paseo-types";
 
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
@@ -16,22 +17,21 @@ async function defaultProviderModel(paseo: PaseoApi): Promise<string | null> {
   return entry ? providerModelId(entry.provider, defaultModelOf(entry.models)) : null;
 }
 
-/** Dispatched entries' run pointers are derived state: backfill lastStatus from the host, never blocking the response. */
+/** Dispatched entries' run pointers are derived state: backfill lastStatus from the host, never blocking the response.
+ * 只合并 run 字段——整条覆盖会拿 20s 前的闭包快照冲掉用户刚编辑的 title/brief（回填竞态）。 */
 function backfillRuns(store: TodoStorage, paseo: PaseoApi, todos: readonly Todo[]): void {
   const now = Date.now();
   const stale = todos.filter(todo => todo.status === "dispatched" && todo.run
     && (!todo.run.lastUpdatedAt || now - Number(todo.run.lastUpdatedAt) > 20_000)).slice(0, 10);
   for (const todo of stale) {
     const run = todo.run!;
+    const mark = (lastStatus: string | null) => store.commit(store.all().map(item => item.id === todo.id
+      ? { ...item, run: { ...item.run!, lastStatus, lastUpdatedAt: String(Date.now()) } } : item));
     void paseo.agents.ref(run.agentId).refresh().then(snapshot => {
       const status = snapshot?.agent?.status ?? null;
       const closed = !snapshot || status === "closed" || Boolean(snapshot.agent?.archivedAt);
-      const patch: Todo = { ...todo, run: { ...run, lastStatus: closed ? "closed" : status, lastUpdatedAt: String(Date.now()) } };
-      store.commit(store.all().map(item => item.id === patch.id ? patch : item));
-    }).catch(() => {
-      const patch: Todo = { ...todo, run: { ...run, lastStatus: "closed", lastUpdatedAt: String(Date.now()) } };
-      store.commit(store.all().map(item => item.id === patch.id ? patch : item));
-    });
+      mark(closed ? "closed" : status);
+    }).catch(() => mark("closed"));
   }
 }
 
@@ -77,7 +77,15 @@ export function registerTodos(server: PluginServerContext, options: { directory?
     const provider = todo.assign.providerModel ?? await defaultProviderModel(paseo);
     if (!provider) return fail(t("serverTodo.m004"));
     // workspace 优先，cwd 兜底（fork-send.ts 同款分支）；dispatch 的快照发出后不回改。
-    const create = { config: { provider }, title: `⧉ ${todo.title}`.slice(0, 60), prompt: dispatchPrompt(todo) };
+    // 选了 profile（哪个 AC 干活）就用它的完整配置：provider/model/mode/thinking/features，fork-send 同款。
+    let config: { provider: string; modeId?: string; thinkingOptionId?: string; featureValues?: Record<string, unknown> } = { provider };
+    if (todo.assign.profileId) {
+      const profile = profileSummaries((await paseo.config.get().catch(() => null))?.config.agentProfiles).find(entry => entry.id === todo.assign!.profileId);
+      if (!profile) return fail(t("serverTodo.m005"));
+      config = { provider: providerModelId(profile.provider, profile.model), ...(profile.modeId ? { modeId: profile.modeId } : {}),
+        ...(profile.thinkingOptionId ? { thinkingOptionId: profile.thinkingOptionId } : {}), ...(profile.featureValues ? { featureValues: profile.featureValues } : {}) };
+    }
+    const create = { config, title: `⧉ ${todo.title}`.slice(0, 60), prompt: dispatchPrompt(todo), labels: { "c4isr.todo": todo.id } };
     try {
       const handle = todo.assign.workspaceId
         ? await paseo.workspaces.ref(todo.assign.workspaceId).agents.create(create)

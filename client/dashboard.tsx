@@ -52,7 +52,7 @@ import { ViewTabs, type ViewTab } from "./view-tabs";
 import { Swimlane } from "./swimlane";
 import { SessionList, countRunningDescendants, groupTitles, type SessionItem } from "./session-list";
 import { SessionColumns, type SessionColumnsHandle, type SessionColumnsData } from "./session-columns";
-import { boardNav, type NavDir } from "./board-nav";
+import { boardNav, locate, type NavDir, type NavPosition } from "./board-nav";
 import { isShortcutMac, readOpenAgentShortcut, shortcutFromEvent } from "./shortcut-model";
 
 /** 方向键导航用的最小 DOM 形状（项目无 DOM lib，学 open-shortcut.ts 手写）。捕获期挂 window，
@@ -78,7 +78,7 @@ import { DetailDrawer } from "./detail-drawer";
 import { HABITS_DEFAULTS, habitsSettings, snoozeLabel } from "../shared/habits";
 import { LiveDot, hueColor } from "./status";
 import { FilterSheet, RunningProjectsBar, readFilterNames, sessionScopeNames, type FilterState, type SessionScope, type StatusCounts } from "./filters";
-import { ActionMenu, Banner, Button, Chip, ChipBar, EmptyState, IconButton, SearchField, Skeleton, Spacer, SplitView, SyncStatus, Toolbar, fontSize, hairline, isDarkTheme, radius, space, useCompactLayout, type MenuAction } from "./kit";
+import { ActionMenu, Banner, Button, Chip, ChipBar, EmptyState, IconButton, SearchField, Sheet, Skeleton, Spacer, SplitView, SyncStatus, Toolbar, fontSize, hairline, isDarkTheme, radius, space, useCompactLayout, type MenuAction } from "./kit";
 import { checkoutName, statusNames, useClock } from "./ui";
 import { tint, tintAlpha } from "./status";
 import type { ScheduleFocus } from "./schedule-focus";
@@ -198,6 +198,8 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   // 归档已读完成 (opus-B18): the first tap marks the rows, the second archives exactly those still eligible.
   const [archiveMarks, setArchiveMarks] = useState<ReadonlySet<string> | null>(null), [archivingMarked, setArchivingMarked] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  // ? 快捷键表（GitHub/Linear/Trello 惯例）：开着时键盘全归它（selectionRef.open）。
+  const [helpOpen, setHelpOpen] = useState(false);
   const [hubPushed, setHubPushed] = useState(false);
   // TODO(第二票): statsRange 是统计页私有的 7/30/90 天档位；将改为全局 range 的单向投影，并移除页内独立选择器
   // (顶栏为这两维的唯一用户意图来源)。本票不动统计请求合同。
@@ -487,6 +489,10 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   }, [columns, items, foldedColumns, habits.recentColumn]);
   const navRef = useRef(navigable);
   navRef.current = navigable;
+  // 焦点失效时的回退落点：每次渲染记下当前选中卡的位置；卡被筛掉/归档后 locate 落空，保留旧位置供夹紧。
+  const lastNavRef = useRef<NavPosition | null>(null);
+  const navSpot = locate(navigable.lanes, selectedId);
+  if (navSpot) lastNavRef.current = navSpot;
   // 详情聚焦模式：卡片上的第一次 Enter 把右侧详情圈进聚焦环（DetailDrawer navFocus），此后方向键在卡内
   // 翻页而不再翻卡；Esc 退环回到看板导航。换卡/关抽屉/换 tab 一律自动退环。
   const [detailNav, setDetailNav] = useState(false);
@@ -499,7 +505,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const selectionRef = useRef<{ id: string | null; open: boolean; sessions: boolean }>({ id: null, open: false, sessions: true });
   // open 的 cardMenu 用 .at 判：菜单关掉后 cardMenu 故意残留（WorkflowCardMenu 注释：保住 tag 编辑器），
   // 但 point 已是 null——若按整个对象判真，右键一次之后 selectionRef.open 永远 true，键盘导航全死。
-  selectionRef.current = { id: selectedId, open: !!sheet || menuOpen || !!cardMenu?.at, sessions: (tab === "agents" || tab === "archives") && !compact };
+  selectionRef.current = { id: selectedId, open: !!sheet || helpOpen || menuOpen || !!cardMenu?.at, sessions: (tab === "agents" || tab === "archives") && !compact };
   const applyRef = useRef<(id: string) => void>(() => {});
   applyRef.current = (id: string) => {
     selectRow(id);
@@ -525,13 +531,16 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     const body = (globalThis as { document?: { body?: unknown } }).document?.body;
     if (!doc) return;
     const onKey = (event: DomKeyEvent) => {
-      const dir = ({ ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" } as Record<string, NavDir | undefined>)[event.key];
+      const dir = ({ ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Home: "start", End: "end" } as Record<string, NavDir | undefined>)[event.key];
+      const jumpAll = (event.ctrlKey || event.metaKey) && !event.altKey && (event.key === "Home" || event.key === "End");
       // 打开会话键（设置页可录制，默认 Space 双击）：每次按下现读存储，改动即时生效；裸键双击、带修饰键单击。
       const openChord = shortcutFromEvent(event, isShortcutMac(), false);
       const isOpen = openChord !== null && openChord === readOpenAgentShortcut();
-      if (!dir && !isOpen && event.key !== "Escape" && event.key !== "Enter") return;
-      if ((event.metaKey || event.ctrlKey || event.altKey) && !isOpen) return; // 修饰键组合只归录制的会话键
+      if (!dir && !isOpen && event.key !== "Escape" && event.key !== "Enter" && event.key !== "/" && event.key !== "?") return;
+      // Ctrl/⌘+Home/End 是全板首末跳转（APG grid）；其余修饰键组合只归录制的会话键/系统。
+      if ((event.metaKey || event.ctrlKey || event.altKey) && !isOpen && !jumpAll) return;
       if (event.defaultPrevented || event.isComposing) return;
+      const step = jumpAll ? (event.key === "Home" ? "first" : "last") : dir;
       const now = selectionRef.current;
       if (!now.sessions || now.open) return; // 筛选/菜单弹着时键盘归它们
       // 宿主 Modal（改名/定时发送/tag 编辑，kit Sheet → 宿主 role=dialog）开着时键盘全归它——
@@ -554,8 +563,27 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
         if (inReply) (active as unknown as { blur(): void }).blur();
         return;
       }
+      // 搜索框里 Esc：清空查询并回到看板（"/" 闭环的另一半）；其余键都归输入框本身。
+      const inSearch = !!active && active.getAttribute?.("data-testid") === "board-search-input";
+      if (inSearch && event.key === "Escape") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        setQuery(""); setSearchOpen(false);
+        (active as unknown as { blur(): void }).blur();
+        return;
+      }
       if (active && active !== body && !inReply && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(active.tagName))) return;
       if (inReply && event.key === "Escape") { (active as unknown as { blur(): void }).blur(); return; }
+      // "/" 聚焦搜索并全选查询词（GitHub/Linear/Trello 惯例）；回复框/输入框聚焦时照常打字。
+      if (event.key === "/" && !inReply) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        const field = doc.querySelector('[data-testid="board-search-input"]') as unknown as { focus(options?: { preventScroll: boolean }): void; select?(): void } | null;
+        if (field) { field.focus({ preventScroll: true }); field.select?.(); }
+        return;
+      }
+      // ? 弹快捷键表（同上三家惯例；Shift+/ 即问号，布局里就是 "?" 键值）。
+      if (event.key === "?" && !inReply) { event.preventDefault(); event.stopImmediatePropagation(); setHelpOpen(true); return; }
       // 打开焦点卡（裸键双击 350ms 窗口、组合键单击）：与方向键同一焦点域；回复框里有字时按键归光标。
       if (isOpen) {
         if (inReply && (active?.value ?? "") !== "") return;
@@ -578,18 +606,18 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
         detailNavRef.current = true; setDetailNav(true);
         return;
       }
-      if (!dir || (inReply && replyText !== "")) return;
+      if (!step || (inReply && replyText !== "")) return;
       event.preventDefault();
       event.stopImmediatePropagation(); // 不让 RN-web 的元素层收到（它会吞传播）
       if (detailNavRef.current) {
-        // 详情聚焦：↑↓ 在卡内翻页（约一屏，平滑）；←→ 不翻卡也不动详情。
-        if (dir === "up" || dir === "down") {
+        // 详情聚焦：↑↓ 在卡内翻页（约一屏，平滑）；←→ 和首末跳转不动详情也不翻卡。
+        if (step === "up" || step === "down") {
           const scroller = doc.querySelector('[data-testid="detail-scroller"]') as unknown as DomScroller | null;
-          if (scroller) scroller.scrollBy({ top: (dir === "down" ? 1 : -1) * Math.max(240, scroller.clientHeight * 0.85), behavior: "smooth" });
+          if (scroller) scroller.scrollBy({ top: (step === "down" ? 1 : -1) * Math.max(240, scroller.clientHeight * 0.85), behavior: "smooth" });
         }
         return;
       }
-      const next = boardNav(dir, now.id, navRef.current.lanes);
+      const next = boardNav(step, now.id, navRef.current.lanes, lastNavRef.current);
       if (!next || next === now.id) return;
       applyRef.current(next);
     };
@@ -804,7 +832,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   </View> : <SyncStatus theme={theme} state={sync.state} label={compact ? undefined : sync.label} />}</View>;
   const searchControls = sessionsTab ? (compact
     ? <IconButton theme={theme} icon="Search" label={t("coreDashboard.search")} active={searching} onPress={() => { if (searching) { setQuery(""); setSearchOpen(false); } else setSearchOpen(true); }} />
-    : <View style={{ width: 240, flexShrink: 1 }}><SearchField theme={theme} value={query} onChangeText={setQuery} placeholder={t("coreDashboard.searchTasksProjectsOrBranches")} accessibilityLabel={t("coreDashboard.searchSessions")} /></View>) : null;
+    : <View style={{ width: 240, flexShrink: 1 }}><SearchField theme={theme} testID="board-search-input" value={query} onChangeText={setQuery} placeholder={t("coreDashboard.searchTasksProjectsOrBranches")} accessibilityLabel={t("coreDashboard.searchSessions")} /></View>) : null;
   const tabsRow = <ViewTabs theme={theme} value={tab} onChange={changeTab} tabs={tabs} accessibilityLabel={t("coreDashboard.view")} />;
   const sessionList = <SessionList items={items} theme={theme} compact={compact} selectedId={selectedId} expanded={expanded} forceExpanded={revealing} now={rowNow} signals={signals} rates={rates}
     heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} marked={archiveMarks ?? undefined} fields={habits.cardFields} serverId={host.id} navigation={navigation} empty={empty} listRef={list} onScrollEnd={onScrollEnd} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} />;
@@ -829,7 +857,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
         <IconButton theme={theme} icon="PanelLeft" label={t("coreDashboard.toggleSidebar")} onPress={toggleHostSidebar} />
         <IconButton theme={theme} icon="Ellipsis" label={t("coreDashboard.moreActions")} onPress={() => setMenuOpen(true)} />
       </Toolbar> : null}
-      {searching ? <View style={{ paddingHorizontal: space.md, paddingTop: space.sm }}><SearchField theme={theme} value={query} onChangeText={setQuery} placeholder={t("coreDashboard.searchTasksProjectsOrBranches")} accessibilityLabel={t("coreDashboard.searchSessions")} autoFocus={!query} grow={false} /></View> : null}
+      {searching ? <View style={{ paddingHorizontal: space.md, paddingTop: space.sm }}><SearchField theme={theme} testID="board-search-input" value={query} onChangeText={setQuery} placeholder={t("coreDashboard.searchTasksProjectsOrBranches")} accessibilityLabel={t("coreDashboard.searchSessions")} autoFocus={!query} grow={false} /></View> : null}
       {sessionsTab ? <View style={{ flexDirection: "row", alignItems: "center" }}>
         <RunningProjectsBar theme={theme} projects={runningProjects} onSelectProject={changeProject} />
         <ChipBar align="end">
@@ -853,7 +881,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
           detail={<View style={{ flex: 1, minHeight: 0 }}>{heroDetail}<DetailDrawer theme={theme} open={!!selected} navFocus={detailNav} onClose={detailClosed}>{agentDetail}</DetailDrawer></View>} /> : null
         : <SplitView theme={theme} compact={compact} showDetail={false} list={sessionList} detail={detail} />)
         : tab === "lineage" ? <LineageBoard theme={theme} agents={loadedAgents} now={rowNow} onSelectAgent={openFromView} backfill={lineage} onRescan={onRescanLineage} />
-        : tab === "todos" ? <TodoBoard theme={theme} compact={compact} />
+        : tab === "todos" ? <TodoBoard theme={theme} compact={compact} navigation={navigation} />
         : tab === "activity" ? <>
           {hiddenEvents ? <View style={{ paddingHorizontal: space.md, paddingTop: space.md }}><Banner theme={theme} tone="neutral" icon="Filter"
             message={t("coreDashboard.hiddenByFilters", { value1: hiddenEvents })} action={{ label: t("coreDashboard.clearFilters"), onPress: resetFilters }} /></View> : null}
@@ -874,6 +902,22 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
         : <InsightsHub theme={theme} compact={compact} agents={agents} onSelectAgent={openFromView} onOpenEvidence={target => { setEvidenceTarget(target); openFromView(target.agentId); }} onPush={setHubPushed} />}
     </>}
     <ActionMenu theme={theme} title={t("coreDashboard.moreActions")} open={menuOpen} onClose={() => setMenuOpen(false)} actions={menu} />
+    {/* ? 快捷键表：键位 chip + 一句说明；键盘焦点模型（回复框空时方向键归看板）也写在这里。 */}
+    {helpOpen ? <Sheet title={t("coreDashboard.keyboardShortcuts")} open onClose={() => setHelpOpen(false)}>
+      <View style={{ gap: space.sm }}>
+        {([
+          ["↑ ↓ ← →", "coreDashboard.shortcutMove"],
+          ["Enter", "coreDashboard.shortcutOpen"],
+          ["Esc ×2", "coreDashboard.shortcutClose"],
+          ["Home / End", "coreDashboard.shortcutJumpColumn"],
+          ["Ctrl/⌘ + Home / End", "coreDashboard.shortcutJumpBoard"],
+          ["/", "coreDashboard.shortcutSearch"],
+        ] as const).map(([keys, label]) => <View key={keys} style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+          <Chip theme={theme} label={keys} />
+          <Text numberOfLines={2} style={{ flexShrink: 1, color: colors.foreground, fontSize: fontSize.small }}>{t(label)}</Text>
+        </View>)}
+      </View>
+    </Sheet> : null}
     {/* 预览卡片右键: same menu shape as the detail's, on the card the pointer is over. */}
     {(() => {
       if (!cardMenu) return null;
