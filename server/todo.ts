@@ -17,22 +17,21 @@ async function defaultProviderModel(paseo: PaseoApi): Promise<string | null> {
   return entry ? providerModelId(entry.provider, defaultModelOf(entry.models)) : null;
 }
 
-/** Dispatched entries' run pointers are derived state: backfill lastStatus from the host, never blocking the response. */
+/** Dispatched entries' run pointers are derived state: backfill lastStatus from the host, never blocking the response.
+ * 只合并 run 字段——整条覆盖会拿 20s 前的闭包快照冲掉用户刚编辑的 title/brief（回填竞态）。 */
 function backfillRuns(store: TodoStorage, paseo: PaseoApi, todos: readonly Todo[]): void {
   const now = Date.now();
   const stale = todos.filter(todo => todo.status === "dispatched" && todo.run
     && (!todo.run.lastUpdatedAt || now - Number(todo.run.lastUpdatedAt) > 20_000)).slice(0, 10);
   for (const todo of stale) {
     const run = todo.run!;
+    const mark = (lastStatus: string | null) => store.commit(store.all().map(item => item.id === todo.id
+      ? { ...item, run: { ...item.run!, lastStatus, lastUpdatedAt: String(Date.now()) } } : item));
     void paseo.agents.ref(run.agentId).refresh().then(snapshot => {
       const status = snapshot?.agent?.status ?? null;
       const closed = !snapshot || status === "closed" || Boolean(snapshot.agent?.archivedAt);
-      const patch: Todo = { ...todo, run: { ...run, lastStatus: closed ? "closed" : status, lastUpdatedAt: String(Date.now()) } };
-      store.commit(store.all().map(item => item.id === patch.id ? patch : item));
-    }).catch(() => {
-      const patch: Todo = { ...todo, run: { ...run, lastStatus: "closed", lastUpdatedAt: String(Date.now()) } };
-      store.commit(store.all().map(item => item.id === patch.id ? patch : item));
-    });
+      mark(closed ? "closed" : status);
+    }).catch(() => mark("closed"));
   }
 }
 

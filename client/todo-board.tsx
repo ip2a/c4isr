@@ -155,7 +155,7 @@ function TodoSheet({ theme, todo, onClose, navigation }: {
       <TextField theme={theme} label="" value={brief} onChangeText={setBrief} multiline minHeight={140} editable={!polishing && !running} placeholder={t("todo.briefPlaceholder")} hint={t("todo.briefHint")} />
     </View>
     {running ? <View style={{ borderRadius: radius.md, backgroundColor: toneColor(theme, "info", "soft"), padding: space.sm }}>
-      <Text style={{ color: colors.foreground, fontSize: fontSize.small }}>{t("todo.captionDispatched")}{todo?.run ? ` · ${relativeTime(todo.run.dispatchedAt)}` : ""}{todo?.run?.lastStatus ? ` · ${todo.run.lastStatus}` : ""}</Text>
+      <Text style={{ color: colors.foreground, fontSize: fontSize.small }}>{t("todo.captionDispatched")}{todo?.run ? ` · ${relativeTime(todo.run.dispatchedAt)}` : ""}</Text>
     </View> : null}
     <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
       {todo ? <IconButton theme={theme} icon="Trash2" label={t("todo.delete")} tone="danger" onPress={() => { remove.mutate(todo.id, { onSuccess: () => onClose(), onError: failed }); }} /> : null}
