@@ -12,6 +12,8 @@ export interface TokenModule {
   source: LocalTokenCallSource;
   /** Looks for custom provider log roots in the daemon config (rate limited; safe to call on every hook). */
   discover(paseo: PaseoApi): void;
+  /** The first full root scan has begun; log look-ups before it find an empty index (血脉回溯 waits for it). */
+  ready: Promise<unknown>;
   close(): Promise<void>;
 }
 
@@ -33,5 +35,5 @@ export function registerTokens(server: PluginServerContext, deps: { directory: S
     deps.zones?.note(input.timeZone); void deps.directory.refresh(paseo); void store.discover(paseo);
     return buildTokenLive(store.data, input, Date.now(), deps.directory);
   });
-  return { source: new LocalTokenCallSource(store.ingester, store.initialized, { sources: digestTokenSources() }), discover: paseo => { void store.discover(paseo); }, close: () => store.close() };
+  return { source: new LocalTokenCallSource(store.ingester, store.initialized, { sources: digestTokenSources() }), discover: paseo => { void store.discover(paseo); }, ready: store.initialized, close: () => store.close() };
 }

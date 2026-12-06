@@ -22,6 +22,7 @@ import { registerStop } from "./server/stop";
 import { StatsStore } from "./server/stats-store";
 import { StatsDirectory } from "./server/stats-directory";
 import { registerTokens } from "./server/tokens";
+import { registerLineage } from "./server/fork-scan";
 import { registerDigest } from "./server/digest";
 import { getStats } from "./shared/stats";
 import { finalReplyText, nudgeSentence, replyAsksUser, replyNudge } from "./shared/reply";
@@ -67,14 +68,15 @@ export default function contribute(host: PluginServerContext) {
   // reply carries the turn it answers, checked against what the plugin observed right before it goes out (codex-obs-attn-R3).
   const deferred = createSendLedger({ guard: answeringGuard(telemetry) });
   // The daemon API from the latest call or hook: the ledger's deliveries (scheduled ones too) and the label sync run without one.
-  let daemon: PaseoApi | null = null, onFirstDaemon = () => {};
+  let daemon: PaseoApi | null = null;
+  const onFirstDaemon: Array<() => void> = [];
   const handover = { use(paseo: PaseoApi | null | undefined) {
     deferred.use(paseo);
     if (!paseo) return;
     const first = !daemon;
     daemon = paseo;
     // The label sync waited for a handle since it was turned on (or since a reload): it runs now rather than at the next minute.
-    if (first) onFirstDaemon();
+    if (first) for (const notify of onFirstDaemon) notify();
   } };
   // One host handler per lifecycle event, shared by every module below: the host clones a hook's input once per handler (opus-F15).
   const hub = lifecycleHub(handingOver(host, handover));
@@ -96,6 +98,8 @@ export default function contribute(host: PluginServerContext) {
   const background = registerBackground(server, { directory, bridge });
   const stats = new StatsStore({ telemetry, agents: directory, background: background.tracker });
   const tokens = registerTokens(server, { directory, zones });
+  // 血脉回溯: recovers the fork edges the host UI never wrote (server/fork-scan), from provider log heads + the ↗ title.
+  const closeLineage = registerLineage(server, { directory, daemon: () => daemon, onFirstDaemon: notify => onFirstDaemon.push(notify), tokens });
   // 额度: the host's provider usage windows (only `providers.listUsage()`), sampled every 10 minutes with history and forecasts.
   const removeQuota = registerQuota(server);
   const removeDigest = registerDigest(server, { tokens: tokens.source, telemetry });
@@ -159,7 +163,7 @@ export default function contribute(host: PluginServerContext) {
     log: message => console.warn(`c4isr: ${message}`),
   });
   const stopLabelWatch = attention.onChange(() => labels.poke());
-  onFirstDaemon = () => labels.poke();
+  onFirstDaemon.push(() => labels.poke());
   registerSidebarLabels(server, labels);
   const applyAlerts = (next: AlertSettings) => { alerts = next; attention.keep(next.sidebarLabels); labels.configure({ labels: next.sidebarLabels, pin: next.sidebarPin }); };
   const stopAlertWatch = alertStore.subscribe(state => { if (state.status === "ready") applyAlerts(state.values); });
@@ -265,7 +269,7 @@ export default function contribute(host: PluginServerContext) {
     analytics.close();
     removeHistory();
     stopInsightSweeps();
-    await Promise.all([removeInsights(), removeTitleGeneration(), recaps.close(), readState.close(), preferences.close(), Promise.resolve(removeResults()), telemetry.close(), stats.close(), tokens.close(), removeDigest(), schedules.close(), background.close(), removeQuota(), resume.close(), zones.close(), labels.close(), todos.close()]);
+    await Promise.all([removeInsights(), removeTitleGeneration(), recaps.close(), readState.close(), preferences.close(), Promise.resolve(removeResults()), telemetry.close(), stats.close(), tokens.close(), closeLineage(), removeDigest(), schedules.close(), background.close(), removeQuota(), resume.close(), zones.close(), labels.close(), todos.close()]);
     bridge.dispose();
   };
 }

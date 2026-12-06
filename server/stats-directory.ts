@@ -19,7 +19,8 @@ function descriptor({ agent, project }: PaseoAgentListResult["entries"][number],
     pendingPermissions: agent.pendingPermissions?.length ?? 0, activeTurn: !!agent.activeTurn, lastUserMessageAt: agent.lastUserMessageAt ?? null, updatedAt: agent.updatedAt ?? null,
     contextUsed: count(agent.lastUsage?.contextWindowUsedTokens), contextMax: count(agent.lastUsage?.contextWindowMaxTokens),
     sessionId, cwd: agent.cwd,
-    workspaceId: text(agent.workspaceId, 256), scheduleId: text(agent.labels?.["paseo.schedule-id"], 80), scheduleRunId: text(agent.labels?.["paseo.schedule-run"], 120) };
+    workspaceId: text(agent.workspaceId, 256), scheduleId: text(agent.labels?.["paseo.schedule-id"], 80), scheduleRunId: text(agent.labels?.["paseo.schedule-run"], 120),
+    forkSource: text(agent.labels?.["c4isr.fork-source"], 256), role: text(agent.labels?.["observatory.role"], 40) };
 }
 
 /** One bounded metadata walk per minute, shared by the stats store and the token ledger. Failure retains the last complete walk. */

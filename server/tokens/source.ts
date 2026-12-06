@@ -108,6 +108,21 @@ export class LocalTokenCallSource implements TokenCallSource {
     return found ? { path: found.path, identity: `${found.dev}:${found.ino}:${found.size}:${found.mtime}` } : null;
   }
 
+  /**
+   * Every top-level log the scans indexed for this session, newest first (血脉回溯's head reads, server/fork-scan).
+   * Claude names a log `<sessionId>.jsonl`, Codex `rollout-<ts>-<sessionId>`, Pi/OMP `<ts>_<sessionId>`; any source
+   * matches — the caller's parse gates on content, not on the name.
+   */
+  sessionLogs(sessionId: string): Array<{ path: string }> {
+    const found: LogFile[] = [];
+    for (const file of this.ingester.files.values()) {
+      if (file.parentSession !== null) continue;
+      const stem = basename(file.path, ".jsonl");
+      if (stem === sessionId || stem.endsWith(`-${sessionId}`) || stem.endsWith(`_${sessionId}`)) found.push(file);
+    }
+    return found.sort((a, b) => b.mtime - a.mtime).map(file => ({ path: file.path }));
+  }
+
   callsForSessions(sessionIds: readonly string[]): Promise<{ source: TokenSource; calls: TokenCall[]; version: string } | null> {
     const ids = [...new Set(sessionIds)];
     const request = this.pending.then(async () => { await this.initialized; return this.readSessions(ids); });

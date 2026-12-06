@@ -1,27 +1,33 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { ScrollView } from "@getpaseo/plugin/client/react-native";
-import { fontSize, hairline, isDarkTheme, radius, relativeTime, space } from "./kit";
+import { Button, fontSize, hairline, isDarkTheme, radius, relativeTime, space } from "./kit";
 import { hueColor, phases, tintAlpha, tint } from "./status";
 import { t } from "../shared/text";
 import type { AgentRecord } from "../shared/model";
 import { sessionPhase } from "../shared/attention";
 import { layoutLineage, type LineageNode } from "../shared/lineage";
+import { forkEdgeMap, type LineageBackfillState } from "../shared/lineage-rpc";
 
 /**
  * 血脉 tab: the session tree as a git-graph-style lane map — 委派子代理 solid, 快捷分支 dashed, synapse-style
  * (first child keeps the parent's lane, later children open new lanes). Edges are two absolute hairline Views drawn
  * under opaque cards, so no path math. MVP pans by scrolling both axes and taps open the session; fold/focus and
- * canvas zoom wait for the next pass.
+ * canvas zoom wait for the next pass. `backfill` carries the fork edges the host never recorded (server/fork-scan
+ * recovers them from provider logs); archived sessions take part, dimmed.
  */
 const LANE_W = 232, ROW_H = 76, CARD_W = 204, CARD_H = 62, PAD = 10;
 
-export function LineageBoard({ theme, agents, now, onSelectAgent }: {
+export function LineageBoard({ theme, agents, now, onSelectAgent, backfill, onRescan }: {
   theme: PluginTheme; agents: readonly AgentRecord[]; now: number; onSelectAgent: (id: string) => void;
+  backfill?: LineageBackfillState; onRescan?: () => Promise<void>;
 }) {
   const { colors } = theme;
-  const graph = useMemo(() => layoutLineage(agents), [agents]);
+  const scanned = useMemo(() => forkEdgeMap(backfill?.edges ?? []), [backfill?.edges]);
+  const graph = useMemo(() => layoutLineage(agents, scanned), [agents, scanned]);
+  const [busy, setBusy] = useState(false);
+  const rescan = async () => { if (!onRescan || busy) return; setBusy(true); try { await onRescan(); } finally { setBusy(false); } };
   const fork = colors.accent ?? colors.foregroundMuted;
   if (!graph.nodes.length) return <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: space.xl }}>
     <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.body, textAlign: "center" }}>{t("coreLineage.empty")}</Text>
@@ -35,7 +41,13 @@ export function LineageBoard({ theme, agents, now, onSelectAgent }: {
       <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta }}>{t("coreLineage.child")}</Text>
       <View style={{ width: 18, height: 0, borderTopWidth: 2, borderTopColor: fork, borderStyle: "dashed" }} />
       <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta }}>{t("coreLineage.fork")}</Text>
+      {backfill?.edges.length ? <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta }}>{t("coreLineage.backfilled", { count: backfill.edges.length })}</Text> : null}
+      <View style={{ flexGrow: 1 }} />
+      {onRescan ? <Button theme={theme} label={busy ? t("coreLineage.scanning") : t("coreLineage.rescan")} busy={busy} onPress={rescan} accessibilityLabel={t("coreLineage.rescan")} /> : null}
     </View>
+    {backfill?.unmatched.length ? <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, paddingHorizontal: space.md, paddingBottom: space.xs }}>
+      {t("coreLineage.unmatched", { count: backfill.unmatched.length })}
+    </Text> : null}
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1, alignItems: "flex-start" }}>
       <ScrollView nestedScrollEnabled contentContainerStyle={{ padding: PAD }}>
         <View style={{ position: "relative", width: Math.max(width, 1), height: Math.max(height, 1) }}>
@@ -77,7 +89,7 @@ function LineageCard({ theme, node, now, fork, onSelectAgent }: {
       <Text numberOfLines={1} style={{ color: colors.foreground, fontSize: fontSize.small, fontWeight: "500", flexShrink: 1 }}>{agent.title ?? t("secondaryResultView.unnamedAgent")}</Text>
     </View>
     <Text numberOfLines={1} style={{ color: colors.foregroundMuted, fontSize: fontSize.meta }}>
-      {agent.model ?? agent.provider} · {relativeTime(agent.createdAt ?? null, now)}
+      {agent.model ?? agent.provider} · {relativeTime(agent.createdAt ?? null, now)}{archived ? ` · ${t("coreLineage.archived")}` : ""}
     </Text>
   </Pressable>;
 }

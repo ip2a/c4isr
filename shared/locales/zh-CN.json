@@ -1012,7 +1012,12 @@
     "emptyHint": "分叉会话或委派子代理后，这里会画出它们从哪里来。",
     "sessions": "共 {count} 个会话",
     "child": "子代理",
-    "fork": "分支"
+    "fork": "分支",
+    "backfilled": "含回溯 {count} 条",
+    "rescan": "重新扫描",
+    "scanning": "扫描中…",
+    "archived": "已归档",
+    "unmatched": "另有 {count} 条分支来源未能确认"
   },
   "coreLiveRate": {
     "minuteSummary": "{time} 这一分钟 · {rate} · {calls} 次调用",
@@ -2775,6 +2780,9 @@
   },
   "sharedReadState": {
     "m001": "本地已读缓存已失效，正在重新读取。"
+  },
+  "sharedLineage": {
+    "m001": "血脉回溯状态尚未加载，正在重新读取。"
   },
   "sharedReply": {
     "m004": "继续，按你说的做",

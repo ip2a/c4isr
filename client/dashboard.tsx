@@ -22,6 +22,8 @@ import { telemetryQueryKey, useTelemetry } from "./use-telemetry";
 import { useAnalytics } from "./use-analytics";
 import { useViewPreferences } from "./use-view-preferences";
 import { readReceiptQueryKey, useReadReceipts } from "./use-read-receipts";
+import { useLineage, useLineageRescan } from "./use-lineage";
+import type { LineageBackfillState } from "../shared/lineage-rpc";
 import { useAgentActivity } from "./use-agent-activity";
 import { backgroundQueryKey, useBackground } from "./use-background";
 import { liveExtrasQueryKey, useLiveExtras } from "./use-live-extras";
@@ -107,13 +109,16 @@ export function DashboardSurface(props: DashboardProps) {
   // Observation analytics (明细 → 观测) is only read while it is on screen.
   const analytics = useAnalytics(props.host.id, observing);
   const readReceipts = useReadReceipts();
+  // 血脉回溯: fork edges recovered from provider logs (server/fork-scan); archived sessions take part in the graph.
+  const lineage = useLineage();
+  const rescanLineage = useLineageRescan();
   const background = useBackground(props.host.id, true);
   const cache = useQueryClient();
   // Directory events from the owned observation refresh lifecycle data sooner than the fallback polls. A turn that just
   // ended may leave subagents working (后台执行中); the 看板 counts (read only while shown) follow too.
   // A turn's start or end also changes its 每轮小结 (out of date, then 更新中).
   useAgentActivity(() => { for (const queryKey of [telemetryQueryKey(props.host.id), readReceiptQueryKey, backgroundQueryKey(props.host.id), liveExtrasQueryKey(props.host.id), recapsQueryKey(props.host.id), ["c4isr", props.host.id, "stats"]]) void cache.invalidateQueries({ queryKey }); });
-  return <DashboardView key={props.host.id} {...props} workflowEntries={readReceipts.data?.workflow} readReceipts={readReceipts.data?.receipts} archiveOrigins={readReceipts.data?.archiveOrigins} unreadMarks={readReceipts.data?.unreads} readReceiptError={readReceipts.error?.message ?? readReceipts.data?.error ?? undefined} analytics={analytics.data} analyticsLoading={analytics.isPending} analyticsError={analytics.error?.message} data={data} telemetry={telemetry.data} telemetryError={telemetry.error?.message} background={background.data} onAnalyticsVisible={setObserving} onBackgroundWorkspaces={showBackground} onRefresh={() => { void data.refresh(); void telemetry.refetch(); if (observing) void analytics.refetch(); void readReceipts.refetch(); void cache.invalidateQueries({ queryKey: backgroundQueryKey(props.host.id) }); }} />;
+  return <DashboardView key={props.host.id} {...props} workflowEntries={readReceipts.data?.workflow} readReceipts={readReceipts.data?.receipts} lineage={lineage.data} onRescanLineage={rescanLineage} archiveOrigins={readReceipts.data?.archiveOrigins} unreadMarks={readReceipts.data?.unreads} readReceiptError={readReceipts.error?.message ?? readReceipts.data?.error ?? undefined} analytics={analytics.data} analyticsLoading={analytics.isPending} analyticsError={analytics.error?.message} data={data} telemetry={telemetry.data} telemetryError={telemetry.error?.message} background={background.data} onAnalyticsVisible={setObserving} onBackgroundWorkspaces={showBackground} onRefresh={() => { void data.refresh(); void telemetry.refetch(); if (observing) void analytics.refetch(); void readReceipts.refetch(); void cache.invalidateQueries({ queryKey: backgroundQueryKey(props.host.id) }); }} />;
 }
 /** Deep-link / command-center entry: same surface, starts on 已归档. */
 export function ArchivedSurface(props: DashboardProps) { return <DashboardSurface {...props} archiveMode />; }
@@ -127,8 +132,8 @@ const RUNNING_WINDOW_MS = 7 * 3_600_000;
 const CASCADE_CAP = 16;
 const filed = (agent: AgentRecord) => workflowLane(agent) === "holding";
 
-export function DashboardView({ theme, layout, host, navigation, workspaceId, initialAgentId, params, data, telemetry, telemetryError, background, analytics, analyticsLoading, analyticsError, workflowEntries, readReceipts, archiveOrigins, unreadMarks, readReceiptError, archiveMode: startArchives = false, onOpenSchedules, onRefresh, onAnalyticsVisible, onBackgroundWorkspaces }: DashboardProps & {
-  data: ObservatoryData; workflowEntries?: WorkflowEntry[]; readReceipts?: ReadReceipt[]; archiveOrigins?: Array<{agentId:string;archivedAt:string;lastUserMessageAt:string|null}>; unreadMarks?: Array<{agentId:string;markedAt:string}>; readReceiptError?: string; analytics?: AnalyticsSnapshot; analyticsLoading?: boolean; analyticsError?: string; telemetry?: TelemetrySnapshot; telemetryError?: string;
+export function DashboardView({ theme, layout, host, navigation, workspaceId, initialAgentId, params, data, telemetry, telemetryError, background, analytics, analyticsLoading, analyticsError, workflowEntries, readReceipts, lineage, onRescanLineage, archiveOrigins, unreadMarks, readReceiptError, archiveMode: startArchives = false, onOpenSchedules, onRefresh, onAnalyticsVisible, onBackgroundWorkspaces }: DashboardProps & {
+  data: ObservatoryData; workflowEntries?: WorkflowEntry[]; readReceipts?: ReadReceipt[]; lineage?: LineageBackfillState; onRescanLineage?: () => Promise<void>; archiveOrigins?: Array<{agentId:string;archivedAt:string;lastUserMessageAt:string|null}>; unreadMarks?: Array<{agentId:string;markedAt:string}>; readReceiptError?: string; analytics?: AnalyticsSnapshot; analyticsLoading?: boolean; analyticsError?: string; telemetry?: TelemetrySnapshot; telemetryError?: string;
   /** Provider subagents still working after their parent's turn (后台执行中). */ background?: BackgroundState;
   onRefresh: () => void; onAnalyticsVisible?: (visible: boolean) => void;
   /** The host setting 显示后台工作区, once read: which directory `data` should come from. */ onBackgroundWorkspaces?: (shown: boolean) => void;
@@ -847,7 +852,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
           list={rows.length ? sessionColumns : <View style={{ flex: 1 }}>{empty}</View>}
           detail={<View style={{ flex: 1, minHeight: 0 }}>{heroDetail}<DetailDrawer theme={theme} open={!!selected} navFocus={detailNav} onClose={detailClosed}>{agentDetail}</DetailDrawer></View>} /> : null
         : <SplitView theme={theme} compact={compact} showDetail={false} list={sessionList} detail={detail} />)
-        : tab === "lineage" ? <LineageBoard theme={theme} agents={agents} now={rowNow} onSelectAgent={openFromView} />
+        : tab === "lineage" ? <LineageBoard theme={theme} agents={loadedAgents} now={rowNow} onSelectAgent={openFromView} backfill={lineage} onRescan={onRescanLineage} />
         : tab === "todos" ? <TodoBoard theme={theme} compact={compact} />
         : tab === "activity" ? <>
           {hiddenEvents ? <View style={{ paddingHorizontal: space.md, paddingTop: space.md }}><Banner theme={theme} tone="neutral" icon="Filter"

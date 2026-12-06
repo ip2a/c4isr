@@ -19,6 +19,8 @@ export interface LineageNode {
   /** Render position: lane (x) and preorder row (y). */
   lane: number;
   row: number;
+  /** The parent pointer names an agent that is not in this set (archived out, pruned, another host): drawn as a root. */
+  detached?: boolean;
 }
 export interface LineageLayout {
   /** Family roots in order; `nodes` holds every placed node once, in preorder. */
@@ -27,9 +29,13 @@ export interface LineageLayout {
   lanes: number;
 }
 
-function parentOf(agent: AgentRecord): { id: string; kind: EdgeKind } | null {
+function parentOf(agent: AgentRecord, scanned?: Readonly<Record<string, string>>): { id: string; kind: EdgeKind } | null {
   const fork = agent.labels[FORK_SOURCE_LABEL]?.trim();
   if (fork) return { id: fork, kind: "fork" };
+  // The backfill scan's recovered fork edge (host UI forks record no pointer of their own); a recovered
+  // fork outranks a delegated parent — forking a subagent makes the fork the user's intent.
+  const recovered = scanned?.[agent.id]?.trim();
+  if (recovered) return { id: recovered, kind: "fork" };
   const parent = agent.parentAgentId?.trim() || null;
   return parent ? { id: parent, kind: "child" } : null;
 }
@@ -37,20 +43,21 @@ function parentOf(agent: AgentRecord): { id: string; kind: EdgeKind } | null {
 const order = (a: AgentRecord, b: AgentRecord) => (a.createdAt ?? "").localeCompare(b.createdAt ?? "") || a.id.localeCompare(b.id);
 
 /**
- * Families only: agents with a parent edge or at least one child (孤立的单会话没有血脉可看). Orphans (parent not
- * loaded — archived, pruned or another host) become roots so the branch still shows; label cycles are cut by
- * visit-once, and leftovers are promoted to roots so nothing is hidden.
+ * Families only: agents with a parent edge or at least one child (孤立的单会话没有血脉可看). An edge whose parent is
+ * not in the set still counts — the node is kept as a detached root (孤儿降根, `detached`), not dropped. Label cycles
+ * are cut by visit-once, and leftovers are promoted to roots so nothing is hidden.
  */
-export function layoutLineage(agents: readonly AgentRecord[]): LineageLayout {
+export function layoutLineage(agents: readonly AgentRecord[], scanned?: Readonly<Record<string, string>>): LineageLayout {
   const byId = new Map<string, LineageNode>();
   for (const agent of agents) byId.set(agent.id, { agent, kind: null, parent: null, children: [], lane: 0, row: 0 });
   const childrenOf = new Map<string, LineageNode[]>();
   for (const node of byId.values()) {
-    const parent = parentOf(node.agent);
-    const target = parent ? byId.get(parent.id) : undefined;
-    if (!parent || !target) continue;
+    const parent = parentOf(node.agent, scanned);
+    if (!parent) continue;
     node.kind = parent.kind;
-    childrenOf.set(target.agent.id, [...(childrenOf.get(target.agent.id) ?? []), node]);
+    // The source is not loaded (archived out of this set, pruned or another host): the branch still shows from here.
+    node.detached = !byId.has(parent.id);
+    if (!node.detached) childrenOf.set(parent.id, [...(childrenOf.get(parent.id) ?? []), node]);
   }
   for (const list of childrenOf.values()) list.sort((a, b) => order(a.agent, b.agent));
   const roots: LineageNode[] = [], nodes: LineageNode[] = [];

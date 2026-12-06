@@ -1093,7 +1093,12 @@
     "emptyHint": "Fork a session or delegate subagents and their connections will appear here.",
     "sessions": "{count} sessions",
     "child": "Subagent",
-    "fork": "Fork"
+    "fork": "Fork",
+    "backfilled": "{count} recovered",
+    "rescan": "Rescan",
+    "scanning": "Scanning…",
+    "archived": "Archived",
+    "unmatched": "{count} forks could not be linked"
   },
   "coreLiveRate": {
     "minuteSummary": "{time} this minute · {rate} · {calls} calls",
@@ -3000,6 +3005,9 @@
   },
   "sharedReadState": {
     "m001": "The local read-state cache expired. Reloading."
+  },
+  "sharedLineage": {
+    "m001": "Lineage backfill state was not loaded yet. Reloading."
   },
   "sharedReply": {
     "m004": "Go ahead with your plan",

@@ -30,6 +30,10 @@ export interface StatsDirectoryAgent {
   workspaceId?: string | null;
   scheduleId?: string | null;
   scheduleRunId?: string | null;
+  /** `c4isr.fork-source`: the plugin's own fork pointer (server/fork-scan reads the rest from provider logs). */
+  forkSource?: string | null;
+  /** `observatory.role`: "insight" marks the plugin's analysis agents (never forks, never productive work). */
+  role?: string | null;
 }
 
 export const STATS_HOUR_MS = 3_600_000;
