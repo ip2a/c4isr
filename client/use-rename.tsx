@@ -37,8 +37,8 @@ export function useRenameAgent() {
   const generating = preview.state.state === "running";
   return {
     open: (next: { id: string; title: string }) => { setAgent(next); setValue(next.title); },
-    sheet: (theme: PluginTheme) => agent === null ? null : <Sheet title={t("coreAgentDetail.renameTitle")} open onClose={() => setAgent(null)} scrollable={false}>
-      <TextField theme={theme} label={t("coreAgentDetail.renamePrompt")} value={value} onChangeText={setValue} autoFocus editable={!rename.isPending} />
+    sheet: (theme: PluginTheme) => agent === null ? null : <Sheet title={t("coreAgentDetail.renameTitle")} open onClose={() => setAgent(null)}>
+      <TextField theme={theme} label={t("coreAgentDetail.renamePrompt")} value={value} onChangeText={setValue} autoFocus editable={!rename.isPending} onSubmit={submit} />
       <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: space.sm }}>
         <Button theme={theme} label={t("coreAgentDetail.renameCancel")} variant="ghost" disabled={rename.isPending} onPress={() => setAgent(null)} />
         <Button theme={theme} label={generating ? t("coreAgentDetail.aiTitleGenerating") : t("coreAgentDetail.aiGenerateTitle")} icon="Sparkles" variant="secondary"
