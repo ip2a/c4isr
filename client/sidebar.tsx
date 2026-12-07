@@ -40,7 +40,12 @@ export function ObservatorySidebarItem({ theme, host, currentScreen, openScreen,
   useAgentActivity(() => { void store.refresh(); }, 1_000);
   // 全局「打开面板」快捷键（better-paseo bindTasksShortcut 移植）：侧栏项常驻挂载所以绑在这；ref 保回调最新。
   const openRef = useRef<() => void>(() => {});
-  openRef.current = () => { void store.refresh(); openScreen({ screenId: "observatory" }); };
+  // web 上松开宿主焦点（打开前焦点常停在侧栏按钮/宿主输入框上）：看板键盘域对非 body 的可聚焦元素整体让路
+  //（dashboard.tsx），不 blur 的话快捷键/点击打开后方向键全死。原生无 document，空操作。
+  openRef.current = () => {
+    if (Platform.OS === "web") (globalThis as { document?: { activeElement?: { blur?(): void } } }).document?.activeElement?.blur?.();
+    void store.refresh(); openScreen({ screenId: "observatory" });
+  };
   useEffect(() => bindOpenShortcut(() => openRef.current()), []);
   const count = attentionCount(view), state = view.state;
   const live = view.foreground !== false;
