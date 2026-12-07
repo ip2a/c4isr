@@ -62,7 +62,7 @@ interface DomKeyEvent {
 }
 interface DomScroller { scrollBy(options: { top: number; behavior?: string }): void; clientHeight: number }
 interface DomDocument {
-  activeElement?: { tagName: string; isContentEditable: boolean; value?: string; getAttribute?(name: string): string | null } | null;
+  activeElement?: { tagName: string; isContentEditable: boolean; value?: string; getAttribute?(name: string): string | null; closest?(selectors: string): unknown } | null;
   querySelector(selectors: string): unknown;
   addEventListener(type: "keydown", listener: (event: DomKeyEvent) => void, capture?: boolean): void;
   removeEventListener(type: "keydown", listener: (event: DomKeyEvent) => void, capture?: boolean): void;
@@ -544,6 +544,9 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     const body = (globalThis as { document?: { body?: unknown } }).document?.body;
     if (!doc) return;
     const onKey = (event: DomKeyEvent) => {
+      // 宿主可能同时挂两份 surface（Esc 藏旧 + 快捷键开新）：不可见的这份永远不认领按键，
+      // 让路给可见实例的键盘域——否则先注册的隐藏实例吞键，看板方向键全死。
+      if (!visibleRef.current) return;
       const dir = ({ ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Home: "start", End: "end" } as Record<string, NavDir | undefined>)[event.key];
       const jumpAll = (event.ctrlKey || event.metaKey) && !event.altKey && (event.key === "Home" || event.key === "End");
       // 打开会话键（设置页可录制，默认 Space 双击）：每次按下现读存储，改动即时生效；裸键双击、带修饰键单击。
@@ -591,13 +594,23 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
         (active as unknown as { blur(): void }).blur();
         return;
       }
-      if (active && active !== body && !inReply && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(active.tagName))) return;
+      // 看板自己的卡片按钮不算「外来输入控件」：真实鼠标点卡后焦点常留在卡上（InlineReply autoFocus 被
+      // 宿主定时器阻塞时抢不到——setTimeout violation 拖慢主线程的机器上必现），之前在这里整体让路，
+      // 方向键全死、刷新才活。卡在本板泳道内 → 键盘导航照常接管（按钮上的空格/Enter 由下面分支处理）。
+      // 泳道内的非卡按钮（折叠列头/卡菜单按钮）同理：点完留在原地时方向键也得活，不然点哪死哪。
+      const inBoardArea = !!active && active !== body && !inReply && /^(BUTTON|DIV)$/.test(active.tagName)
+        && !!active.closest?.('[data-testid="board-lanes"]');
+      if (active && active !== body && !inReply && !inBoardArea && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(active.tagName))) return;
       if (inReply && event.key === "Escape") { (active as unknown as { blur(): void }).blur(); return; }
       // "/" 聚焦搜索并全选查询词（GitHub/Linear/Trello 惯例）；回复框/输入框聚焦时照常打字。
       if (event.key === "/" && !inReply) {
         event.preventDefault();
         event.stopImmediatePropagation();
-        const field = doc.querySelector('[data-testid="board-search-input"]') as unknown as { focus(options?: { preventScroll: boolean }): void; select?(): void } | null;
+        // 只在本实例里找（宿主会同时挂多份 surface，doc.querySelector 会摸到隐藏实例的搜索框，
+        // focus() 对 display:none 无声失败——和方向键死是同一类多实例问题）。隐藏实例键盘域根本
+        // 不会执行到这里（visibleRef 守卫），所以 rootRef 里第一个搜索框就是自己的。
+        const rootEl = (rootRef.current as unknown as { querySelector?(selectors: string): unknown } | null) ?? null;
+        const field = (rootEl?.querySelector?.('[data-testid="board-search-input"]') ?? null) as { focus(options?: { preventScroll: boolean }): void; select?(): void } | null;
         if (field) { field.focus({ preventScroll: true }); field.select?.(); }
         return;
       }
@@ -883,7 +896,19 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} marked={archiveMarks ?? undefined} fields={habits.cardFields} serverId={host.id} navigation={navigation} recentLimit={habits.recentThreads} recentColumn={habits.recentColumn} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} undecided={undecided.length} onMarkUndecided={holdAllUndecided} onSnooze={snoozeCard} ready={!data.loading} /> : null;
   const pushDetail = compact && !!selected && listTab;
   const chrome = !(compact && tab === "insights" && hubPushed);
-  return <View onLayout={onLayout} style={{ flex: 1, minHeight: 0, backgroundColor: isDarkTheme(theme) ? colors.surface0 : colors.surface1 }}>
+  // 根 ref 给键盘域做「本实例可见」守卫：宿主把面板 Esc 藏起再快捷键重开时会同时挂两份 surface
+  //（实测两个 plugin-surface-close/搜索框并存），两份各自注册 document-capture 键盘域，先注册的
+  // 隐藏实例把方向键 preventDefault+stopImmediatePropagation 全吃掉（dashboard.tsx:645），可见的收不到
+  // ——这就是「快捷键进面板方向键死、刷新才活」的确切根因。getClientRects 为零 = 被宿主藏起，不认领。
+  const rootRef = useRef<View>(null);
+  const visibleRef = useRef(true);
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    const el = (rootRef.current as unknown as { getClientRects?(): ArrayLike<unknown> } | null) ?? null;
+    if (!el?.getClientRects) return;
+    visibleRef.current = el.getClientRects().length > 0;
+  });
+  return <View ref={rootRef} onLayout={onLayout} style={{ flex: 1, minHeight: 0, backgroundColor: isDarkTheme(theme) ? colors.surface0 : colors.surface1 }}>
     {pushDetail ? detail : <>
       {chrome ? veryNarrow ? <>
         <Toolbar theme={theme} border={false}>{tabsRow}</Toolbar>
