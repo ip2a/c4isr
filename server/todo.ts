@@ -17,12 +17,15 @@ async function defaultProviderModel(paseo: PaseoApi): Promise<string | null> {
   return entry ? providerModelId(entry.provider, defaultModelOf(entry.models)) : null;
 }
 
+/** A dispatched run pointer older than 20s (or never filled) is due for a refresh from the host. */
+const runIsStale = (todo: Todo, now: number): boolean => todo.status === "dispatched" && todo.run !== null
+  && (!todo.run.lastUpdatedAt || now - Number(todo.run.lastUpdatedAt) > 20_000);
+
 /** Dispatched entries' run pointers are derived state: backfill lastStatus from the host, never blocking the response.
  * 只合并 run 字段——整条覆盖会拿 20s 前的闭包快照冲掉用户刚编辑的 title/brief（回填竞态）。 */
 function backfillRuns(store: TodoStorage, paseo: PaseoApi, todos: readonly Todo[]): void {
   const now = Date.now();
-  const stale = todos.filter(todo => todo.status === "dispatched" && todo.run
-    && (!todo.run.lastUpdatedAt || now - Number(todo.run.lastUpdatedAt) > 20_000)).slice(0, 10);
+  const stale = todos.filter(todo => runIsStale(todo, now)).slice(0, 10);
   for (const todo of stale) {
     const run = todo.run!;
     const mark = (lastStatus: string | null) => store.commit(store.all().map(item => item.id === todo.id
@@ -47,7 +50,11 @@ export function registerTodos(server: PluginServerContext, options: { directory?
   server.handle(getTodos, async (input, { paseo }): Promise<TodoState> => {
     await store.ready;
     const current = store.current;
-    if (input.revision && input.revision === current.revision) return { mode: "unchanged", revision: current.revision };
+    // unchanged 早退必须让路给 run 回填：否则 revision 不变时轮询永远走早退，派发态永远停在派发时刻。
+    // 回填本身 fire-and-forget，本轮先回旧值，mark() 落库 bump revision，下一轮轮询（≤20s）带走新状态。
+    if (input.revision && input.revision === current.revision && !current.todos.some(todo => runIsStale(todo, Date.now()))) {
+      return { mode: "unchanged", revision: current.revision };
+    }
     backfillRuns(store, paseo, current.todos);
     return fullTodoState(current.revision, current.todos);
   });
