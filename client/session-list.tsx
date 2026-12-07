@@ -23,7 +23,7 @@ import type { HeartbeatSummary } from "../shared/schedules";
 import { MetaLine, aria, fontSize, hairline, isDarkTheme, radius, relativeTime, space, webTransition } from "./kit";
 import { providerLine, readLabel, shortDuration, stateName } from "./ui";
 import { Pop, useChangeCount, useReducedMotion } from "./motion";
-import { LiveTimer, PhasePill, PhaseTag, SnoozeCountdown, Spinner, StatusGlyph, activePhases, clock, hueColor, phaseOf, phases, tint, tintAlpha, type Hue, type Phase } from "./status";
+import { LiveTimer, PhasePill, PhaseTag, SnoozeCountdown, Spinner, StatusGlyph, activePhases, archivePhases, clock, hueColor, phaseOf, phases, tint, tintAlpha, type Hue, type Phase } from "./status";
 import { ScheduleBadge } from "./schedule-looks";
 import { HeartbeatBadge } from "./heartbeat-card";
 import { openExternalUrl } from "./open-url";
@@ -200,9 +200,10 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
   const [busy, setBusy] = useState<"read" | "archive" | null>(null);
   const readState = completionReadState(agent), ack = acknowledgement(agent, readState);
   const canRead = !marked && !!ack;
-  // 归档 is one button in both states: a read row archives as is; an unread one marks read (receipt first) and archives.
+  // 归档 is one button in both states: a read row archives as is; a dead one (未读/报错/配额/空轮次/未完成 —
+  // archivePhases) marks read first (receipt, the handler below) and archives; a live one (执行中/待审批/提问…) hides it.
   // A session already 叉掉 or failed in Paseo has no receipt to leave (ack null) — archive alone is the whole job, same as Paseo's own ✕.
-  const canArchive = !marked && !agent.archivedAt && !active && (readState === "read" || canRead || !ack);
+  const canArchive = !marked && !agent.archivedAt && archivePhases.has(phase);
   const canOpen = !!navigation;
   // 会话工作流 (shared/workflow.ts): 移入暂存箱/暂存并搁置 first files the decision (the RPC checks the live event
   // fingerprint), then run the safe native receipt; 移回待我处理 only un-files the decision — 标为未读 (native 未查看)
