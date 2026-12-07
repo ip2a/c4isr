@@ -368,9 +368,13 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
   const actionMenu = <ActionMenu theme={theme} title={t("coreAgentDetail.moreActions")} open={menuOpen} onClose={() => setMenuOpen(false)} actions={menu} />;
   const contextMenu = ctxAt ? <ContextMenu theme={theme} point={ctxAt} onClose={() => setCtxAt(null)} actions={menu} /> : null;
   // 键盘操作面板：居中模态（无指针坐标），内容是头部操作组（ordered：打开会话/回执/移入暂存箱/
-  // 标为未读/稍后处理/归档）拼上「更多操作」全量清单（menu：刷新/改名/编辑标签/停止/复制 ID…），
-  // 按 key 去重——面板要覆盖三个点里的所有动作，不然用户还得回去找菜单。
-  const kbActions: MenuAction[] = [...ordered, ...menu.filter(action => !ordered.some(item => item.key === action.key))];
+  // 标为未读/稍后处理/归档）拼上「更多操作」全量清单（menu：刷新/改名/编辑标签/停止/复制 ID…）。
+  // 按 key 去重，再剔掉 menu 的 "read-only"——它是 compact 模式的「标记已读不跳下一张」变体，
+  // 和 ordered 的回执项（跳下一张）在面板里并排就是重复项。
+  const kbActions: MenuAction[] = [
+    ...ordered,
+    ...menu.filter(action => action.key !== "read-only" && !ordered.some(item => item.key === action.key)),
+  ];
   const kbMenuView = kbMenu && kbRect ? <ContextMenu theme={theme} centered={kbRect} initialIndex={0} onClose={() => setKbMenu(false)} actions={kbActions} /> : null;
   const renameSheet = rename.sheet(theme);
   if (!compact) return <View ref={bindHeader} testID="agent-detail" style={{ flex: 1, minHeight: 0 }}>
