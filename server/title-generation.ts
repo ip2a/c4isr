@@ -38,12 +38,23 @@ export function provisionalTitle(prompt: string): string {
   return prompt.split("\n").map(line => line.trim()).find(Boolean)?.slice(0, 40) ?? "";
 }
 
-/** The helper's input: the conversation as plain {role, content} messages, recent text rows only, each capped. */
-export function titleMessages(rows: readonly TrajectoryRow[], maxRows = 120, rowLimit = 2000): Array<{ role: "user" | "assistant"; content: string }> {
+/**
+ * The helper's input: the conversation as plain {role, content} messages, budgeted by importance —
+ * the newest user message leads (it names the current goal, 4000 chars), the first user message is always kept even
+ * in a long conversation (it defines the task), other user messages get 2000, and assistant replies are auxiliary:
+ * only the last few, 800 chars each. Every row is truncated on its own, so the total stays bounded.
+ */
+export function titleMessages(rows: readonly TrajectoryRow[], maxRows = 120, assistantRows = 20): Array<{ role: "user" | "assistant"; content: string }> {
   const usable = rows.filter(row => (row.kind === "user_message" || row.kind === "assistant_message") && row.text.trim());
-  return usable.slice(-maxRows).map(row => ({
+  const users = usable.filter(row => row.kind === "user_message");
+  const firstUser = users[0], latestUser = users[users.length - 1];
+  const recent = usable.slice(-maxRows);
+  const kept = new Set<TrajectoryRow>([firstUser, ...recent.filter(row => row.kind === "user_message"),
+    ...recent.filter(row => row.kind === "assistant_message").slice(-assistantRows)].filter(Boolean));
+  const cap = (text: string, limit: number) => text.length > limit ? `${text.slice(0, limit)}…` : text;
+  return usable.filter(row => kept.has(row)).map(row => ({
     role: row.kind === "user_message" ? "user" as const : "assistant" as const,
-    content: row.text.length > rowLimit ? `${row.text.slice(0, rowLimit)}…` : row.text }));
+    content: cap(row.text, row === latestUser ? 4000 : row.kind === "user_message" ? 2000 : 800) }));
 }
 
 /** 「关闭思考」best effort: an option naming off/none/minimal, else the catalog's first (providers list low → high). */
