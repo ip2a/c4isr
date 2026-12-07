@@ -9,7 +9,7 @@ import { Icon, ScrollView, copyText, useToast } from "@getpaseo/plugin/client/re
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { acknowledgement, applyReadReceipt, completionReadState, formatTokens, knownCompletionAt, observedRound, ownTurnRunning, parentServerOf, sameResultSource, stopUnseen, waitingKind, type AgentRecord } from "../shared/model";
-import { snoozeAvailable } from "../shared/preferences";
+import { snoozeAvailable, snoozeToken } from "../shared/preferences";
 import { eventLabel, type TelemetrySnapshot } from "../shared/telemetry";
 import type { HeartbeatSummary } from "../shared/schedules";
 import { getSessionEvidence } from "../shared/history";
@@ -253,9 +253,12 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
     : ackKind === "question" ? { key: "read", label: t(workflow.canFile ? "workflowActions.moveToHolding" : "coreAgentDetail.markRead"), icon: "Check", onPress: () => void acknowledge(false), busy: reading || workflow.busy === "hold", disabled: result.isPending }
     : ackKind === "problem" ? { key: "read", label: t("coreAgentDetail.gotIt"), icon: "Check", onPress: () => void acknowledge(false), busy: reading || workflow.busy === "hold" } : null;
   // A session already 叉掉/failed in Paseo has no receipt to leave (ackKind null) — archive alone, the same as Paseo's own ✕.
-  const archive: Action | null = !agent.archivedAt && (readState === "read" || !ackKind && !agent.activeTurnStartedAt) ? { key: "archive", label: t("coreAgentDetail.archive"), icon: "Archive", onPress: () => void archiveOriginal(), busy: archiving } : null;
+  // 泳道规则（2026-12）：归档看一级状态（待我处理/暂存箱一律可归档；执行中/归档泳道除外），二级状态不挑。
+  const detailLane = workflow.lane;
+  const archive: Action | null = !agent.archivedAt && (detailLane === "needsMe" || detailLane === "holding" || readState === "read" || !ackKind && !agent.activeTurnStartedAt) ? { key: "archive", label: t("coreAgentDetail.archive"), icon: "Archive", onPress: () => void archiveOriginal(), busy: archiving } : null;
   const restoreAction: Action | null = agent.archivedAt ? { key: "restore", label: restoring.restoring ? t("coreAgentDetail.restoring") : t("coreAgentDetail.restoreSession"), icon: "History", onPress: () => void restoreOriginal(), busy: restoring.restoring } : null;
-  const snoozeAction: Action | null = snoozeAvailable(agent) && snooze ? { key: "snooze", label: t("coreAgentDetail.snooze"), icon: "Clock3", onPress: snooze } : null;
+  // 稍后处理（泳道规则）：待我处理一律可用——snooze token 三种阻塞态都有；面板/头部不再挑二级状态。
+  const snoozeAction: Action | null = detailLane === "needsMe" && snoozeToken(agent) && snooze ? { key: "snooze", label: t("coreAgentDetail.snooze"), icon: "Clock3", onPress: snooze } : null;
   // 暂存并搁置 lives in the detail, not on the board card: filing with a tag is a considered move, not a hover tap.
   const shelveAction: Action | null = !agent.archivedAt && workflow.canFile ? { key: "read-shelve", label: t("workflowActions.holdAndShelve"), icon: "Pause", onPress: workflow.holdAndShelve, busy: workflow.busy === "shelve" } : null;
   // 移回待我处理: un-files the workflow read, and for a natively read row puts the 标为未读 mark back (plugin-local), so the row rejoins 需要处理 until read again.

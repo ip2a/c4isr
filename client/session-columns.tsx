@@ -7,6 +7,7 @@ import { FlatList, Icon, ScrollView } from "@getpaseo/plugin/client/react-native
 import { LaneMotionLayer, LaneMotionProvider, scrollNode, useLaneCovered, useLaneMotion, useLaneTarget } from "./lane-motion";
 import { laneWidth as computeLaneWidth, RECENT_THREAD_LIMIT, SESSION_COLUMN } from "../shared/dashboard-model";
 import type { CardFields } from "../shared/habits";
+import type { AgentRecord } from "../shared/model";
 import { GroupHeader, SessionRowItem, groupTitles, mixHex, type SessionItem } from "./session-list";
 import { boardLanePanel } from "./board-shell";
 import { aria, fontSize, hairline, isDarkTheme, radius, space, webTransition } from "./kit";
@@ -259,7 +260,7 @@ function Column({ group, title, threads, rows, empty, footer, env, claim, extraD
  * 列尾（使用习惯 recentColumn 开启时升为第三条立柱，使用习惯 recentThreads 只约束折叠形态）。可用宽度容不下全部
  * 320 px 列时板区横向滚动，单列不缩。页面 surface0，各列为 Linear 式泳道面板（亮色 surface1↔surface2 中点、暗色 surface1）。
  */
-export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, columns, filtered, resetKey, boardWidth, laneWidth, foldedColumns, onToggleColumn, now, selectedId, expanded, forceExpanded, signals, rates, heartbeats, recaps, recapsRevision, marked, fields, serverId, navigation, recentLimit = RECENT_THREAD_LIMIT, recentColumn = false, undecided = 0, onMarkUndecided, onToggle, onSelect, onContext, ready = true }: {
+export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, columns, filtered, resetKey, boardWidth, laneWidth, foldedColumns, onToggleColumn, now, selectedId, expanded, forceExpanded, signals, rates, heartbeats, recaps, recapsRevision, marked, fields, serverId, navigation, recentLimit = RECENT_THREAD_LIMIT, recentColumn = false, undecided = 0, onMarkUndecided, onSnooze, onToggle, onSelect, onContext, ready = true }: {
   theme: PluginTheme; columns: SessionColumnsData; filtered: boolean; resetKey: string; boardWidth?: number; now: number; selectedId: string | null; expanded: ReadonlySet<string>;
   forceExpanded?: boolean; signals: ReadonlyMap<string, string>; rates?: ReadonlyMap<string, number>; heartbeats?: ReadonlyMap<string, HeartbeatSummary[]>;
   recaps?: ReadonlyMap<string, RecapView>; recapsRevision?: string; marked?: ReadonlySet<string>; fields?: CardFields; serverId?: string; navigation?: PluginSurfaceProps["navigation"];
@@ -272,6 +273,8 @@ export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, c
   recentLimit?: number;
   /** 使用习惯 「暂存箱」单独一列: render the recent rows as a third standing column instead of the fold. */
   recentColumn?: boolean; undecided?: number; onMarkUndecided?: () => void;
+  /** 稍后处理（悬停排）: defers the blocking token. */
+  onSnooze?: (agent: AgentRecord) => void;
   onToggle: (agentId: string) => void; onSelect: (agentId: string) => void;
   /** A right click on a card opens the board's context menu (web). */
   onContext?: (agentId: string, at: WindowPoint) => void;
@@ -292,7 +295,7 @@ export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, c
   const extraData = `${now}:${selectedId}:${expanded.size}:${forceExpanded}:${signals.size}:${ratesKey}:${heartbeats?.size ?? 0}:${marked?.size ?? 0}:${recapsRevision}:${hostLabels.size}:${fields ? JSON.stringify(fields) : ""}`;
   const topIds = useMemo(() => [...columns.attention, ...columns.running].filter(item => item.row.depth === 0).map(item => item.row.node.agent.id), [columns]);
   const claim = useArrivals(resetKey, topIds);
-  const env: RowEnv = { theme, compact: false, selectedId, expanded, forceExpanded, now, signals, rates, heartbeats, recaps, marked, fields, serverId, navigation, onToggle, onSelect, onContext,
+  const env: RowEnv = { theme, compact: false, selectedId, expanded, forceExpanded, now, signals, rates, heartbeats, recaps, marked, fields, serverId, navigation, onSnooze, onToggle, onSelect, onContext,
     // 行注册：focusRow（方向键滚动跟随/抽屉关闭焦点归还）按 id 找回卡片的 Pressable。
     registerRow: useCallback((agentId: string, node: ComponentRef<typeof Pressable> | null) => { if (node) rows.current.set(agentId, node); else rows.current.delete(agentId); }, []) };
   // 泳道动效（better-paseo useLaneMotion 移植）：卡换列时旧列合拢、新列让位、卡本身飞过去。

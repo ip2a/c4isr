@@ -103,6 +103,7 @@ export function useWorkflowAction(agent: AgentRecord, options: WorkflowActionOpt
   const closeTags = useCallback(() => setTagsOpen(false), []);
   const tagSheet = useCallback((theme: PluginTheme): ReactNode => tagsOpen ? <WorkflowTagSheet theme={theme} tags={entry?.tags ?? []} pinned={pinnedTags} busy={busy === "tag"} onClose={closeTags} onAdd={addTag} onRemove={removeTag} /> : null,
     [addTag, busy, closeTags, entry, pinnedTags, removeTag, tagsOpen]);
+  // 泳道规则：待我处理/执行中都可移入暂存箱（canFileWorkflow 只拦归档了），暂存箱里是移回。
   const canFile = !workflowHoldingBlocked(agent) && lane !== "holding", canUnfile = lane === "holding" && !workflowHoldingBlocked(agent);
   const menu = useCallback((): MenuAction[] => [
     ...(canFile ? [

@@ -1,4 +1,4 @@
-import { canFileWorkflow, hasPendingClaim, hasWorkflowDecision, workflowLane, workflowToken, type WorkflowEntry } from "../shared/workflow";
+import { canFileWorkflowBatch, hasPendingClaim, hasWorkflowDecision, workflowLane, workflowToken, type WorkflowEntry } from "../shared/workflow";
 import { t } from "../shared/text";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Text, View, Platform, type FlatList as NativeFlatList } from "react-native";
@@ -341,7 +341,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const markUnread = useRpc(markCompletionUnread);
   const cache = useQueryClient();
   const invalidateAttention = useInvalidateAttention();
-  const undecided = useMemo(() => scoped.filter(agent => !agent.parentAgentId && !agent.archivedAt && canFileWorkflow(agent) && !hasWorkflowDecision(agent) && !hasPendingClaim(agent)), [scoped]);
+  const undecided = useMemo(() => scoped.filter(agent => !agent.parentAgentId && !agent.archivedAt && canFileWorkflowBatch(agent) && !hasWorkflowDecision(agent) && !hasPendingClaim(agent)), [scoped]);
   const markingAll = useRef(false);
   const holdAllUndecided = useCallback(async () => {
     if (!undecided.length || markingAll.current) return;
@@ -535,6 +535,9 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     catch (error) { toast.error(t("coreAgentDetail.couldNotOpenSession", { value1: error instanceof Error ? error.message : t("coreAgentDetail.tryAgainLater") })); }
   };
   const lastSpaceRef = useRef(0);
+  // Shift+C 清除筛选：handler 只挂一次（依赖 columnsMode），经 ref 现读最新 resetFilters。
+  const resetFiltersRef = useRef(() => {});
+  resetFiltersRef.current = resetFilters;
   useEffect(() => {
     if (Platform.OS !== "web") return;
     const doc = (globalThis as { document?: DomDocument }).document;
@@ -546,7 +549,8 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       // 打开会话键（设置页可录制，默认 Space 双击）：每次按下现读存储，改动即时生效；裸键双击、带修饰键单击。
       const openChord = shortcutFromEvent(event, isShortcutMac(), false);
       const isOpen = openChord !== null && openChord === readOpenAgentShortcut();
-      if (!dir && !isOpen && event.key !== "Escape" && event.key !== "Enter" && event.key !== "/" && event.key !== "?") return;
+      if (!dir && !isOpen && event.key !== "Escape" && event.key !== "Enter" && event.key !== "/" && event.key !== "?"
+        && !(event.shiftKey && event.key === "C") && event.key !== "r" && event.key !== "t") return;
       // Ctrl/⌘+Home/End 是全板首末跳转（APG grid）；其余修饰键组合只归录制的会话键/系统。
       if ((event.metaKey || event.ctrlKey || event.altKey) && !isOpen && !jumpAll) return;
       if (event.defaultPrevented || event.isComposing) return;
@@ -599,6 +603,14 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       }
       // ? 弹快捷键表（同上三家惯例；Shift+/ 即问号，布局里就是 "?" 键值）。
       if (event.key === "?" && !inReply) { event.preventDefault(); event.stopImmediatePropagation(); setHelpOpen(true); return; }
+      // Shift+C 清除筛选（GitHub 惯例）：复位读态/搜索/状态/焦点/暂存/工作区/provider/检出，不碰顶栏项目与时间。
+      // 只在无筛选时也照常响应（幂等）；修饰键组合别归浏览器（Shift+C 无保留键问题）。
+      if (event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && event.key === "C") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        resetFiltersRef.current();
+        return;
+      }
       // 打开焦点卡（裸键双击 350ms 窗口、组合键单击）：与方向键同一焦点域；回复框里有字时按键归光标。
       if (isOpen) {
         if (inReply && (active?.value ?? "") !== "") return;
@@ -675,6 +687,8 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     } catch (error) { toast.error(error instanceof Error ? error.message : t("coreAgentDetail.couldNotSyncReadStatus")); }
   };
   const snoozeAgent = async (agent: AgentRecord) => { const token = snoozeToken(agent); if (!token) return; await preferences.mutate({ snooze: { agentId: agent.id, completionAt: token, until: new Date(Date.now() + habits.snoozeMinutes * 60_000).toISOString() } }); toast.show(t("coreDashboard.snoozedFor1HourNewResultsWill", { value1: snoozeLabel(habits.snoozeMinutes) })); if (harvestQueue.length) nextHarvest(agent.id); };
+  // 卡片悬停的稍后处理（泳道规则）：同详情/右键的 snoozeAgent；preferences 未就绪时不挂。
+  const snoozeCard = preferences.ready ? snoozeAgent : undefined;
   // From the 看板 hero: show exactly the sessions behind the tapped live count. Only local conditions change —
   // the global project/time stay (TODO 第二票: count the pills over the same ranged set as this landing list).
   const showScope = (target: SessionScopeTarget) => {
@@ -860,13 +874,13 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     : <View style={{ width: 240, flexShrink: 1 }}><SearchField theme={theme} testID="board-search-input" value={query} onChangeText={setQuery} placeholder={t("coreDashboard.searchTasksProjectsOrBranches")} accessibilityLabel={t("coreDashboard.searchSessions")} /></View>) : null;
   const tabsRow = <ViewTabs theme={theme} value={tab} onChange={changeTab} tabs={tabs} accessibilityLabel={t("coreDashboard.view")} />;
   const sessionList = <SessionList items={items} theme={theme} compact={compact} selectedId={selectedId} expanded={expanded} forceExpanded={revealing} now={rowNow} signals={signals} rates={rates}
-    heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} marked={archiveMarks ?? undefined} fields={habits.cardFields} serverId={host.id} navigation={navigation} empty={empty} listRef={list} onScrollEnd={onScrollEnd} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} />;
+    heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} marked={archiveMarks ?? undefined} fields={habits.cardFields} serverId={host.id} navigation={navigation} empty={empty} listRef={list} onScrollEnd={onScrollEnd} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} onSnooze={snoozeCard} />;
   const columnCount = habits.recentColumn ? 3 : 2;
   // 折叠一条泳道：邻列保持 laneWidth 不动，折叠列缩成 40px 竖条，板宽收缩——腾出的宽由 SplitView 右侧详情半区吃掉。
   const lane = laneWidth(surfaceWidth, columnCount);
   const boardWidth = columnsBoardWidth(surfaceWidth, columnCount, foldedColumns.size);
   const sessionColumns = columns ? <SessionColumns ref={columnsRef} theme={theme} columns={columns} filtered={filtered} resetKey={resetKey} boardWidth={surfaceWidth > 0 ? boardWidth : undefined} laneWidth={surfaceWidth > 0 ? lane : undefined} foldedColumns={foldedColumns} onToggleColumn={toggleColumn} now={rowNow} selectedId={selectedId} expanded={expanded} forceExpanded={revealing} signals={signals} rates={rates}
-    heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} marked={archiveMarks ?? undefined} fields={habits.cardFields} serverId={host.id} navigation={navigation} recentLimit={habits.recentThreads} recentColumn={habits.recentColumn} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} undecided={undecided.length} onMarkUndecided={holdAllUndecided} ready={!data.loading} /> : null;
+    heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} marked={archiveMarks ?? undefined} fields={habits.cardFields} serverId={host.id} navigation={navigation} recentLimit={habits.recentThreads} recentColumn={habits.recentColumn} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} undecided={undecided.length} onMarkUndecided={holdAllUndecided} onSnooze={snoozeCard} ready={!data.loading} /> : null;
   const pushDetail = compact && !!selected && listTab;
   const chrome = !(compact && tab === "insights" && hubPushed);
   return <View onLayout={onLayout} style={{ flex: 1, minHeight: 0, backgroundColor: isDarkTheme(theme) ? colors.surface0 : colors.surface1 }}>
@@ -941,6 +955,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
           ["Home / End", "coreDashboard.shortcutJumpColumn"],
           ["Ctrl/⌘ + Home / End", "coreDashboard.shortcutJumpBoard"],
           ["/", "coreDashboard.shortcutSearch"],
+          ["Shift+C", "coreDashboard.shortcutClearFilters"],
         ] as const).map(([keys, label]) => <View key={keys} style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
           <Chip theme={theme} label={keys} />
           <Text numberOfLines={2} style={{ flexShrink: 1, color: colors.foreground, fontSize: fontSize.small }}>{t(label)}</Text>

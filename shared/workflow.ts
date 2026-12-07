@@ -12,14 +12,22 @@ export function workflowToken(agent: AgentRecord): string {
   return `v1:${turn}:${event}`;
 }
 export function canFileWorkflow(agent: AgentRecord): boolean {
+  // 泳道规则（2026-12）：只要是待我处理（需要人来处理），移入暂存箱就可用——二级状态（运行中/待审批/提问/配额…）
+  // 不再拦。唯一硬边界是已归档（归档会话没有「移入」概念）。运行中/等待中的会话移入暂存箱后一轮结束的 turn-end
+  // 认领也不会把它拉回（hasWorkflowDecision 优先于 hasPendingClaim）。
+  return !agent.archivedAt;
+}
+/** 批量操作（一键移入未决）仍用严格条件：运行中/待审批的会话不该被批量卷走，只有单卡的显式点击才放开。 */
+export function canFileWorkflowBatch(agent: AgentRecord): boolean {
   return !agent.archivedAt && !agent.pendingPermissionCount && !agent.activeTurnStartedAt && !["waiting", "initializing", "running"].includes(agent.status);
 }
 export function workflowLane(agent: AgentRecord): WorkflowLane {
   if (agent.archivedAt) return "archive";
-  // 阻塞请求（待审批/计划/必须作答的交互提问）和等待中：留在待我处理，移入暂存箱不生效（canFileWorkflow 同样拒绝）。
+  // 阻塞请求（待审批/计划/必须作答的交互提问）和等待中、运行中打转/卡住未看：都属于待我处理。
+  // （canFileWorkflow 现在只拦归档——待我处理的会话随时可移入暂存箱，二级状态不拦。）
   if (agent.pendingPermissionCount || agent.status === "waiting") return "needsMe";
   if (agent.status === "running" && agent.issue && !agent.issue.seen) return "needsMe";
-  if (!canFileWorkflow(agent)) return "running";
+  if (["running", "initializing"].includes(agent.status)) return "running";
   // 暂存箱只能来自人工决定（移入暂存箱/暂存箱并搁置）；一轮结束、无人处理（turn-end 认领）或人工移回 → 待我处理；
   // 从未被工作流记录碰过的会话（装机前历史）默认展示为暂存箱，不写任何记录——批量标记才落决定。
   if (hasWorkflowDecision(agent)) return "holding";

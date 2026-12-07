@@ -8,6 +8,7 @@ import { usePaseo, useRpc, useSettings, type PluginSurfaceProps } from "@getpase
 import { FlatList, Icon, useToast } from "@getpaseo/plugin/client/react-native";
 import { HABITS_DEFAULTS, habitsSettings, type CardFields } from "../shared/habits";
 import { acknowledgement, completionReadState, contextPressure, knownCompletionAt, ownTurnRunning, parentServerOf, type AgentRecord, type AgentTodo, type AgentTreeNode } from "../shared/model";
+import { snoozeToken } from "../shared/preferences";
 import { markCompletionRead, type ReadReceipt } from "../shared/read-state";
 import { readReceiptQueryKey } from "./use-read-receipts";
 import { useInvalidateAttention } from "./attention-context";
@@ -19,12 +20,13 @@ import { recapLook, type RecapView } from "../shared/recap";
 import { RecapLine } from "./recap";
 import { useCardMotion } from "./lane-motion";
 import type { DashboardGroup, DashboardRow } from "../shared/dashboard-model";
+import { workflowLane } from "../shared/workflow";
 import { reasonLine, type AttentionPhase, type ReasonLine } from "../shared/attention";
 import type { HeartbeatSummary } from "../shared/schedules";
 import { MetaLine, aria, fontSize, hairline, isDarkTheme, mixHex, radius, relativeTime, space } from "./kit";
 import { providerLine, readLabel, shortDuration, stateName } from "./ui";
 import { Pop, useChangeCount, useReducedMotion } from "./motion";
-import { LiveTimer, PhasePill, PhaseTag, SnoozeCountdown, Spinner, StatusGlyph, activePhases, archivePhases, clock, hueColor, phaseOf, phases, tint, tintAlpha, type Hue, type Phase } from "./status";
+import { LiveTimer, PhasePill, PhaseTag, SnoozeCountdown, Spinner, StatusGlyph, activePhases, clock, hueColor, phaseOf, phases, tint, tintAlpha, type Hue, type Phase } from "./status";
 import { ScheduleBadge } from "./schedule-looks";
 import { HeartbeatBadge } from "./heartbeat-card";
 import { openExternalUrl } from "./open-url";
@@ -109,7 +111,7 @@ function rowReason(agent: AgentRecord, phase: Phase, now: number): ReasonLine | 
 export { mixHex } from "./kit";
 
 /** Memoized: a clock tick re-renders only rows whose time label or signal changed; running timers tick on their own. */
-export const SessionRow = memo(function SessionRow({ item, theme, compact, selected, expanded, signal, rate, heartbeats, recap, day, now, marked = false, delegatedFrom = null, fields, navigation, serverId, onToggle, onSelect, onContext, pressRef, registerRow }: {
+export const SessionRow = memo(function SessionRow({ item, theme, compact, selected, expanded, signal, rate, heartbeats, recap, day, now, marked = false, delegatedFrom = null, fields, navigation, serverId, onSnooze, onToggle, onSelect, onContext, pressRef, registerRow }: {
   item: Extract<SessionItem, { kind: "row" }>; theme: PluginTheme; compact: boolean; selected: boolean; expanded: boolean; signal?: string;
   /** Output tokens per second of a running agent (from the local provider logs), when it is writing. */
   rate?: number;
@@ -131,6 +133,8 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
   navigation?: PluginSurfaceProps["navigation"];
   /** This host's server id: marking read here refreshes this host's badge and 待办 at once. */
   serverId?: string;
+  /** 稍后处理（悬停排，泳道规则）：延后当前阻塞的 completion/perm/issue token。 */
+  onSnooze?: (agent: AgentRecord) => void;
   onToggle: (agentId: string) => void; onSelect: (agentId: string) => void;
   /** A right click on the card opens the board's context menu (web; like the reference tasks board). */
   onContext?: (agentId: string, at: WindowPoint) => void;
@@ -192,10 +196,10 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
   const [busy, setBusy] = useState<"read" | "archive" | null>(null);
   const readState = completionReadState(agent), ack = acknowledgement(agent, readState);
   const canRead = !marked && !!ack;
-  // 归档 is one button in both states: a read row archives as is; a dead one (未读/报错/配额/空轮次/未完成 —
-  // archivePhases) marks read first (receipt, the handler below) and archives; a live one (执行中/待审批/提问…) hides it.
-  // A session already 叉掉 or failed in Paseo has no receipt to leave (ack null) — archive alone is the whole job, same as Paseo's own ✕.
-  const canArchive = !marked && !agent.archivedAt && archivePhases.has(phase);
+  // 泳道规则（2026-12）：归档看一级状态（泳道），不看二级。待我处理/暂存箱里一律可归档（未读的悬停归档会
+  // 先补回执再归档，handler 在下面）；执行中/归档泳道不出现。二级状态（unread/error/quota…）不再影响显隐。
+  const lane = workflowLane(agent);
+  const canArchive = !marked && !agent.archivedAt && (lane === "needsMe" || lane === "holding");
   const canOpen = !!navigation;
   // 会话工作流 (shared/workflow.ts): 移入暂存箱/暂存并搁置 first files the decision (the RPC checks the live event
   // fingerprint), then run the safe native receipt; 移回待我处理 only un-files the decision — 标为未读 (native 未查看)
@@ -321,8 +325,10 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
     </>}
     footer={showActions ? <>
       {/* 悬停操作 (the tasks board's footer): the strip keeps its height so hovering moves nothing; the buttons fade in
-          (4px drift), right-aligned, 打开 last. On touch there is no hover — tapping the row opens the drawer. */}
+          (4px drift), right-aligned, 打开 last. On touch there is no hover — tapping the row opens the drawer.
+          泳道规则（2026-12）: 待我处理一律给 移入暂存箱/稍后处理/归档 三件套，二级状态不挑。 */}
       {canFile ? <BoardCardAction theme={theme} icon="CheckCheck" label={t("workflowActions.moveToHolding")} disabled={busy !== null || workflow.busy !== null} onPress={() => workflow.moveToHolding()} /> : null}
+      {lane === "needsMe" && onSnooze && snoozeToken(agent) ? <BoardCardAction theme={theme} icon="Clock3" label={t("coreAgentDetail.snooze")} disabled={busy !== null} onPress={() => onSnooze(agent)} /> : null}
       {canBack ? <BoardCardAction theme={theme} icon="RotateCcw" label={t("workflowActions.backToPending")} disabled={workflow.busy !== null} onPress={() => void workflow.backToPending()} /> : null}
       {canArchive ? <BoardCardAction theme={theme} icon="Archive" label={t("coreAgentDetail.archive")} disabled={busy !== null} onPress={() => void archiveOriginal()} /> : null}
       {canOpen ? <BoardCardAction theme={theme} label={t("coreAgentDetail.openSession")} icon="ArrowUpRight" trailing onPress={openConversation} /> : null}
@@ -402,7 +408,7 @@ export function GroupHeader({ theme, group, title, count }: { theme: PluginTheme
     hue={group === "attention" ? "warn" : group === "running" ? "run" : "muted"} />;
 }
 
-export function SessionList({ items, theme, compact, selectedId, expanded, forceExpanded = false, now, signals, rates, heartbeats, recaps, recapsRevision = "", marked, fields, serverId, navigation, empty, listRef, onScrollEnd, onToggle, onSelect, onContext }: {
+export function SessionList({ items, theme, compact, selectedId, expanded, forceExpanded = false, now, signals, rates, heartbeats, recaps, recapsRevision = "", marked, fields, serverId, navigation, empty, listRef, onScrollEnd, onToggle, onSelect, onContext, onSnooze }: {
   items: readonly SessionItem[]; theme: PluginTheme; compact: boolean; selectedId: string | null; expanded: ReadonlySet<string>; forceExpanded?: boolean; now: number; signals: ReadonlyMap<string, string>;
   rates?: ReadonlyMap<string, number>;
   heartbeats?: ReadonlyMap<string, HeartbeatSummary[]>;
@@ -420,6 +426,8 @@ export function SessionList({ items, theme, compact, selectedId, expanded, force
   onToggle: (agentId: string) => void; onSelect: (agentId: string) => void;
   /** A right click on a card opens the board's context menu (web). */
   onContext?: (agentId: string, at: WindowPoint) => void;
+  /** 稍后处理（悬停排）: defers this agent's blocking token. */
+  onSnooze?: (agent: AgentRecord) => void;
 }) {
   // Rows re-render only when a shown rate changes (rounded to 0.1 tok/s).
   const ratesKey = useMemo(() => [...(rates ?? [])].map(([id, rate]) => `${id}:${rate.toFixed(1)}`).join(","), [rates]);
@@ -433,19 +441,20 @@ export function SessionList({ items, theme, compact, selectedId, expanded, force
     ListEmptyComponent={<View>{empty}</View>}
     renderItem={({ item }) => {
       if (item.kind === "section") return <GroupHeader theme={theme} group={item.group} title={item.title} count={item.count} />;
-      return <SessionRowItem item={item} theme={theme} compact={compact} selectedId={selectedId} expanded={expanded} forceExpanded={forceExpanded} now={now} signals={signals} rates={rates} heartbeats={heartbeats} recaps={recaps} marked={marked} fields={fields} serverId={serverId} navigation={navigation} onToggle={onToggle} onSelect={onSelect} onContext={onContext} />;
+      return <SessionRowItem item={item} theme={theme} compact={compact} selectedId={selectedId} expanded={expanded} forceExpanded={forceExpanded} now={now} signals={signals} rates={rates} heartbeats={heartbeats} recaps={recaps} marked={marked} fields={fields} serverId={serverId} navigation={navigation} onSnooze={onSnooze} onToggle={onToggle} onSelect={onSelect} onContext={onContext} />;
     }} />;
 }
 /** Midnight of the device's day: rows without a live clock re-render once a day for 明天 / 今天. */
 const dayOf = (now: number) => { const date = new Date(now); return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime(); };
 
 /** One row with its per-item lookups (heartbeats, delegated-from label), shared by the single column and the two-column board. */
-export function SessionRowItem({ item, theme, compact, selectedId, expanded, forceExpanded = false, now, signals, rates, heartbeats, recaps, marked, fields, serverId, navigation, copy = false, onToggle, onSelect, onContext, pressRef, registerRow }: {
+export function SessionRowItem({ item, theme, compact, selectedId, expanded, forceExpanded = false, now, signals, rates, heartbeats, recaps, marked, fields, serverId, navigation, copy = false, onSnooze, onToggle, onSelect, onContext, pressRef, registerRow }: {
   item: Extract<SessionItem, { kind: "row" }>; theme: PluginTheme; compact: boolean; selectedId: string | null; expanded: ReadonlySet<string>; forceExpanded?: boolean; now: number;
   signals: ReadonlyMap<string, string>; rates?: ReadonlyMap<string, number>; heartbeats?: ReadonlyMap<string, HeartbeatSummary[]>;
   recaps?: ReadonlyMap<string, RecapView>; marked?: ReadonlySet<string>; fields?: CardFields; serverId?: string; navigation?: PluginSurfaceProps["navigation"];
   /** 泳道动效的副本卡（better-paseo copy）：不向板的 store 注册自己。 */
   copy?: boolean;
+  onSnooze?: (agent: AgentRecord) => void;
   onToggle: (agentId: string) => void; onSelect: (agentId: string) => void; onContext?: (agentId: string, at: WindowPoint) => void; pressRef?: Ref<ComponentRef<typeof Pressable>>;
   /** 卡片 Pressable ref 注册（列板的方向键滚动跟随/抽屉关闭焦点归还用；列表模式不注册）。 */
   registerRow?: (agentId: string, node: ComponentRef<typeof Pressable> | null) => void;
@@ -464,7 +473,7 @@ export function SessionRowItem({ item, theme, compact, selectedId, expanded, for
     <Animated.View style={motion ? { opacity: motion.opacity, transform: [{ translateX: motion.x }, { translateY: motion.y }] } : undefined}>
       <SessionRow item={item} theme={theme} compact={compact} selected={id === selectedId} expanded={forceExpanded || expanded.has(id)} now={minute}
         signal={signals.get(id)} rate={rates?.get(id)} heartbeats={heartbeats?.get(id)} recap={recaps?.get(id) ?? null} day={item.row.node.agent.stop ? minute : dayOf(minute)}
-        marked={marked?.has(id) ?? false} delegatedFrom={from ? hostLabels.get(from) ?? "" : null} fields={fields} navigation={navigation} serverId={serverId} onToggle={onToggle} onSelect={onSelect} onContext={onContext} pressRef={pressRef} registerRow={copy ? undefined : registerRow} />
+        marked={marked?.has(id) ?? false} delegatedFrom={from ? hostLabels.get(from) ?? "" : null} fields={fields} navigation={navigation} serverId={serverId} onSnooze={onSnooze} onToggle={onToggle} onSelect={onSelect} onContext={onContext} pressRef={pressRef} registerRow={copy ? undefined : registerRow} />
     </Animated.View>
   </View>;
 }
