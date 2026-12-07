@@ -1138,7 +1138,12 @@
     "rescan": "Rescan",
     "scanning": "Scanning…",
     "archived": "Archived",
-    "unmatched": "{count} forks could not be linked"
+    "unmatched": "{count} forks could not be linked",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "zoomReset": "Reset zoom",
+    "fit": "Fit",
+    "more": "{count} more subagent sessions"
   },
   "coreLiveRate": {
     "minuteSummary": "{time} this minute · {rate} · {calls} calls",

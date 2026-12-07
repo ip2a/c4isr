@@ -21,7 +21,7 @@ export const habitsSettingsSchema = z.object({
   /** 「最近」折叠条数: the board's 最近 fold shows at most this many top-level threads. */
   recentThreads: z.number().int().min(5).max(200).default(20),
   /** 「最近」单独一列: the board shows 最近 as a third standing column instead of the fold at 需要处理's tail. */
-  recentColumn: z.boolean().default(false),
+  recentColumn: z.boolean().default(true),
   /** 新标签页打开会话 (仅网页版): 打开会话 opens the host's own agent deep link (/h/{serverId}/agent/{agentId}) in a new
    *  browser tab, so the board stays; desktop and native keep in-place navigation. */
   openInNewTab: z.boolean().default(false),

@@ -8,6 +8,7 @@ import { LaneMotionLayer, LaneMotionProvider, scrollNode, useLaneCovered, useLan
 import { laneWidth as computeLaneWidth, RECENT_THREAD_LIMIT, SESSION_COLUMN } from "../shared/dashboard-model";
 import type { CardFields } from "../shared/habits";
 import { GroupHeader, SessionRowItem, groupTitles, mixHex, type SessionItem } from "./session-list";
+import { boardLanePanel } from "./board-shell";
 import { aria, fontSize, hairline, isDarkTheme, radius, space, webTransition } from "./kit";
 import { Breathe, useReducedMotion } from "./motion";
 import { Spinner, hueColor } from "./status";
@@ -192,7 +193,7 @@ function Column({ group, title, threads, rows, empty, footer, env, claim, extraD
   useLaneTarget(group, () => (collapsed ? pillRef.current : scrollNode(listRef.current)), (offset) => listRef.current?.scrollToOffset({ offset, animated: false }));
   // Linear 泳道面板（better-paseo boardPalette 定值）：亮色取 surface1↔surface2 中点（比 surface1 深半档，
   // 白卡浮得上），暗色 surface1；面板圆角、overflow 裁掉卡片阴影出界。
-  const panel = dark ? colors.surface1 : mixHex(colors.surface1, colors.surface2, 0.5);
+  const panel = boardLanePanel(theme);
   const iconColor = group === "recent" ? colors.foregroundMuted : hueColor(theme, group === "attention" ? "warn" : "run");
   const titleColor = group === "recent" ? colors.foregroundMuted : hueColor(theme, group === "attention" ? "warn" : "run", "text");
   // 折叠竖条（better-paseo LANES.collapsed = 40、gap 10、paddingVertical 11）：整条是一个可点按钮，hover 只给

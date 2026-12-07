@@ -467,7 +467,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const selectRef = useRef(selectAgent);
   selectRef.current = selectAgent;
   const selectRow = useCallback((agentId: string) => selectRef.current(agentId), []);
-  // 预览卡片右键 (web): the board's context menu — 打开会话 / 更改标题 / 稍后处理 / 归档 / 复制 Agent ID.
+  // 预览卡片右键 (web): the board's context menu — 打开会话 / 更改标题 / 稍后处理 / 归档.
   const [cardMenu, setCardMenu] = useState<{ id: string; at: WindowPoint | null } | null>(null);
   /* ---- 方向键导航（better-paseo board/navigation.ts 移植）：焦点就是选中卡的高亮，抽屉内容跟着翻。
      上下在列内移动、左右跨列（空列不进 lane 列表；折叠列排除）。
@@ -956,8 +956,6 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
           else toast.error(answer.error ?? t("coreAgentDetail.stopTurn"));
         }).catch(error => toast.error(error instanceof Error ? error.message : t("coreAgentDetail.stopTurn")));
       };
-      const copyRow = (key: string, label: string, copied: string, value: string, shortcut: string) =>
-        ({ key, label, icon: "Copy", shortcut, onPress: () => { void copyText(value).then(() => toast.show(copied)).catch(() => toast.error(t("coreAgentDetail.couldNotCopy"))); } });
       return <WorkflowCardMenu key={cardAgent.id} agent={cardAgent} hostId={host.id} theme={theme} point={cardMenu.at} onClose={() => setCardMenu({ id: cardAgent.id, at: null })} actions={[
         { key: "open", label: t("coreAgentDetail.openSession"), icon: "ArrowUpRight", shortcut: "Enter", onPress: openSession },
         { key: "rename", label: t("coreAgentDetail.renameTitle"), icon: "Pencil", shortcut: "r", onPress: () => rename.open(cardAgent) },
@@ -966,11 +964,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
         ...(preferences.ready && snoozeAvailable(cardAgent) ? [{ key: "snooze", label: t("coreAgentDetail.snooze"), icon: "Clock3", shortcut: "z", onPress: () => { void snoozeAgent(cardAgent).catch(error => toast.error(error instanceof Error ? error.message : t("coreAgentDetail.couldNotSnooze"))); } }] : []),
         ...(!cardAgent.archivedAt && readState === "read" ? [{ key: "unread", label: t("coreAgentDetail.markUnread"), icon: "RotateCcw", onPress: () => { void markUnreadAgent(cardAgent); } }] : []),
         ...(!cardAgent.archivedAt && (readState === "read" || (!ackKind && !cardAgent.activeTurnStartedAt)) ? [{ key: "archive", label: t("coreAgentDetail.archive"), icon: "Archive", shortcut: "a", onPress: () => { void paseo.agents.ref(cardAgent.id).archive().then(() => toast.show(t("coreAgentDetail.archived"), { variant: "success" })).catch(error => toast.error(error instanceof Error ? error.message : t("coreAgentDetail.couldNotArchiveTryAgain"))); } }] : []),
-        copyRow("copy-id", t("coreAgentDetail.copyAgentId"), t("coreAgentDetail.agentIdCopied"), cardAgent.id, "i"),
-        ...(cardAgent.title ? [copyRow("copy-title", t("coreAgentDetail.copyTitle"), t("coreAgentDetail.titleCopied"), cardAgent.title, "c")] : []),
-        ...(cardAgent.workspaceName ? [copyRow("copy-workspace", t("coreAgentDetail.copyWorkspace"), t("coreAgentDetail.workspaceCopied"), cardAgent.workspaceName, "w")] : []),
-        ...(cardAgent.projectName ? [copyRow("copy-project", t("coreAgentDetail.copyProject"), t("coreAgentDetail.projectCopied"), cardAgent.projectName, "p")] : []),
-      ]} />;
+        ]} />;
     })()}
     {rename.sheet(theme)}
     <FilterSheet theme={theme} open={sheet === "filters"} onClose={() => setSheet(null)} archiveMode={archiveMode} compact={compact} state={filterState} projects={projects} checkouts={checkouts} workspaces={workspaces} providers={providers} moreWorkspaces={moreWorkspaces} moreCheckouts={moreCheckouts} moreProviders={moreProviders} showWorkspace={!workspaceId}

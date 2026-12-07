@@ -1,7 +1,7 @@
 import { joinList } from "../shared/i18n";
 import { t } from "../shared/text";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode, type Ref } from "react";
-import { Animated, Easing, Platform, Pressable, Text, View, type FlatList as NativeFlatList, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { Animated, Pressable, Text, View, type FlatList as NativeFlatList, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { usePaseo, useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
@@ -13,14 +13,15 @@ import { readReceiptQueryKey } from "./use-read-receipts";
 import { useInvalidateAttention } from "./attention-context";
 import { useWorkflowAction } from "./use-workflow-action";
 import { WorkflowTagChips } from "./workflow-tags";
-import { bindContextMenu, openAgentInNewTab, type WindowPoint } from "./web";
+import { bindContextMenu, openAgentInNewTab, useInlineAnchor, type WindowPoint } from "./web";
+import { useTitleGenerating } from "./title-update";
 import { recapLook, type RecapView } from "../shared/recap";
 import { RecapLine } from "./recap";
 import { useCardMotion } from "./lane-motion";
 import type { DashboardGroup, DashboardRow } from "../shared/dashboard-model";
 import { reasonLine, type AttentionPhase, type ReasonLine } from "../shared/attention";
 import type { HeartbeatSummary } from "../shared/schedules";
-import { MetaLine, aria, fontSize, hairline, isDarkTheme, radius, relativeTime, space, webTransition } from "./kit";
+import { MetaLine, aria, fontSize, hairline, isDarkTheme, mixHex, radius, relativeTime, space } from "./kit";
 import { providerLine, readLabel, shortDuration, stateName } from "./ui";
 import { Pop, useChangeCount, useReducedMotion } from "./motion";
 import { LiveTimer, PhasePill, PhaseTag, SnoozeCountdown, Spinner, StatusGlyph, activePhases, archivePhases, clock, hueColor, phaseOf, phases, tint, tintAlpha, type Hue, type Phase } from "./status";
@@ -29,6 +30,7 @@ import { HeartbeatBadge } from "./heartbeat-card";
 import { openExternalUrl } from "./open-url";
 import { CacheChip } from "./cache-clock";
 import { useHostLabels } from "./hosts";
+import { BoardCard, BoardCardAction, BoardLaneHeader, boardCardPalette } from "./board-shell";
 
 export const groupTitles: Record<DashboardGroup, string> = { get attention() { return t("secondarySessionList.needsYou"); }, get running() { return t("secondarySessionList.running"); }, get recent() { return t("secondarySessionList.recent"); } };
 export type SessionItem =
@@ -104,12 +106,7 @@ function rowReason(agent: AgentRecord, phase: Phase, now: number): ReasonLine | 
 }
 
 /** Mix two `#rgb`/`#rrggbb` colors (the tasks board's `borderStrong` = border stepped 35% toward a muted foreground). */
-export function mixHex(a: string, b: string, amount: number): string {
-  const parse = (hex: string) => { const raw = hex.replace(/^#/, ""); const full = raw.length === 3 ? raw.split("").map(c => c + c).join("") : raw; return [0, 2, 4].map(i => parseInt(full.slice(i, i + 2), 16)); };
-  const from = parse(a), to = parse(b);
-  const channel = (index: number) => Math.round(from[index]! + (to[index]! - from[index]!) * amount).toString(16).padStart(2, "0");
-  return `#${channel(0)}${channel(1)}${channel(2)}`;
-}
+export { mixHex } from "./kit";
 
 /** Memoized: a clock tick re-renders only rows whose time label or signal changed; running timers tick on their own. */
 export const SessionRow = memo(function SessionRow({ item, theme, compact, selected, expanded, signal, rate, heartbeats, recap, day, now, marked = false, delegatedFrom = null, fields, navigation, serverId, onToggle, onSelect, onContext, pressRef, registerRow }: {
@@ -180,19 +177,14 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
     || !!(fields?.delegated !== false && delegatedFrom !== null);
   const settled = phase === "closed" || phase === "canceled" || phase === "snoozed";
   const sessionTitle = agent.title || t("secondarySessionList.unnamedAgent");
+  const generatingTitle = useTitleGenerating(agent.id);
+  const titleRef = useRef<ComponentRef<typeof Text> | null>(null);
+  const titleSpin = useInlineAnchor(titleRef, generatingTitle, sessionTitle);
+  // Light: white card on the lane panel. Dark: raised surface2 card on the surface1 panel (Linear 卡片界线).
+  // 外壳（hover 升影/边框加深/焦点环/悬停操作条）已抽进 board-shell.BoardCard，会话板与待办板共用同一份。
+  const { cardHot } = boardCardPalette(theme);
   const workspace = agent.workspaceName && agent.workspaceName !== agent.projectName ? agent.workspaceName : null;
   const pathParts = depth === 0 ? [agent.projectName, workspace].filter((part): part is string => !!part) : [];
-  // Light: white card on the lane panel. Dark: raised surface2 card on the surface1 panel (Linear 卡片界线).
-  const dark = isDarkTheme(theme), card = dark ? colors.surface2 : colors.surface0,
-    cardHot = dark ? mixHex(colors.surface2, colors.foreground, 0.05) : colors.surface1;
-  // 外壳 state: hover lifts the card the tasks board's way (`surfaceLift`): no fill — the line steps stronger and the
-  // shadow rises; keyboard focus draws a muted outline. `!hover` keeps the pointer click (which focuses too) ring-free.
-  // 选中/按压底色走纯样式切换 + `webTransition`（外壳上不用 Animated 驱动颜色，否则 web 双重插值）。
-  const [hover, setHover] = useState(false), [focused, setFocused] = useState(false);
-  // 焦点环的 :focus-visible 闸门：程序化 focus（抽屉关闭的 focusRow）在 focus 事件当帧读 :focus-visible
-  // 还是 false（模态下一帧才结算，真机复现过），推迟一帧再读；blur 先到就作废这次读取（序号防串扰）。
-  const focusSeq = useRef(0);
-  const reduce = useReducedMotion();
   // 悬停操作 (the tasks board's card footer): 标记已读 for an unread turn, 归档 for a quiet read one, 打开 always last.
   // The row keeps its height: the footer strip is reserved, buttons only fade in (4px drift) while hovered.
   const paseo = usePaseo(), toast = useToast(), queryCache = useQueryClient(), invalidateAttention = useInvalidateAttention();
@@ -246,49 +238,22 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
     catch (error) { toast.error(error instanceof Error ? error.message : t("coreAgentDetail.couldNotArchiveTryAgain")); }
     finally { setBusy(null); }
   };
-  const rise = useRef(new Animated.Value(hover ? 1 : 0)).current;
-  useEffect(() => {
-    if (reduce) { rise.setValue(hover ? 1 : 0); return; }
-    const animation = Animated.timing(rise, { toValue: hover ? 1 : 0, duration: 120, easing: Easing.out(Easing.quad), useNativeDriver: Platform.OS !== "web" });
-    animation.start();
-    return () => animation.stop();
-  }, [hover, reduce, rise]);
-  const actionStyle = (state: { pressed?: boolean }) => ({ flexDirection: "row" as const, alignItems: "center" as const, gap: 4, paddingVertical: 4, opacity: state.pressed ? 0.6 : 1 });
   const pressedHot = (state: { pressed?: boolean; hovered?: boolean }) => !!state.pressed;
-  // Hover rides native `onMouseEnter/Leave` (forwarded by RN-web's View; `onHoverIn` only exists on Pressable, so it
-  // never fired on a plain View). Skip only on genuine touch surfaces; hybrids that report `hover: none` but carry a
-  // fine pointer (touch webviews + mouse, iPad + trackpad) still get handlers — a mouse there worked pre-1b6a761.
-  const media = (globalThis as { matchMedia?: (query: string) => { matches: boolean } }).matchMedia;
-  const hoverable = Platform.OS !== "web" || !media || ["(hover: hover)", "(any-hover: hover)", "(any-pointer: fine)"].some(q => media(q).matches);
-  const hoverHandlers = hoverable ? { onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false) } : undefined;
   return <View ref={bindCard} style={{ marginBottom: space.sm, ...(depth ? { marginLeft: 16 + (depth - 1) * 22, paddingLeft: 6, borderLeftWidth: hairline, borderLeftColor: colors.border } : undefined) }}>
     {/* One card shell wraps the row, the 子 Agent toggle and the hover actions (sibling buttons — web must not nest them).
         The shell owns the hover state: crossing between children keeps the footer out (no per-child flicker). */}
-    <View {...hoverHandlers} style={{ borderRadius: radius.md, borderWidth: hairline,
-      borderColor: selected ? colors.foreground : hover ? mixHex(colors.border, colors.foregroundMuted, 0.35) : colors.border,
-      backgroundColor: selected ? cardHot : card, opacity: row.context ? 0.62 : 1, overflow: "hidden",
-      // The tasks board's card shadow: a hair of rest shadow, rising to `0 2px 6px` on hover (no fill — the line carries it).
-      boxShadow: hover ? `0px 2px 6px rgba(0, 0, 0, ${dark ? 0.38 : 0.14})` : `0px 1px 2px rgba(0, 0, 0, ${dark ? 0.18 : 0.06})`,
-      ...webTransition,
-      ...(focused && !hover ? { outlineColor: colors.foregroundMuted, outlineWidth: hairline, outlineStyle: "solid", outlineOffset: 2 } : null) }}>
-      <Pressable ref={node => { if (typeof pressRef === "function") pressRef(node); else if (pressRef) pressRef.current = node; registerRow?.(agent.id, node); }} accessibilityRole="button" accessibilityLabel={t("secondarySessionList.view", { value1: sessionTitle, value2: stateName(agent), value3: marked ? t("secondarySessionList.awaitingArchive") : "" })} accessibilityState={{ selected }} {...aria({ selected })} onPress={() => onSelect(agent.id)}
-        // 焦点环只归键盘：指针点击也聚焦，但抽屉回复框 350ms 延迟 autoFocus 会再抢走——期间鼠标移开
-        // 就闪一帧环（真机复现的「短暂闪框」）；:focus-visible 为 false 的聚焦不进 focused 态。
-        onFocus={event => {
-          const el = event.currentTarget as { matches?: (query: string) => boolean };
-          const seq = ++focusSeq.current;
-          requestAnimationFrame(() => { if (focusSeq.current === seq) setFocused(!!el.matches?.(":focus-visible")); });
-        }}
-        onBlur={() => { focusSeq.current++; setFocused(false); }}
-        style={state => ({ paddingTop: space.sm + 2, paddingBottom: children > 0 || workflow.tags.length ? space.xs : space.sm + 2, paddingLeft: space.md, paddingRight: space.md,
-          // 宿主全局 :focus-visible 绿环在这里和外壳自绘环叠成双框，卡片的焦点指示只有外壳环这一份。
-          outlineWidth: 0,
-          backgroundColor: pressedHot(state as { pressed?: boolean; hovered?: boolean }) ? cardHot : "transparent", ...webTransition })}>
-        <View style={{ gap: space.xxs + 1 }}>
+    <BoardCard theme={theme} selected={selected} dimmed={!!row.context} onPress={() => onSelect(agent.id)}
+      accessibilityLabel={t("secondarySessionList.view", { value1: sessionTitle, value2: stateName(agent), value3: marked ? t("secondarySessionList.awaitingArchive") : "" })}
+      pressRef={node => { if (typeof pressRef === "function") pressRef(node); else if (pressRef) pressRef.current = node; registerRow?.(agent.id, node); }}
+      tightBody={children > 0 || workflow.tags.length > 0}
+      body={<View style={{ gap: space.xxs + 1 }}>
           {fields?.path !== false && pathParts.length ? <Text numberOfLines={1} style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, lineHeight: 17, fontWeight: "400" }}>
             {pathParts.map((part, index) => <Text key={`${part}:${index}`} style={index === 0 ? { color: hueColor(theme, "blue", "text") } : { color: hueColor(theme, "orange", "text") }}>{index ? " > " : ""}{part}</Text>)}
           </Text> : null}
-          <Text numberOfLines={2} style={{ color: settled ? colors.foregroundMuted : colors.foreground, fontSize: fontSize.body, lineHeight: 20, fontWeight: active ? "600" : "500" }}>{sessionTitle}</Text>
+          <View style={{ position: "relative" }}>
+            <Text ref={titleRef} numberOfLines={2} style={{ color: settled ? colors.foregroundMuted : colors.foreground, fontSize: fontSize.body, lineHeight: 20, fontWeight: active ? "600" : "500" }}>{sessionTitle}</Text>
+            {generatingTitle && titleSpin ? <View pointerEvents="none" style={{ position: "absolute", left: titleSpin.left, top: titleSpin.top }}><Spinner size={10} color={hueColor(theme, "run")} /></View> : null}
+          </View>
           <View accessibilityLabel={readLabel(agent)} style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: space.xxs + 1 }}>
             <Pop count={changes} size={10}><StatusGlyph theme={theme} phase={phase} size={10} /></Pop>
             {caption}
@@ -337,8 +302,8 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
             <Icon name={reason.icon} size={12} color={hueColor(theme, reason.hue)} />
             <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: hueColor(theme, reason.hue, "text"), fontSize: fontSize.meta, lineHeight: 17, fontWeight: "500" }}>{reason.text}</Text>
           </View> : null}
-        </View>
-      </Pressable>
+        </View>}
+    below={<>
       {/* 人工标签: their own strip inside the shell, a sibling of the card button — web must not nest buttons
           (RN-web renders every accessibilityRole="button" as a real <button>; the footer/子 agent strips do the same). */}
       {workflow.tags.length ? <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.xs + 1, paddingHorizontal: space.md, paddingBottom: children > 0 ? space.xs : space.sm + 2 }}>
@@ -353,30 +318,16 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
         {childRunning > 0 ? <><Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta }}>·</Text><Spinner size={10} color={hueColor(theme, "run")} /><Text style={{ color: hueColor(theme, "run", "text"), fontSize: fontSize.meta }}>{t("secondarySessionList.running2", { value1: childRunning })}</Text></> : null}
         {childUnread > 0 ? <Text style={{ color: hueColor(theme, "pink", "text"), fontSize: fontSize.meta, fontWeight: "600" }}>{t("secondarySessionList.unread", { value1: childUnread })}</Text> : null}
       </Pressable> : null}
+    </>}
+    footer={showActions ? <>
       {/* 悬停操作 (the tasks board's footer): the strip keeps its height so hovering moves nothing; the buttons fade in
           (4px drift), right-aligned, 打开 last. On touch there is no hover — tapping the row opens the drawer. */}
-      {showActions ? <View style={{ minHeight: 34, paddingHorizontal: space.md, paddingBottom: space.xs + 1, justifyContent: "flex-end" }}>
-        <Animated.View style={{ pointerEvents: hover ? "auto" : "none", flexDirection: "row", justifyContent: "flex-end", alignItems: "center", columnGap: space.lg,
-          opacity: rise, transform: [{ translateY: rise.interpolate({ inputRange: [0, 1], outputRange: [4, 0] }) }] }}>
-          {canFile ? <Pressable accessibilityRole="button" accessibilityLabel={t("workflowActions.moveToHolding")} disabled={busy !== null || workflow.busy !== null} onPress={() => workflow.moveToHolding()} style={actionStyle}>
-            <Icon name="CheckCheck" size={12} color={colors.foregroundMuted} />
-            <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{t("workflowActions.moveToHolding")}</Text>
-          </Pressable> : null}
-          {canBack ? <Pressable accessibilityRole="button" accessibilityLabel={t("workflowActions.backToPending")} disabled={workflow.busy !== null} onPress={() => void workflow.backToPending()} style={actionStyle}>
-            <Icon name="RotateCcw" size={12} color={colors.foregroundMuted} />
-            <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{t("workflowActions.backToPending")}</Text>
-          </Pressable> : null}
-          {canArchive ? <Pressable accessibilityRole="button" accessibilityLabel={t("coreAgentDetail.archive")} disabled={busy !== null} onPress={() => void archiveOriginal()} style={actionStyle}>
-            <Icon name="Archive" size={12} color={colors.foregroundMuted} />
-            <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{t("coreAgentDetail.archive")}</Text>
-          </Pressable> : null}
-          {canOpen ? <Pressable accessibilityRole="button" accessibilityLabel={t("coreAgentDetail.openSession")} onPress={openConversation} style={actionStyle}>
-            <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{t("coreAgentDetail.openSession")}</Text>
-            <Icon name="ArrowUpRight" size={12} color={colors.foregroundMuted} />
-          </Pressable> : null}
-        </Animated.View>
-      </View> : null}
-    </View>
+      {canFile ? <BoardCardAction theme={theme} icon="CheckCheck" label={t("workflowActions.moveToHolding")} disabled={busy !== null || workflow.busy !== null} onPress={() => workflow.moveToHolding()} /> : null}
+      {canBack ? <BoardCardAction theme={theme} icon="RotateCcw" label={t("workflowActions.backToPending")} disabled={workflow.busy !== null} onPress={() => void workflow.backToPending()} /> : null}
+      {canArchive ? <BoardCardAction theme={theme} icon="Archive" label={t("coreAgentDetail.archive")} disabled={busy !== null} onPress={() => void archiveOriginal()} /> : null}
+      {canOpen ? <BoardCardAction theme={theme} label={t("coreAgentDetail.openSession")} icon="ArrowUpRight" trailing onPress={openConversation} /> : null}
+    </> : null}
+  />
     {workflow.tagSheet(theme)}
   </View>;
 });
@@ -446,13 +397,9 @@ function BackgroundChip({ theme, agent }: { theme: PluginTheme; agent: AgentReco
 
 /** Group header with the group's own mark: a waiting hand, a spinner for work in progress, a clock for the rest. */
 export function GroupHeader({ theme, group, title, count }: { theme: PluginTheme; group: DashboardGroup; title: string; count: number }) {
-  const { colors } = theme;
-  const color = group === "attention" ? hueColor(theme, "warn") : group === "running" ? hueColor(theme, "run") : colors.foregroundMuted;
-  return <View accessibilityRole="header" style={{ flexDirection: "row", alignItems: "center", gap: space.xs + 2, minHeight: 32, paddingHorizontal: space.md, paddingTop: space.sm }}>
-    {group === "running" ? <Spinner size={12} color={color} active={count > 0} /> : <Icon name={group === "attention" ? "Megaphone" : "History"} size={12} color={color} />}
-    <Text style={{ color: group === "recent" ? colors.foregroundMuted : group === "attention" ? hueColor(theme, "warn", "text") : hueColor(theme, "run", "text"), fontSize: fontSize.meta, fontWeight: "600" }}>{title}</Text>
-    <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontVariant: ["tabular-nums"] }}>{count}</Text>
-  </View>;
+  return <BoardLaneHeader theme={theme} title={title} count={count} spin={group === "running"}
+    icon={group === "attention" ? "Megaphone" : "History"}
+    hue={group === "attention" ? "warn" : group === "running" ? "run" : "muted"} />;
 }
 
 export function SessionList({ items, theme, compact, selectedId, expanded, forceExpanded = false, now, signals, rates, heartbeats, recaps, recapsRevision = "", marked, fields, serverId, navigation, empty, listRef, onScrollEnd, onToggle, onSelect, onContext }: {

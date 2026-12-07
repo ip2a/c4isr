@@ -1057,7 +1057,12 @@
     "rescan": "重新扫描",
     "scanning": "扫描中…",
     "archived": "已归档",
-    "unmatched": "另有 {count} 条分支来源未能确认"
+    "unmatched": "另有 {count} 条分支来源未能确认",
+    "zoomIn": "放大",
+    "zoomOut": "缩小",
+    "zoomReset": "恢复 100%",
+    "fit": "适配",
+    "more": "还有 {count} 个子会话"
   },
   "coreLiveRate": {
     "minuteSummary": "{time} 这一分钟 · {rate} · {calls} 次调用",

@@ -1,5 +1,5 @@
 import { t, type MessageId } from "../shared/text";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Pressable, Text, View, type LayoutChangeEvent } from "react-native";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { useRpc } from "@getpaseo/plugin/client";
@@ -9,15 +9,16 @@ import { columnGeometry, SESSION_COLUMN } from "../shared/dashboard-model";
 import { polishTodo, todoTargets, type Todo } from "../shared/todo";
 import { listProfiles } from "../shared/profiles";
 import { useDeleteTodo, useDispatchTodo, useSaveTodo, useTodos } from "./use-todos";
-import { Badge, Button, Chip, EmptyState, IconButton, MetaLine, Sheet, Skeleton, TextField, fontSize, hairline, isDarkTheme, radius, relativeTime, space, toneColor } from "./kit";
-import { mixHex } from "./session-list";
-import { Spinner, hueColor } from "./status";
+import { Badge, Button, Chip, EmptyState, IconButton, MetaLine, Sheet, Skeleton, TextField, fontSize, hairline, radius, relativeTime, space, toneColor } from "./kit";
+import { BoardCard, BoardCardAction, BoardLaneHeader, boardLanePanel } from "./board-shell";
+import type { Hue } from "./status";
 
 const newTodoId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+/** 三列就是会话板的三条泳道: 同宽（320–360）、同面板色、同列头；只是卡片槽位换成待办卡。 */
 const sections = [
   { key: "backlog", statuses: ["backlog", "ready"] as const, title: "todo.sectionBacklog" as const, icon: "Inbox", hue: "violet" as const },
-  { key: "dispatched", statuses: ["dispatched"] as const, title: "todo.sectionDispatched" as const, icon: "Send", hue: "blue" as const },
-  { key: "done", statuses: ["done", "dropped"] as const, title: "todo.sectionDone" as const, icon: "Check", hue: "green" as const },
+  { key: "dispatched", statuses: ["dispatched"] as const, title: "todo.sectionDispatched" as const, icon: "Send", hue: "run" as const },
+  { key: "done", statuses: ["done", "dropped"] as const, title: "todo.sectionDone" as const, icon: "Check", hue: "muted" as const },
 ] as const;
 const skillPresets = ["todo.skillResearch", "todo.skillImplement", "todo.skillTest", "todo.skillDocs", "todo.skillRefactor", "todo.skillFix"] as const;
 
@@ -171,7 +172,7 @@ function TodoSheet({ theme, todo, onClose, navigation }: {
   </Sheet>;
 }
 
-/** 空卡片 + 加号: 驻留列的采集入口，不是顶部横幅。 */
+/** 空卡片 + 加号: 驻留列的采集入口（会话板的空态同款位置），不是顶部横幅。 */
 function AddCard({ theme, onPress }: { theme: PluginSurfaceProps["theme"]; onPress: () => void }) {
   const { colors } = theme;
   return <Pressable accessibilityRole="button" accessibilityLabel={t("todo.addCard")} onPress={onPress}
@@ -182,20 +183,25 @@ function AddCard({ theme, onPress }: { theme: PluginSurfaceProps["theme"]; onPre
   </Pressable>;
 }
 
-/** 会话卡同款卡壳；点卡片打开上面的表，底部只留高频动作。 */
+/** 会话卡同款外壳（board-shell.BoardCard）：点卡片打开表，悬停出高频动作，和会话卡一模一样的交互。 */
 function TodoCard({ theme, todo, now, onOpen, onStatus, onDispatch, onOpenRun }: {
   theme: PluginSurfaceProps["theme"]; todo: Todo; now: number; onOpen: () => void;
   onStatus: (todo: Todo, status: Todo["status"]) => void; onDispatch: () => void; onOpenRun: () => void;
 }) {
   const { colors } = theme;
-  const dark = isDarkTheme(theme);
   const look = todoLook(todo);
   const settled = todo.status === "done" || todo.status === "dropped";
   const preview = todo.brief || todo.note;
-  return <View style={{ marginBottom: space.sm, borderRadius: radius.md, borderWidth: hairline, borderColor: colors.border, backgroundColor: dark ? colors.surface2 : colors.surface0, overflow: "hidden",
-    boxShadow: `0px 1px 2px rgba(0, 0, 0, ${dark ? 0.18 : 0.06})` }}>
-    <Pressable accessibilityRole="button" onPress={onOpen} style={{ paddingHorizontal: space.md, paddingTop: space.sm + 2, paddingBottom: space.sm + 2 }}>
-      <View style={{ gap: space.xxs + 1 }}>
+  return <View style={{ marginBottom: space.sm }}>
+    <BoardCard theme={theme} onPress={onOpen} accessibilityLabel={todo.title}
+      dimmed={settled}
+      footer={<>
+        {todo.status === "dispatched" && todo.run ? <BoardCardAction theme={theme} label={t("todo.openSession")} icon="ArrowUpRight" trailing onPress={onOpenRun} /> : null}
+        {todo.status === "backlog" || todo.status === "ready" ? <BoardCardAction theme={theme} icon="Send" label={t("todo.dispatch")} onPress={onDispatch} /> : null}
+        {!settled ? <BoardCardAction theme={theme} icon="Check" label={t("todo.complete")} onPress={() => onStatus(todo, "done")} /> : null}
+        {todo.status === "dispatched" ? <BoardCardAction theme={theme} icon="EyeOff" label={t("todo.drop")} onPress={() => onStatus(todo, "dropped")} /> : null}
+      </>}
+      body={<View style={{ gap: space.xxs + 1 }}>
         <MetaLine theme={theme} parts={[todo.assign?.workspaceName ?? todo.assign?.cwd, todo.assign?.profileName]} />
         <Text numberOfLines={2} style={{ color: settled ? colors.foregroundMuted : colors.foreground, fontSize: fontSize.body, lineHeight: 20, fontWeight: "500", textDecorationLine: todo.status === "done" ? "line-through" : "none" }}>{todo.title}</Text>
         <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: space.xxs + 1, minHeight: 18 }}>
@@ -206,37 +212,21 @@ function TodoCard({ theme, todo, now, onOpen, onStatus, onDispatch, onOpenRun }:
         </View>
         {preview ? <Text numberOfLines={3} style={{ color: colors.foregroundMuted, fontSize: fontSize.small, lineHeight: 17 }}>{preview}</Text> : null}
         {todo.skills.length ? <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>{todo.skills.map(skill => <Badge key={skill} theme={theme} label={skill} tone="violet" />)}</View> : null}
-      </View>
-    </Pressable>
-    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", columnGap: space.md, minHeight: 34, paddingHorizontal: space.md, paddingBottom: space.xs + 1 }}>
-      {todo.status === "dispatched" && todo.run ? <Button theme={theme} label={t("todo.openSession")} icon="ExternalLink" size="sm" variant="secondary" onPress={onOpenRun} /> : null}
-      {todo.status === "backlog" || todo.status === "ready" ? <Button theme={theme} label={t("todo.dispatch")} icon="Send" size="sm" variant="secondary" onPress={onDispatch} /> : null}
-      {!settled ? <Button theme={theme} label={t("todo.complete")} icon="Check" size="sm" variant="ghost" onPress={() => onStatus(todo, "done")} /> : null}
-      {todo.status === "dispatched" ? <Button theme={theme} label={t("todo.drop")} icon="EyeOff" size="sm" variant="ghost" onPress={() => onStatus(todo, "dropped")} /> : null}
-    </View>
+      </View>} />
   </View>;
 }
 
-function TodoColumn({ theme, title, icon, hue, count, flex, width, children }: {
-  theme: PluginSurfaceProps["theme"]; title: string; icon: string; hue: "violet" | "blue" | "green";
-  count: number; flex?: boolean; width?: number; children: ReactNode;
+function TodoColumn({ theme, title, icon, hue, count, width, children }: {
+  theme: PluginSurfaceProps["theme"]; title: string; icon: string; hue: Hue;
+  count: number; width: number; children: ReactNode;
 }) {
-  const { colors } = theme;
-  const dark = isDarkTheme(theme);
-  const panel = dark ? colors.surface1 : mixHex(colors.surface1, colors.surface2, 0.5);
-  const mark = hueColor(theme, hue), titleColor = hueColor(theme, hue, "text");
-  return <View style={[{ minHeight: 0, borderRadius: radius.sm, backgroundColor: panel, overflow: "hidden", paddingTop: space.xs, paddingHorizontal: space.xs },
-    flex ? { flex: 1 } : { width, flexShrink: 0 }]}>
-    <View accessibilityRole="header" style={{ flexDirection: "row", alignItems: "center", gap: space.xs + 2, minHeight: 32, paddingHorizontal: space.md, paddingTop: space.sm }}>
-      {hue === "blue" ? <Spinner size={12} color={mark} active={count > 0} /> : <Icon name={icon} size={12} color={mark} />}
-      <Text style={{ color: titleColor, fontSize: fontSize.meta, fontWeight: "600" }}>{title}</Text>
-      <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontVariant: ["tabular-nums"] }}>{count}</Text>
-    </View>
+  return <View style={{ width, flexShrink: 0, minHeight: 0, borderRadius: radius.sm, backgroundColor: boardLanePanel(theme), overflow: "hidden", paddingTop: space.xs, paddingHorizontal: space.xs }}>
+    <BoardLaneHeader theme={theme} title={title} count={count} icon={icon} hue={hue} spin={hue === "run"} />
     <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ paddingTop: space.xs, paddingBottom: space.xl }} keyboardShouldPersistTaps="handled">{children}</ScrollView>
   </View>;
 }
 
-/** 代办板: 三列泳道 + 驻留列里的加号空卡片；想法与委派共用 TodoSheet。 */
+/** 代办板: 与会话板同一套泳道/卡片外壳（board-shell），列宽固定 320、不铺满页面，宽了横向滚动。 */
 export function TodoBoard({ theme, compact = false, navigation }: { theme: PluginSurfaceProps["theme"]; compact?: boolean; navigation?: PluginSurfaceProps["navigation"] }) {
   const { colors } = theme, toast = useToast();
   const query = useTodos();
@@ -245,7 +235,7 @@ export function TodoBoard({ theme, compact = false, navigation }: { theme: Plugi
   const [width, setWidth] = useState(0);
   const [sheet, setSheet] = useState<Todo | "new" | null>(null);
   const save = useSaveTodo();
-  const report = useCallback((error: string | null) => { if (error) toast.error(error); }, [toast]);
+  const report = (error: string | null) => { if (error) toast.error(error); };
   const setStatus = (todo: Todo, status: Todo["status"]) =>
     save.mutate({ ...todo, status }, { onSuccess: result => report(result.error), onError: error => toast.error(error instanceof Error ? error.message : String(error)) });
   const columns = useMemo(() => sections.map(section => ({
@@ -255,7 +245,7 @@ export function TodoBoard({ theme, compact = false, navigation }: { theme: Plugi
   const onLayout = (event: LayoutChangeEvent) => setWidth(Math.round(event.nativeEvent.layout.width));
   const openRun = (todo: Todo) => { if (todo.run && navigation) Promise.resolve(navigation.openAgent({ agentId: todo.run.agentId })).catch(error => toast.error(error instanceof Error ? error.message : String(error))); };
   const lanes = columns.map(section => <TodoColumn key={section.key} theme={theme} title={t(section.title)} icon={section.icon} hue={section.hue}
-    count={section.rows.length} flex={geometry.sideBySide && !compact} width={geometry.sideBySide && !compact ? undefined : geometry.columnWidth}>
+    count={section.rows.length} width={Math.min(geometry.columnWidth, SESSION_COLUMN.max)}>
     {section.key === "backlog" ? <AddCard theme={theme} onPress={() => setSheet("new")} /> : null}
     {!section.rows.length && section.key !== "backlog" ? <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.small, lineHeight: 19, paddingHorizontal: space.md, paddingTop: space.xs }}>{t("todo.empty")}</Text> : null}
     {section.rows.map(row => <TodoCard key={row.id} theme={theme} todo={row} now={now} onOpen={() => setSheet(row)} onDispatch={() => setSheet(row)}
@@ -263,9 +253,7 @@ export function TodoBoard({ theme, compact = false, navigation }: { theme: Plugi
   </TodoColumn>);
   const board = query.isPending ? <View style={{ padding: space.md }}><Skeleton theme={theme} rows={5} /></View>
     : query.isError && !query.data ? <EmptyState theme={theme} icon="WifiOff" tone="danger" title={t("todo.empty")} message={query.error instanceof Error ? query.error.message : undefined} action={{ label: t("todo.capture"), onPress: () => void query.refetch() }} />
-    : geometry.sideBySide && !compact
-      ? <View style={{ flex: 1, minHeight: 0, flexDirection: "row", gap: space.sm, paddingHorizontal: SESSION_COLUMN.inset }}>{lanes}</View>
-      : <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={{ flexDirection: "row", gap: space.sm, paddingHorizontal: SESSION_COLUMN.inset, minHeight: "100%" }}>{lanes}</ScrollView>;
+    : <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={{ flexDirection: "row", gap: space.sm, paddingHorizontal: SESSION_COLUMN.inset, minHeight: "100%" }}>{lanes}</ScrollView>;
   return <View onLayout={onLayout} style={{ flex: 1, minHeight: 0, backgroundColor: colors.surface0 }}>
     <View style={{ flex: 1, minHeight: 0 }}>{board}</View>
     {sheet ? <TodoSheet theme={theme} todo={sheet === "new" ? null : sheet} navigation={navigation} onClose={() => setSheet(null)} /> : null}
