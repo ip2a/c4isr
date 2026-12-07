@@ -1,3 +1,4 @@
+import { useLayoutEffect, useState, type RefObject } from "react";
 import { Platform } from "react-native";
 
 /**
@@ -153,4 +154,38 @@ export function ensureLaneScrollStyles(): void {
   background: transparent;
 }`;
   document.head.appendChild(style);
+}
+
+
+/** The slice of DOM this anchor touches (no DOM lib here — see the module note above). */
+type TextRects = { ownerDocument: { createRange(): { selectNodeContents(node: unknown): void; getClientRects(): ArrayLike<{ right: number; top: number; height: number }> } } | null; getBoundingClientRect(): { left: number; top: number; right: number } };
+type ResizeCtor = new (callback: () => void) => { observe(target: unknown): void; disconnect(): void };
+
+/**
+ * 内联锚点：把一小块（卡片标题「AI 起名中」的转圈）放在多行文字**最后一行**的最后一个字之后，而不是行尾固定位。
+ * 文字块是满行宽的 block，flex 兄弟会被推到最右，所以量一次 Range 的逐行 rect 取最后一行。仅 web，量不到返回 null。
+ */
+export function useInlineAnchor(ref: RefObject<unknown>, on: boolean, key: string, gap = 3, size = 10): { left: number; top: number } | null {
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current as TextRects | null;
+    const doc = Platform.OS === "web" ? el?.ownerDocument ?? null : null;
+    if (!on || !el || !doc) { setPos(null); return; }
+    const measure = () => {
+      const range = doc.createRange();
+      range.selectNodeContents(el);
+      const rects = Array.from(range.getClientRects());
+      const last = rects[rects.length - 1], box = el.getBoundingClientRect();
+      if (last) setPos({
+        // 末行顶到右边缘时贴边放，别越出卡片（退让的是这一行最后一个字，比出框好看）
+        left: Math.min(last.right - box.left + gap, box.right - box.left - size),
+        top: last.top - box.top + (last.height - size) / 2 });
+    };
+    measure();
+    const Ctor = (globalThis as { ResizeObserver?: ResizeCtor }).ResizeObserver;
+    const observer = Ctor ? new Ctor(measure) : null;
+    observer?.observe(el);
+    return () => observer?.disconnect();
+  }, [on, key, gap, size]);
+  return pos;
 }
