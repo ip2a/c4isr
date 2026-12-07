@@ -86,7 +86,9 @@ export interface AttentionOptions {
 /** A reminder can be muted; it must never file the session in the human Read lane. */
 export function needsAttention(agent: AgentRecord, snoozed = false, options: AttentionOptions = {}): boolean {
   if (workflowLane(agent) !== "needsMe") return false;
-  if (agent.pendingPermissionCount || agent.status === "waiting" || agent.issue || agent.status === "error" || stopShown(agent)) return true;
+  // A snooze defers any 待我处理 kind for its span — approval, issue and unread result alike; an unseen stop is never
+  // snoozeable (知道了 is its way out), so it still counts through.
+  if (agent.pendingPermissionCount || agent.status === "waiting" || agent.issue || agent.status === "error" || stopShown(agent)) return !snoozed;
   return !snoozed && (!agent.parentAgentId || options.childCompletions === true);
 }
 

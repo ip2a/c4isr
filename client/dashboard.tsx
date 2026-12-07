@@ -14,7 +14,7 @@ import { hiddenEventCount, type TelemetrySnapshot } from "../shared/telemetry";
 import { historyActivityTimestamp, nextRangeChange, nextWindowExit, rangeSpanDays, withinRange, rangeLabels, type TimeRange } from "../shared/time-range";
 import type { AnalyticsSnapshot } from "../shared/analytics";
 import { decisionSignals } from "../shared/decision-signals";
-import { defaultObservatorySettings, activeSnoozeUntil, isCompletionSnoozed, nextSnoozeExpiry, snoozeToken, type CompletionSnooze, type ViewPreferences } from "../shared/preferences";
+import { defaultObservatorySettings, activeSnoozeUntil, isCompletionSnoozed, nextSnoozeExpiry, snoozeAvailable, snoozeToken, type CompletionSnooze, type ViewPreferences } from "../shared/preferences";
 import { markCompletionUnread, setWorkflowDecision, type ReadReceipt } from "../shared/read-state";
 import type { StatsRange } from "../shared/stats";
 import { useObservatory } from "./use-observatory";
@@ -396,7 +396,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     // A collapsed thread in 需要处理 for its descendants says why on its parent row (P3-3); unread ones not counted there show apart.
     const toItem = (row: DashboardRow): SessionRowItem => {
       const thread = row.node.children.length ? threadAttention(row.node, attentionOf) : null;
-      const snoozed = isUnreadCompletion(row.node.agent) && snoozedAt(row.node.agent);
+      const snoozed = snoozedAt(row.node.agent);
       return { kind: "row", key: row.node.agent.id, row, childUnread: thread?.unread ?? 0, childAttention: thread?.count ?? 0, childPhase: thread?.phase ?? null,
         childRunning: row.node.children.length ? countRunningDescendants(row) : 0, snoozed, snoozeUntil: snoozed ? activeSnoozeUntil(row.node.agent, snoozes, filterNow) : null };
     };
@@ -956,7 +956,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
         { key: "rename", label: t("coreAgentDetail.renameTitle"), icon: "Pencil", shortcut: "r", onPress: () => rename.open(cardAgent) },
         { key: "auto-title", label: titleApply.state.state === "running" ? t("coreAgentDetail.aiTitleGenerating") : t("coreAgentDetail.aiGenerateTitle"), icon: "Sparkles", shortcut: "t", disabled: titleApply.state.state === "running", onPress: () => titleApply.start() },
         ...(cardAgent.activeTurnStartedAt ? [{ key: "stop", label: t("coreAgentDetail.stopTurn"), icon: "Square", tone: "danger" as const, shortcut: "s", onPress: stopCard }] : []),
-        ...(preferences.ready && (isUnreadCompletion(cardAgent) || waitingKind(cardAgent) === "question") ? [{ key: "snooze", label: t("coreAgentDetail.snooze"), icon: "Clock3", shortcut: "z", onPress: () => { void snoozeAgent(cardAgent).catch(error => toast.error(error instanceof Error ? error.message : t("coreAgentDetail.couldNotSnooze"))); } }] : []),
+        ...(preferences.ready && snoozeAvailable(cardAgent) ? [{ key: "snooze", label: t("coreAgentDetail.snooze"), icon: "Clock3", shortcut: "z", onPress: () => { void snoozeAgent(cardAgent).catch(error => toast.error(error instanceof Error ? error.message : t("coreAgentDetail.couldNotSnooze"))); } }] : []),
         ...(!cardAgent.archivedAt && readState === "read" ? [{ key: "unread", label: t("coreAgentDetail.markUnread"), icon: "RotateCcw", onPress: () => { void markUnreadAgent(cardAgent); } }] : []),
         ...(!cardAgent.archivedAt && (readState === "read" || (!ackKind && !cardAgent.activeTurnStartedAt)) ? [{ key: "archive", label: t("coreAgentDetail.archive"), icon: "Archive", shortcut: "a", onPress: () => { void paseo.agents.ref(cardAgent.id).archive().then(() => toast.show(t("coreAgentDetail.archived"), { variant: "success" })).catch(error => toast.error(error instanceof Error ? error.message : t("coreAgentDetail.couldNotArchiveTryAgain"))); } }] : []),
         copyRow("copy-id", t("coreAgentDetail.copyAgentId"), t("coreAgentDetail.agentIdCopied"), cardAgent.id, "i"),
