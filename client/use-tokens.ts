@@ -1,22 +1,21 @@
 import { useRpc } from "@getpaseo/plugin/client";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { StatsRange } from "../shared/stats";
 import { getTokenLive, getTokens, mergeTokens, type TokenState } from "../shared/tokens";
 import { useForeground } from "./use-foreground";
-import { localTimeZone, localUtcOffset } from "./use-stats";
+import { localTimeZone, localUtcOffset, type StatsScope } from "./use-stats";
 
-export const tokensQueryKey = (hostId: string, range: StatsRange) => ["c4isr", hostId, "tokens", range] as const;
+export const tokensQueryKey = (hostId: string, scope: StatsScope) => ["c4isr", hostId, "tokens", scope.range, scope.project ?? "all"] as const;
 /** The device's clock for the server's local days (2.14): its offset now and, when the runtime tells, its IANA zone. */
 const deviceClock = () => { const timeZone = localTimeZone(); return { utcOffsetMinutes: localUtcOffset(), ...(timeZone ? { timeZone } : {}) }; };
 
 /** Token ledger snapshot while the Token view is visible; polls faster while the first import of old logs runs. */
-export function useTokens(hostId: string, range: StatsRange, visible = true) {
+export function useTokens(hostId: string, scope: StatsScope, visible = true) {
   const rpc = useRpc(getTokens), cache = useQueryClient(), active = useForeground();
-  const queryKey = tokensQueryKey(hostId, range), enabled = active && visible;
+  const queryKey = tokensQueryKey(hostId, scope), enabled = active && visible;
   return useQuery({ queryKey, queryFn: async () => {
     const previous = cache.getQueryData<TokenState>(queryKey);
-    // A revision from another zone (travel, a changed device setting) never matches: the server answers in full.
-    return mergeTokens(previous, await rpc({ range, ...deviceClock(), ...(previous?.revision ? { revision: previous.revision } : {}) }));
+    // A revision from another zone or project never matches: the server answers in full.
+    return mergeTokens(previous, await rpc({ range: scope.range, ...(scope.project ? { project: scope.project } : {}), ...deviceClock(), ...(previous?.revision ? { revision: previous.revision } : {}) }));
   }, enabled, refetchInterval: query => enabled ? query.state.data?.coverage.backfill.done === false ? 5000 : 30_000 : false, staleTime: 5000, refetchOnWindowFocus: false, retry: 1 });
 }
 

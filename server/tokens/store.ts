@@ -151,18 +151,19 @@ export class TokenStore {
     }
     return owners;
   }
-  async read(input: { range: StatsRange; utcOffsetMinutes: number; timeZone?: string; revision?: string }, paseo?: PaseoApi): Promise<TokenResponse> {
+  async read(input: { range: StatsRange; project?: string; utcOffsetMinutes: number; timeZone?: string; revision?: string }, paseo?: PaseoApi): Promise<TokenResponse> {
     await this.initialized;
     if (paseo) await this.directory.refresh(paseo);
     const now = this.now();
     if (dayOf(now) !== this.lastPrune) { pruneData(this.data, now); this.lastPrune = dayOf(now); this.changed(); }
     // The zone actually applied (null: the fixed offset) and its local today belong to the revision, so another zone, or the
-    // same zone past local midnight, never reuses an earlier projection (as observatory.stats.get does).
+    // same zone past local midnight, never reuses an earlier projection (as observatory.stats.get does). The project filter
+    // is part of it too: one cached snapshot per project.
     const zone = statsZone(input.utcOffsetMinutes, input.timeZone, now), today = statsDayText(statsLocalDay(now, zone));
-    const revision = createHash("sha256").update(JSON.stringify([translator().language, translator().hash, this.change, input.range, input.utcOffsetMinutes, zone.name, today, this.directory.digest, this.ingester.roots, this.ingester.backfill, this.ingester.truncated])).digest("hex").slice(0, 24);
+    const revision = createHash("sha256").update(JSON.stringify([translator().language, translator().hash, this.change, input.range, input.project ?? null, input.utcOffsetMinutes, zone.name, today, this.directory.digest, this.ingester.roots, this.ingester.backfill, this.ingester.truncated])).digest("hex").slice(0, 24);
     if (input.revision === revision) return { mode: "unchanged", unchanged: true, revision };
     const cached = this.cached.get(revision); if (cached) return cached;
-    const snapshot = buildTokenSnapshot(this.data, { range: input.range, utcOffsetMinutes: input.utcOffsetMinutes, timeZone: zone.name }, now, this.directory, this.coverage(), this.owners());
+    const snapshot = buildTokenSnapshot(this.data, { range: input.range, project: input.project ?? null, utcOffsetMinutes: input.utcOffsetMinutes, timeZone: zone.name }, now, this.directory, this.coverage(), this.owners());
     const result: Extract<TokenResponse, { mode: "full" }> = { ...snapshot, mode: "full", unchanged: false, revision };
     this.cached.set(revision, result);
     if (this.cached.size > 8) this.cached.delete(this.cached.keys().next().value!);

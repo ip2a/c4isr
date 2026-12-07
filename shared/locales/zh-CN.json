@@ -1671,6 +1671,7 @@
     "topTools": "常用工具",
     "top": "前 {value1}",
     "toolCallTrackingStartsAfterThe": "下一轮对话结束后开始统计工具调用",
+    "toolBreakdownHasNoProjectDimension": "项目筛选下暂无工具明细",
     "workingTime": "工作时长",
     "parallelTime": "并行时长",
     "averageConcurrency": "平均并发",
@@ -1682,9 +1683,9 @@
     "breakdownDimension": "明细维度"
   },
   "secondaryStatsCommon": {
-    "days": "7 天",
-    "days2": "30 天",
-    "days3": "90 天",
+    "days": "24 小时",
+    "days2": "7 天",
+    "days3": "30 天",
     "other": "其他",
     "aboutStatistics": "关于统计",
     "statisticsRange": "统计范围",
@@ -1701,7 +1702,8 @@
     "noStatisticsYet": "还没有统计数据",
     "sendOutAnAgentToStart": "派出 Agent 后，这里会长出你的使用画像",
     "retry": "重试",
-    "statisticsSyncFailedShowingThePrevious": "统计同步失败，显示的是上次结果：{value1}"
+    "statisticsSyncFailedShowingThePrevious": "统计同步失败，显示的是上次结果：{value1}",
+    "projectScopeCoversThisProjectsSessions": "已按项目筛选：只统计该项目下的会话；工具榜这类没有项目维度的数据在项目范围内不显示。"
   },
   "secondaryStatsCompare": {
     "output": "产出",
@@ -2077,7 +2079,8 @@
     "tokenRate": "{rate} tok/s",
     "tokenRateUnit": "tok/s",
     "rowOutputHitCalls": "输出 {output} · 命中 {hit} · {calls} 次调用 ",
-    "rowOutputHitRateCalls": "输出 {output} · 命中 {hit} · {rate} tok/s · {calls} 次调用 "
+    "rowOutputHitRateCalls": "输出 {output} · 命中 {hit} · {rate} tok/s · {calls} 次调用 ",
+    "projectScopedNotice": "已按项目筛选：数字由各会话的工作目录重建（约 91 天），最快/最长一次与速度分位没有目录维度，项目范围内不显示。"
   },
   "secondaryUi": {
     "running": "执行中",
@@ -3377,5 +3380,12 @@
     "hint": "把所有设置还原为初始值：使用习惯、工作流标签、提醒与侧栏标签、AI 标题（含提示词）、小结、语言（回到跟随系统）、快捷键、本机静音。完成后页面会自动刷新",
     "confirm": "把全部设置恢复为默认值？语言会回到「跟随系统」，自定义快捷键和标签词汇表会被清除。",
     "button": "恢复全部默认"
+  },
+  "homeWidgets": {
+    "title": "首页组件",
+    "hint": "选择首页右侧显示哪些统计与 Token 组件（看板/Token 组件库）。保存到主机设置，所有设备一致；全部重置会恢复默认（使用概览 + 实时流速）。",
+    "statsHero": "使用概览",
+    "statsKpis": "指标卡",
+    "liveRate": "实时流速"
   }
 }

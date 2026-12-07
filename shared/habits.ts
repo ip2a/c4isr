@@ -46,6 +46,9 @@ export const habitsSettingsSchema = z.object({
     .default([{ name: "搁置", pinned: true }, { name: "阻塞", pinned: true }, { name: "保留", pinned: true }]),
   /** 默认工作流标签: 暂存并搁置 files this one; the settings UI keeps it a member of workflowTags. */
   workflowDefaultTag: z.string().min(1).max(24).default("搁置"),
+  /** 首页组件 (client/home-widgets 注册表): the ids the home detail panel shows, registry order; ids the current
+   * build does not know are skipped, so an older client renders the subset it has. */
+  homeWidgets: z.array(z.string().min(1).max(64)).max(32).default(["stats.hero", "tokens.live"]),
 });
 export const habitsSettings = defineSettings({ id: "habits", scope: "host", version: 1, schema: habitsSettingsSchema });
 export type HabitsSettings = z.output<typeof habitsSettingsSchema>;

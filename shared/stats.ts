@@ -15,9 +15,19 @@ import { z } from "zod";
  * a daylight-saving change stays exact), else the fixed `utcOffsetMinutes` (UTC+8 → 480, UTC−7 → -420);
  * weekday 0 = Monday … 6 = Sunday.
  */
-export const STATS_RANGES = ["7d", "30d", "90d"] as const;
-export type StatsRange = typeof STATS_RANGES[number];
-export const statsRangeDays: Record<StatsRange, number> = { "7d": 7, "30d": 30, "90d": 90 };
+import type { TimeRange } from "./time-range";
+/** 统计与看板共用同一时间维度（shared/time-range）：24h / 7d / 30d / 90d / all，不再各页一套档位。 */
+export const STATS_RANGES = ["24h", "7d", "30d", "90d", "all"] as const;
+export type StatsRange = TimeRange;
+/** Fixed windows in days; `all` is unbounded (the snapshot builders size it from the earliest data, capped at 400). */
+export const statsRangeDays = (range: StatsRange): number =>
+  range === "24h" ? 1 : range === "7d" ? 7 : range === "30d" ? 30 : range === "90d" ? 90 : Number.POSITIVE_INFINITY;
+/** 「全部」的日序列长度：从最早有数据的一天到今天，至少 1 天、至多 400 天（存储保留上限）。 */
+export const STATS_ALL_RANGE_MAX_DAYS = 400;
+export const statsAllRangeDays = (earliestDay: number, today: number): number =>
+  Math.min(STATS_ALL_RANGE_MAX_DAYS, Math.max(1, today - earliestDay + 1));
+/** 项目筛选（看板/Token/明细/横评共用）：host 的 projectKey，与顶栏项目筛选同一个值；"all"/缺省 = 全部项目。 */
+export const statsProjectSchema = z.string().min(1).max(1024);
 
 const count = z.number().int().nonnegative();
 const duration = z.number().nonnegative().finite();
@@ -73,6 +83,8 @@ export type StatsTool = z.infer<typeof statsToolSchema>;
 export const statsSnapshotSchema = z.object({
   generatedAt: iso,
   range: z.enum(STATS_RANGES),
+  /** The project filter this snapshot was built with, null (or absent on older servers) = all projects. */
+  project: statsProjectSchema.nullable().optional(),
   utcOffsetMinutes: z.number().int().min(-840).max(840),
   /** The IANA zone the days were grouped in; null (or absent from older servers) when the fixed offset was used. */
   timeZone: statsTimeZoneSchema.nullable().optional(),
@@ -86,8 +98,8 @@ export const statsSnapshotSchema = z.object({
   /** The equally long period right before the range, for period-over-period changes. */
   previous: statsMetricsSchema,
   allTime: statsMetricsSchema,
-  /** One entry per local day of the range, oldest first. */
-  daily: z.array(statsDaySchema).max(90),
+  /** One entry per local day of the range, oldest first; up to 400 for `all` (storage retention cap). */
+  daily: z.array(statsDaySchema).max(400),
   /** 52 weeks + the current week, Monday-aligned: `start` is a Monday, arrays have one value per day up to today. */
   calendar: z.object({ start: day, sessions: z.array(count).max(371), turns: z.array(count).max(371) }),
   /** Range totals by local weekday × hour: index = weekday * 24 + hour. */
@@ -121,7 +133,7 @@ export const getStats = defineRpc({
   name: "observatory.stats.get",
   // `timeZone` is optional so older clients keep working (fixed offset); the server also falls back to the offset for a
   // zone it does not know, or whose current offset disagrees with the device's (outdated time zone data on either side).
-  input: z.object({ range: z.enum(STATS_RANGES), utcOffsetMinutes: z.number().int().min(-840).max(840), timeZone: statsTimeZoneSchema.optional(), revision: revision.optional() }),
+  input: z.object({ range: z.enum(STATS_RANGES), project: statsProjectSchema.optional(), utcOffsetMinutes: z.number().int().min(-840).max(840), timeZone: statsTimeZoneSchema.optional(), revision: revision.optional() }),
   output: statsResponseSchema,
 });
 export type StatsState = StatsSnapshot & { revision?: string };

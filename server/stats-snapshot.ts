@@ -1,6 +1,6 @@
 import { t } from "../shared/text";
 import {
-  emptyStatsMetrics, statsRangeDays, TOOL_KINDS, vendorNames, vendorOf,
+  addStatsMetrics, emptyStatsMetrics, statsAllRangeDays, statsRangeDays, TOOL_KINDS, vendorNames, vendorOf,
   type StatsBreakdownRow, type StatsDay, type StatsMetrics, type StatsRange, type StatsSnapshot, type StatsTool,
 } from "../shared/stats";
 import {
@@ -10,6 +10,8 @@ import {
 
 export interface StatsSnapshotInput {
   now: number; range: StatsRange; utcOffsetMinutes: number;
+  /** Project filter the snapshot was built with (host key or repo root); null/absent = all projects. */
+  project?: string | null;
   /** Device IANA zone; days follow it when this server knows it and it agrees with `utcOffsetMinutes` at `now`. */
   timeZone?: string | null;
   /** All hour-keyed (UTC): each is regrouped into the device's local days, so no day boundary is baked into storage. */
@@ -93,7 +95,15 @@ export function buildStatsSnapshot(input: StatsSnapshotInput): StatsSnapshot {
   const { now, range, utcOffsetMinutes } = input;
   const zone = statsZone(utcOffsetMinutes, input.timeZone, now);
   const dayOf = (at: number) => statsLocalDay(at, zone), hourOf = (at: number) => statsLocalHour(at, zone);
-  const today = dayOf(now), count = statsRangeDays[range];
+  const today = dayOf(now);
+  // `all` is sized from the earliest day any source knows (hour buckets, directory createdAt, attributions), so its
+  // previous window is empty by construction; fixed windows keep their length. Capped at 400 days (storage retention).
+  let earliestDay = today;
+  const see = (stamp: string) => { const at = Date.parse(stamp); if (Number.isFinite(at)) earliestDay = Math.min(earliestDay, dayOf(at)); };
+  for (const hour of input.hours) see(hour.hour);
+  for (const attribution of input.attributions) see(attribution.hour);
+  for (const agent of input.directory) see(agent.createdAt);
+  const count = range === "all" ? statsAllRangeDays(earliestDay, today) : statsRangeDays(range);
   const first = today - count + 1, previousFirst = first - count, from = dayString(first), to = dayString(today);
   const days = new Map<number, StatsMetrics>();
   const getDay = (day: number) => {
@@ -198,7 +208,7 @@ export function buildStatsSnapshot(input: StatsSnapshotInput): StatsSnapshot {
   for (const [day, metrics] of [...days].sort(([a], [b]) => a - b)) {
     add(allTime, metrics);
     if (inRange(day)) add(totals, metrics);
-    else if (day >= previousFirst && day < first) add(previous, metrics);
+    else if (range !== "all" && day >= previousFirst && day < first) add(previous, metrics);
     if (!active(metrics) || day > today) continue;
     activeDays.push(day);
     if (!busiestDay || metrics.sessions + metrics.turns > busiestDay.sessions + busiestDay.turns) busiestDay = { day: dayString(day), sessions: metrics.sessions, turns: metrics.turns };
@@ -246,7 +256,7 @@ export function buildStatsSnapshot(input: StatsSnapshotInput): StatsSnapshot {
   }).sort((a, b) => b.calls - a.calls || a.name.localeCompare(b.name)).slice(0, 24);
 
   return {
-    generatedAt: new Date(now).toISOString(), range, utcOffsetMinutes, timeZone: zone.name, from, to,
+    generatedAt: new Date(now).toISOString(), range, project: input.project ?? null, utcOffsetMinutes, timeZone: zone.name, from, to,
     observedSince: input.observedSince, contentSince: input.contentSince, directoryTruncated: input.directoryTruncated,
     totals, previous, allTime, daily, calendar, punchcard,
     streak: { current, longest, longestEnd, activeDays: activeDays.filter(inRange).length, activeDaysAllTime: activeDays.length },
@@ -256,4 +266,17 @@ export function buildStatsSnapshot(input: StatsSnapshotInput): StatsSnapshot {
     vendors: finishGroups(groups.vendors, 12, "vendors"), projects: finishGroups(groups.projects, 24, "projects"),
     tools: rankedTools, toolKinds: [...kinds.values()].filter(tool => tool.calls > 0),
   };
+}
+
+/** Host-wide hour buckets rebuilt from per-Agent attributions. A project filter needs this: the global `hours`
+ * buckets carry no Agent dimension, so a scoped snapshot aggregates the filtered attributions instead (sessions never
+ * appear here — they come from the directory). */
+export function hoursFromAttributions(attributions: readonly StatsAttribution[]): StatsHour[] {
+  const hours = new Map<string, StatsHour>();
+  for (const bucket of attributions) {
+    const hour = hours.get(bucket.hour) ?? { hour: bucket.hour, ...emptyStatsMetrics() };
+    addStatsMetrics(hour, bucket);
+    hours.set(bucket.hour, hour);
+  }
+  return [...hours.values()];
 }

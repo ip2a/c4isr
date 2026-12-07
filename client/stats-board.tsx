@@ -15,7 +15,7 @@ const longDay = (day: string) => t("secondaryStatsBoard.message", { value1: Numb
 const greeting = (hour: number) => hour < 5 ? t("secondaryStatsBoard.itSLate") : hour < 11 ? t("secondaryStatsBoard.goodMorning") : hour < 13 ? t("secondaryStatsBoard.goodAfternoon") : hour < 18 ? t("secondaryStatsBoard.goodAfternoon2") : t("secondaryStatsBoard.goodEvening");
 
 export interface Tile { key: string; label: string; icon: string; colors: readonly [Hue, Hue]; value: string; sub?: string; current: number; previous: number; invert?: boolean; spark: number[]; ring?: number | null }
-function tiles(stats: StatsSnapshot): Tile[] {
+export function tiles(stats: StatsSnapshot): Tile[] {
   const { totals, previous: p, daily } = stats;
   const spark = (pick: (day: StatsDay) => number) => daily.slice(-14).map(pick);
   const rate = successRate(totals), previousRate = successRate(p), avg = averageTurnMs(totals), par = observedParallelism(daily, totals.peakParallel), content = hasContent(totals);
@@ -104,7 +104,7 @@ function BadgeView({ theme, badge, wide = false }: { theme: PluginTheme; badge: 
     {wide ? <Text numberOfLines={1} style={{ flex: 1, color: colors.foregroundMuted, fontSize: fontSize.meta, textAlign: "right" }}>{badge.description}</Text> : null}
   </View>;
 }
-function GrowthCard({ theme, badges }: { theme: PluginTheme; badges: Achievement[] }) {
+export function GrowthCard({ theme, badges }: { theme: PluginTheme; badges: Achievement[] }) {
   const [open, setOpen] = useState(false), lv = level(badges);
   const shown = [...badges.filter(badge => badge.unlocked), ...badges.filter(badge => !badge.unlocked).sort((a, b) => b.current / b.target - a.current / a.target)].slice(0, 7);
   return <Card theme={theme} title={t("secondaryStatsBoard.growthProfile")} icon="Trophy" color="amber" trailing={<Pressable accessibilityRole="button" accessibilityLabel={t("secondaryStatsBoard.viewAllBadges")} onPress={() => setOpen(true)} hitSlop={8} style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
@@ -131,7 +131,7 @@ const trendMetrics: Record<TrendMetric, { label: string; hue: Hue; format: (valu
   toolCalls: { get label() { return t("secondaryStatsBoard.tools"); }, hue: "cyan", format: value => bigNumber(value), pick: metrics => metrics.toolCalls },
   linesAdded: { get label() { return t("secondaryStatsBoard.code"); }, hue: "green", format: value => bigNumber(value), pick: metrics => metrics.linesAdded },
 };
-function TrendCard({ theme, stats }: { theme: PluginTheme; stats: StatsSnapshot }) {
+export function TrendCard({ theme, stats }: { theme: PluginTheme; stats: StatsSnapshot }) {
   const [metric, setMetric] = useState<TrendMetric>("turns");
   const spec = trendMetrics[metric];
   const points = stats.daily.map(day => ({ label: dayLabel(day.day), value: spec.pick(day), detail: longDay(day.day) }));
@@ -154,7 +154,7 @@ function Figure({ theme, label, value, color }: { theme: PluginTheme; label: str
   </View>;
 }
 
-function CalendarCard({ theme, stats }: { theme: PluginTheme; stats: StatsSnapshot }) {
+export function CalendarCard({ theme, stats }: { theme: PluginTheme; stats: StatsSnapshot }) {
   const [metric, setMetric] = useState<"sessions" | "turns">("sessions");
   const [selected, setSelected] = useState<string | null>(null);
   const values = metric === "sessions" ? stats.calendar.sessions : stats.calendar.turns;
@@ -177,7 +177,7 @@ function CalendarCard({ theme, stats }: { theme: PluginTheme; stats: StatsSnapsh
   </Card>;
 }
 
-function HighlightsCard({ theme, stats, onOpenAgent }: { theme: PluginTheme; stats: StatsSnapshot; onOpenAgent?: (agentId: string) => void }) {
+export function HighlightsCard({ theme, stats, onOpenAgent }: { theme: PluginTheme; stats: StatsSnapshot; onOpenAgent?: (agentId: string) => void }) {
   const { records } = stats;
   const peakCell = peakOf(stats.punchcard.turns.some(value => value > 0) ? stats.punchcard.turns : stats.punchcard.sessions);
   const rows: Array<{ key: string; icon: string; colors: readonly [Hue, Hue]; label: string; value: string; detail?: string; agentId?: string }> = [];
@@ -202,7 +202,7 @@ function HighlightsCard({ theme, stats, onOpenAgent }: { theme: PluginTheme; sta
   </Card>;
 }
 
-function RhythmCard({ theme, stats }: { theme: PluginTheme; stats: StatsSnapshot }) {
+export function RhythmCard({ theme, stats }: { theme: PluginTheme; stats: StatsSnapshot }) {
   const [metric, setMetric] = useState<"turns" | "sessions">("turns");
   const values = stats.punchcard[metric], peak = peakOf(values);
   const byDay = Array.from({ length: 7 }, (_, day) => values.slice(day * 24, day * 24 + 24).reduce((sum, value) => sum + value, 0)), topDay = peakOf(byDay);
@@ -216,7 +216,7 @@ function RhythmCard({ theme, stats }: { theme: PluginTheme; stats: StatsSnapshot
   </Card>;
 }
 
-function ModelMixCard({ theme, stats, onOpenBreakdown }: { theme: PluginTheme; stats: StatsSnapshot; onOpenBreakdown?: () => void }) {
+export function ModelMixCard({ theme, stats, onOpenBreakdown }: { theme: PluginTheme; stats: StatsSnapshot; onOpenBreakdown?: () => void }) {
   const rows = stats.models.filter(row => row.turns > 0 || row.sessions > 0);
   const colors = rowHues(rows, "model"), total = rows.reduce((sum, row) => sum + (row.turns || row.sessions), 0);
   const top = rows.slice(0, 6);
@@ -239,7 +239,7 @@ function ModelMixCard({ theme, stats, onOpenBreakdown }: { theme: PluginTheme; s
 }
 
 /** 看板: a personal dashboard over the whole host. */
-export function StatsBoard({ theme, compact, stats, loading, error, range, onRange, onRefresh, onOpenScope, onOpenAgent, onOpenBreakdown, tokens, live, quota }: StatsViewProps & {
+export function StatsBoard({ theme, compact, stats, loading, error, range, onRange, onRefresh, project, projects, onProject, onOpenScope, onOpenAgent, onOpenBreakdown, tokens, live, quota }: StatsViewProps & {
   onOpenScope?: (scope: SessionScopeTarget) => void; onOpenAgent?: (agentId: string) => void; onOpenBreakdown?: () => void; tokens?: TokenShortcut;
   /** Live counts from the page's directory; without them the pills show the snapshot's once-a-minute counts. */ live?: LiveCounts;
   /** The tightest usage window (Token → 额度), next to the pills. */ quota?: ReactNode;
@@ -248,7 +248,7 @@ export function StatsBoard({ theme, compact, stats, loading, error, range, onRan
   const inset = compact ? space.md : space.xl, wide = width >= 900;
   return <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ paddingHorizontal: inset, paddingTop: space.md, paddingBottom: space.xxl }}>
     <View onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ gap: space.lg, width: "100%", maxWidth: 1180, alignSelf: "center" }}>
-      <StatsHeader theme={theme} compact={compact} stats={stats} range={range} onRange={onRange} />
+      <StatsHeader theme={theme} compact={compact} stats={stats} range={range} onRange={onRange} project={project} projects={projects} onProject={onProject} />
       <StatsGate theme={theme} stats={stats} loading={loading} error={error} onRefresh={onRefresh}>{snapshot => <BoardBody theme={theme} stats={snapshot} wide={wide} width={width} onOpenScope={onOpenScope} onOpenAgent={onOpenAgent} onOpenBreakdown={onOpenBreakdown} tokens={tokens} live={live} quota={quota} />}</StatsGate>
     </View>
   </ScrollView>;

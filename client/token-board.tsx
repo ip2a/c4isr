@@ -5,11 +5,12 @@ import { Pressable, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/react-native";
 import { vendorOf, type StatsBreakdownRow, type StatsRange } from "../shared/stats";
+import { rangeLabels } from "../shared/time-range";
 import { bigNumber, percent, weekdayNames } from "../shared/stats-view";
 import { cacheHitRate, isArchivedLogRoot, outputSpeed, TOKEN_SOURCES, TOKEN_UNMATCHED, tokenInput, tokenSourceNames, tokenTotal, tokenTruncationNotice, type TokenCounts, type TokenLive, type TokenRow, type TokenSnapshot, type TokenSource } from "../shared/tokens";
 import { Banner, Chip, EmptyState, ProjectMark, Segmented, Skeleton, aria, fontSize, gradient, hairline, hue, hueFor, isDarkTheme, radius, relativeTime, space, withAlpha, type Hue } from "./kit";
 import { Card, CompositionBar, Donut, InlineBar, StackedColumns, TrendChart } from "./charts";
-import { IconDisk, StatsHeader, rowHues, trackFor, vendorHue, vendorLabel } from "./stats-common";
+import { IconDisk, StatsHeader, rowHues, trackFor, vendorHue, vendorLabel, type ProjectOption } from "./stats-common";
 import { KpiTile, type Tile } from "./stats-board";
 import { LiveRateCard, perSecond } from "./live-rate";
 import { Ping } from "./motion";
@@ -22,8 +23,8 @@ export const tokenKinds = [
 ] as const satisfies ReadonlyArray<{ key: keyof TokenCounts; label: string; hue: Hue }>;
 const shortDay = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`;
 const longDay = (day: string) => t("secondaryTokenBoard.message", { value1: Number(day.slice(5, 7)), value2: Number(day.slice(8, 10)), value3: weekdayNames[(new Date(`${day}T00:00:00.000Z`).getUTCDay() + 6) % 7] });
-const days: Record<StatsRange, number> = { "7d": 7, "30d": 30, "90d": 90 };
-export const tokenInfo = () => [
+export const tokenInfo = (scoped?: string | null) => [
+  ...(scoped ? [t("secondaryTokenBoard.projectScopedNotice")] : []),
   t("secondaryTokenBoard.tokensComeFromLocalClaudeCode"),
   t("secondaryTokenBoard.includesAllLocalSessionsFromThese"),
   t("secondaryTokenBoard.grokCliRecordsEachTurnS"),
@@ -41,7 +42,7 @@ const isTokenSource = (key: string): key is TokenSource => (TOKEN_SOURCES as rea
 function Hero({ theme, snapshot, live }: { theme: PluginTheme; snapshot: TokenSnapshot; live?: TokenLive }) {
   const { colors } = theme, today = snapshot.daily.at(-1), todayTotal = live?.today.total ?? (today ? tokenTotal(today) : 0), todayOutput = live?.today.output ?? today?.output ?? 0;
   const rate = live?.now.outputPerSec ?? 0, writing = live?.agents.filter(agent => agent.outputPerSec > 0).length ?? 0, hit = today ? cacheHitRate(today) : null;
-  const total = tokenTotal(snapshot.totals), n = days[snapshot.range], zap = hue(theme, "amber");
+  const total = tokenTotal(snapshot.totals), n = Math.max(1, snapshot.daily.length), zap = hue(theme, "amber");
   return <View style={{ borderRadius: radius.md, padding: space.lg, gap: space.md, backgroundColor: isDarkTheme(theme) ? colors.surface1 : colors.surface0, borderWidth: hairline, borderColor: colors.border }}>
     <View style={{ flexDirection: "row", alignItems: "flex-start", gap: space.md }}>
       <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
@@ -70,7 +71,7 @@ function Hero({ theme, snapshot, live }: { theme: PluginTheme; snapshot: TokenSn
 }
 
 function tiles(snapshot: TokenSnapshot): Tile[] {
-  const { totals, previous: p, daily } = snapshot, n = days[snapshot.range];
+  const { totals, previous: p, daily } = snapshot, n = Math.max(1, daily.length);
   const spark = (pick: (day: TokenSnapshot["daily"][number]) => number) => daily.slice(-14).map(pick);
   const hit = cacheHitRate(totals), speed = outputSpeed(totals), read = tokenInput(totals);
   return [
@@ -85,7 +86,7 @@ function tiles(snapshot: TokenSnapshot): Tile[] {
   ];
 }
 
-function TrendCard({ theme, snapshot }: { theme: PluginTheme; snapshot: TokenSnapshot }) {
+export function TrendCard({ theme, snapshot }: { theme: PluginTheme; snapshot: TokenSnapshot }) {
   const [metric, setMetric] = useState<"total" | "fresh" | "output" | "speed">("total");
   // Cache reads are ~96 % of all tokens; 非缓存 leaves them out so input, cache writes and output are visible.
   const kinds = metric === "fresh" ? tokenKinds.filter(kind => kind.key !== "cacheRead") : tokenKinds, colors = kinds.map(kind => hue(theme, kind.hue));
@@ -97,7 +98,7 @@ function TrendCard({ theme, snapshot }: { theme: PluginTheme; snapshot: TokenSna
   </Card>;
 }
 
-function CompositionCard({ theme, counts }: { theme: PluginTheme; counts: TokenCounts }) {
+export function CompositionCard({ theme, counts }: { theme: PluginTheme; counts: TokenCounts }) {
   const total = tokenTotal(counts), hit = cacheHitRate(counts);
   return <Card theme={theme} title={t("secondaryTokenBoard.tokenComposition")} icon="PieChart" color="green">
     <View style={{ flexDirection: "row", alignItems: "center", gap: space.lg, flexWrap: "wrap" }}>
@@ -166,7 +167,7 @@ function TokenRows({ theme, rows, kind, total, limit = 8, hues, ranked = true, e
  * directory are told apart; sessions nothing matches fall back to a row named by their log source, and only sessions
  * beyond the session-detail window keep the 未关联会话 row.
  */
-function ProviderCard({ theme, snapshot, total }: { theme: PluginTheme; snapshot: TokenSnapshot; total: number }) {
+export function ProviderCard({ theme, snapshot, total }: { theme: PluginTheme; snapshot: TokenSnapshot; total: number }) {
   const rows = snapshot.providers;
   const ranked = useMemo(() => rows?.filter(row => row.key !== TOKEN_UNMATCHED) ?? [], [rows]), unmatched = rows?.find(row => row.key === TOKEN_UNMATCHED);
   // rowHues reads only key, vendor and label: a provider's colour follows its models' vendor, neighbours take adjacent hues.
@@ -180,7 +181,7 @@ function ProviderCard({ theme, snapshot, total }: { theme: PluginTheme; snapshot
   </Card>;
 }
 
-function SessionsCard({ theme, snapshot, onOpenAgent }: { theme: PluginTheme; snapshot: TokenSnapshot; onOpenAgent?: (agentId: string) => void }) {
+export function SessionsCard({ theme, snapshot, onOpenAgent }: { theme: PluginTheme; snapshot: TokenSnapshot; onOpenAgent?: (agentId: string) => void }) {
   const total = tokenTotal(snapshot.totals), max = Math.max(1, ...snapshot.sessions.map(tokenTotal));
   return <Card theme={theme} title={t("secondaryTokenBoard.sessionsUsingTheMostTokens")} icon="Flame" color="red" trailing={<Text style={{ color: theme.colors.foregroundMuted, fontSize: fontSize.meta }}>{t("secondaryTokenBoard.top", { value1: snapshot.sessions.length })}</Text>}>
     {snapshot.sessions.length ? <View>{snapshot.sessions.map((session, index) => {
@@ -205,7 +206,7 @@ function SessionsCard({ theme, snapshot, onOpenAgent }: { theme: PluginTheme; sn
   </Card>;
 }
 
-function RhythmCard({ theme, snapshot }: { theme: PluginTheme; snapshot: TokenSnapshot }) {
+export function RhythmCard({ theme, snapshot }: { theme: PluginTheme; snapshot: TokenSnapshot }) {
   const peak = snapshot.hours.reduce((best, value, hour) => value > (snapshot.hours[best] ?? 0) ? hour : best, 0);
   const records = snapshot.records;
   const item = (icon: string, colors: readonly [Hue, Hue], label: string, value: string, sub: string) => <View key={label} style={{ flexDirection: "row", alignItems: "center", gap: space.sm, minWidth: 160, flexGrow: 1, flexBasis: 0 }}>
@@ -227,7 +228,7 @@ function RhythmCard({ theme, snapshot }: { theme: PluginTheme; snapshot: TokenSn
   </Card>;
 }
 
-function Coverage({ theme, snapshot }: { theme: PluginTheme; snapshot: TokenSnapshot }) {
+export function Coverage({ theme, snapshot }: { theme: PluginTheme; snapshot: TokenSnapshot }) {
   const { backfill, roots, earliestAt } = snapshot.coverage, cut = tokenTruncationNotice(snapshot.coverage.truncated);
   // A source this host does not have (no directory, nothing found) is left out quietly; Grok keeps one usage file per session.
   const parts = [...roots.filter(root => root.files || root.error).map(root => `${tokenSourceNames[root.source]}${isArchivedLogRoot(root.path) ? t("secondaryTokenBoard.archived") : ""} ${root.files} ${root.source === "grok" ? t("secondaryTokenBoard.sessions2") : t("secondaryTokenBoard.logs")}${root.error ? t("secondaryTokenBoard.message2", { value1: root.error }) : ""}`), earliestAt ? t("secondaryTokenBoard.earliest", { value1: new Date(earliestAt).toLocaleDateString(currentLanguage()) }) : null, snapshot.paseoShare !== null ? t("secondaryTokenBoard.paseoSessionsAccountFor", { value1: percent(snapshot.paseoShare) }) : null].filter(Boolean);
@@ -251,6 +252,8 @@ function Coverage({ theme, snapshot }: { theme: PluginTheme; snapshot: TokenSnap
 
 export interface TokenBoardProps {
   theme: PluginTheme; compact: boolean; range: StatsRange; onRange: (range: StatsRange) => void; onRefresh: () => void;
+  /** The global project filter (shared with the session list); "all"/absent = no filter. */
+  project?: string; projects?: readonly ProjectOption[]; onProject?: (id: string) => void;
   tokens?: TokenSnapshot; loading: boolean; error?: string;
   live?: TokenLive; liveError?: string; liveWindow: 30 | 60; onLiveWindow: (minutes: 30 | 60) => void;
   onOpenAgent?: (agentId: string) => void;
@@ -258,7 +261,7 @@ export interface TokenBoardProps {
   quota?: Omit<QuotaCardProps, "theme" | "compact">;
 }
 /** Token 页: personal token statistics from the local provider logs, with the live speed chart. */
-export function TokenBoard({ theme, compact, range, onRange, onRefresh, tokens, loading, error, live, liveError, liveWindow, onLiveWindow, onOpenAgent, quota }: TokenBoardProps) {
+export function TokenBoard({ theme, compact, range, onRange, onRefresh, project, projects, onProject, tokens, loading, error, live, liveError, liveWindow, onLiveWindow, onOpenAgent, quota }: TokenBoardProps) {
   const [width, setWidth] = useState(0);
   const inset = compact ? space.md : space.xl, wide = width >= 900, columns = width >= 900 ? 4 : width >= 560 ? 3 : 2;
   // The snapshot-derived cards behind a memo wall: only `live` (the 5s poll) changes between most renders, and
@@ -299,7 +302,7 @@ export function TokenBoard({ theme, compact, range, onRange, onRefresh, tokens, 
   </>;
   return <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ paddingHorizontal: inset, paddingTop: space.md, paddingBottom: space.xxl }}>
     <View onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ gap: space.lg, width: "100%", maxWidth: 1180, alignSelf: "center" }}>
-      <StatsHeader theme={theme} compact={compact} range={range} onRange={onRange} generatedAt={tokens?.generatedAt} info={tokenInfo()} infoTitle={t("secondaryTokenBoard.aboutTokenStatistics")} />
+      <StatsHeader theme={theme} compact={compact} range={range} onRange={onRange} project={project} projects={projects} onProject={onProject} generatedAt={tokens?.generatedAt} info={tokenInfo(tokens?.project)} infoTitle={t("secondaryTokenBoard.aboutTokenStatistics")} />
       {quota ? <QuotaCard theme={theme} compact={compact || (width > 0 && width < 560)} {...quota} /> : null}
       {body}
     </View>

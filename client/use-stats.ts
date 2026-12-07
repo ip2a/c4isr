@@ -3,7 +3,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getStats, mergeStats, statsTimeZoneSchema, type StatsRange, type StatsState } from "../shared/stats";
 import { useForeground } from "./use-foreground";
 
-export const statsQueryKey = (hostId: string, range: StatsRange) => ["c4isr", hostId, "stats", range] as const;
+/** One scope shape for every board consumer (统计 / Token / 首页 Hero): the global time window and project filter. */
+export interface StatsScope { range: StatsRange; project?: string }
+export const statsQueryKey = (hostId: string, scope: StatsScope) => ["c4isr", hostId, "stats", scope.range, scope.project ?? "all"] as const;
 /** Local offset from UTC in minutes (UTC+8 → 480), as the server buckets days and hours in it. */
 export const localUtcOffset = () => -new Date().getTimezoneOffset();
 /**
@@ -18,14 +20,15 @@ export function localTimeZone(): string | undefined {
 }
 
 /** Dashboard statistics, read only while a statistics view is visible; unchanged polls cost a few bytes. */
-export function useStats(hostId: string, range: StatsRange, visible = true) {
+export function useStats(hostId: string, scope: StatsScope, visible = true) {
   const rpc = useRpc(getStats), cache = useQueryClient(), active = useForeground();
-  const queryKey = statsQueryKey(hostId, range);
+  const queryKey = statsQueryKey(hostId, scope);
   const enabled = active && visible;
   return useQuery({ queryKey, queryFn: async () => {
     const previous = cache.getQueryData<StatsState>(queryKey), timeZone = localTimeZone();
-    // A revision from another zone (travel, a changed device setting) never matches: the server answers in full.
-    return mergeStats(previous, await rpc({ range, utcOffsetMinutes: localUtcOffset(), ...(timeZone ? { timeZone } : {}),
+    // A revision from another zone or project never matches: the server answers in full.
+    return mergeStats(previous, await rpc({ range: scope.range, ...(scope.project ? { project: scope.project } : {}),
+      utcOffsetMinutes: localUtcOffset(), ...(timeZone ? { timeZone } : {}),
       ...(previous?.revision ? { revision: previous.revision } : {}) }));
   }, enabled, refetchInterval: enabled ? 30_000 : false, staleTime: 10_000, refetchOnWindowFocus: false, retry: 1 });
 }

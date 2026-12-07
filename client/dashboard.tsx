@@ -16,7 +16,6 @@ import type { AnalyticsSnapshot } from "../shared/analytics";
 import { decisionSignals } from "../shared/decision-signals";
 import { defaultObservatorySettings, activeSnoozeUntil, isCompletionSnoozed, nextSnoozeExpiry, snoozeAvailable, snoozeToken, type CompletionSnooze, type ViewPreferences } from "../shared/preferences";
 import { markCompletionUnread, setWorkflowDecision, type ReadReceipt } from "../shared/read-state";
-import type { StatsRange } from "../shared/stats";
 import { useObservatory } from "./use-observatory";
 import { telemetryQueryKey, useTelemetry } from "./use-telemetry";
 import { useAnalytics } from "./use-analytics";
@@ -33,6 +32,7 @@ import { useStats } from "./use-stats";
 import { useTokenLive, useTokens } from "./use-tokens";
 import { useQuota } from "./use-quota";
 import { QuotaChip } from "./quota-card";
+import { HomeWidgetPanel, normalizeHomeWidgets, type HomeWidgetContext } from "./home-widgets";
 import { recapsQueryKey, useRecaps } from "./use-recaps";
 import { AgentDetail } from "./agent-detail";
 import { AnalyticsDashboard } from "./analytics-dashboard";
@@ -42,11 +42,10 @@ import { TodoBoard } from "./todo-board";
 import { LineageBoard } from "./lineage-board";
 import { useTodos } from "./use-todos";
 import { ActivityFeed } from "./activity-feed";
-import { StatsBoard, StatsHero, type SessionScopeTarget } from "./stats-board";
+import { StatsBoard, type SessionScopeTarget } from "./stats-board";
 import { StatsBreakdown, type BreakdownDimension } from "./stats-breakdown";
 import { StatsCompare } from "./stats-compare";
 import { TokenBoard } from "./token-board";
-import { LiveRateCard } from "./live-rate";
 import { sessionOutputRates, tokenTotal } from "../shared/tokens";
 import { ViewTabs, type ViewTab } from "./view-tabs";
 import { Swimlane } from "./swimlane";
@@ -201,9 +200,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   // ? 快捷键表（GitHub/Linear/Trello 惯例）：开着时键盘全归它（selectionRef.open）。
   const [helpOpen, setHelpOpen] = useState(false);
   const [hubPushed, setHubPushed] = useState(false);
-  // TODO(第二票): statsRange 是统计页私有的 7/30/90 天档位；将改为全局 range 的单向投影，并移除页内独立选择器
-  // (顶栏为这两维的唯一用户意图来源)。本票不动统计请求合同。
-  const [statsRange, setStatsRange] = useState<StatsRange>("30d");
+  // 看板 / Token / 明细 / 横评 share the toolbar's scope directly (24h/7d/30d/90d/all + project); "all" projects → no filter.
   const [dimension, setDimension] = useState<BreakdownDimension>("models");
   const now = useClock(30_000);
   // 行/泳道吃分钟取整的时钟（LESSONS：时钟 props 会打穿 memo）：它们的标签全是分钟粒度，
@@ -220,11 +217,11 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   // drawer covering it, the Hero stays mounted underneath and keeps its data fresh for the close.
   const emptyDetailLive = !archiveMode && tab === "agents" && (!selectedId || columnsMode);
   const statsTab = !archiveMode && (tab === "board" || tab === "compare" || (tab === "analytics" && !observing) || emptyDetailLive);
-  const stats = useStats(host.id, statsRange, statsTab);
+  const stats = useStats(host.id, { range, project: project === "all" ? undefined : project }, statsTab);
   const [liveWindow, setLiveWindow] = useState<30 | 60>(30);
   const tokenTab = !archiveMode && tab === "tokens";
   // 看板 / empty detail show today's tokens as a shortcut into the Token view.
-  const tokens = useTokens(host.id, statsRange, tokenTab || (!archiveMode && tab === "board") || emptyDetailLive), tokenLive = useTokenLive(host.id, tokenTab || emptyDetailLive, "full", liveWindow);
+  const tokens = useTokens(host.id, { range, project: project === "all" ? undefined : project }, tokenTab || (!archiveMode && tab === "board") || emptyDetailLive), tokenLive = useTokenLive(host.id, tokenTab || emptyDetailLive, "full", liveWindow);
   // 额度 on the Token page, 看板, and the empty detail hero.
   const quota = useQuota(host.id, !archiveMode && (tokenTab || tab === "board" || emptyDetailLive));
   // 每轮小结 on the session rows (only while the list shows; the archive has none).
@@ -329,6 +326,8 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const habits = habitStore.status === "ready" ? habitStore.values : HABITS_DEFAULTS;
   /** The explicit global reset (顶栏): back to 全部项目 + the habits' default time. Local filters stay untouched. */
   const resetScope = () => { changeScope({ project: "all", range: habits.defaultRange }); setWorkspace(workspaceId ?? "all"); setCheckout("all"); };
+  // 首页右侧布局 (组件注册表): the enabled widget ids, unknown ids dropped, registry order.
+  const homeWidgets = useMemo(() => normalizeHomeWidgets(habits.homeWidgets), [habits.homeWidgets]);
   // 显示后台工作区, host-wide like the badge's: once the settings are read, the page reads the directory they ask for.
   const settingsKnown = !!preferences.snapshot, backgroundWorkspaces = settings.backgroundWorkspaces === true;
   useEffect(() => { if (settingsKnown) onBackgroundWorkspaces?.(backgroundWorkspaces); }, [settingsKnown, backgroundWorkspaces, onBackgroundWorkspaces]);
@@ -355,7 +354,9 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     } finally { markingAll.current = false; }
   }, [decide, toast, undecided]);
   // 看板's live pills open the list with every time range: they count the same way over the same Agents (opus-F14).
-  const boardCounts = useMemo(() => liveTally(agents.filter(agent => !workspaceId || agent.workspaceId === workspaceId)), [agents, workspaceId, liveTally]);
+  // The Hero's live chips follow the same global project as the snapshot beside them: a number and the list it opens
+  // must cover the same sessions.
+  const boardCounts = useMemo(() => liveTally(agents.filter(agent => (!workspaceId || agent.workspaceId === workspaceId) && (project === "all" || projectKey(agent) === project))), [agents, workspaceId, project, liveTally]);
   // 筛选条左侧的执行中项目条: host-visible unarchived sessions only (the boardCounts scope), never cut by the
   // current filters — the counts are "what is running", whatever the list below shows. A project stays visible
   // while it has running sessions (historyActivityTimestamp cannot age one out) or its last activity is within
@@ -783,12 +784,18 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       }} onReadNext={harvestQueue.length ? receipt => nextHarvest(receipt.agentId) : undefined} onSnooze={preferences.ready ? snoozeAgent : undefined} queue={detailQueue} onOpenSchedules={onOpenSchedules} initialEvidenceRef={evidenceTarget?.agentId === selected.id ? evidenceTarget.ref : undefined} />
     : null;
   // The board keeps this mounted under the drawer, so 关闭后 Hero 原位回来 without a reload flash.
-  // Column layout (not ScrollView): LiveRateCard fills the leftover height under Hero; its agent list scrolls inside.
+  // 首页右侧 = 组件注册表按 habits.homeWidgets 的 id 渲染 (client/home-widgets)；默认两张卡保持原布局：
+  // column + 流速卡吃掉余高；卡多时改 ScrollView。数据仍按原开关取（emptyDetailLive 已覆盖首页面板）。
+  const homeWidgetCtx: HomeWidgetContext = {
+    theme, stats: stats.data, tokens: tokens.data, tokenLive: tokenLive.data, tokenLiveError: tokenLive.error?.message,
+    liveWindow, onLiveWindow: setLiveWindow, liveCounts: known ? boardCounts : undefined,
+    tokensShortcut: tokens.data?.daily.length ? { today: tokenTotal(tokens.data.daily.at(-1)!), onOpen: () => changeTab("tokens") } : undefined,
+    quotaChip: <QuotaChip theme={theme} quota={quota.data} onPress={() => changeTab("tokens")} />,
+    onOpenScope: showScope, onOpenAgent: openFromView, onOpenBreakdown: openBreakdown,
+    fill: !homeWidgets || homeWidgets.length <= 2,
+  };
   const heroDetail = <View style={{ flex: 1, minHeight: 0, padding: space.lg, gap: space.md }}>
-    {stats.data ? <StatsHero theme={theme} stats={stats.data} onOpenScope={showScope} live={known ? boardCounts : undefined}
-      tokens={tokens.data?.daily.length ? { today: tokenTotal(tokens.data.daily.at(-1)!), onOpen: () => changeTab("tokens") } : undefined}
-      quota={<QuotaChip theme={theme} quota={quota.data} onPress={() => changeTab("tokens")} />} /> : null}
-    <LiveRateCard theme={theme} live={tokenLive.data} error={tokenLive.error?.message} windowMinutes={liveWindow} onWindow={setLiveWindow} onOpenAgent={openFromView} fill />
+    <HomeWidgetPanel ids={homeWidgets} ctx={homeWidgetCtx} />
   </View>;
   const detail = agentDetail ?? heroDetail;
   const empty = data.loading ? <Skeleton theme={theme} rows={6} />
@@ -828,7 +835,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     { value: "insights", label: compact ? t("coreDashboard.analysis") : t("coreDashboard.intelligentAnalysis") },
     { value: "settings", label: t("coreInsightsOverview.settings") },
   ];
-  const statsProps = { theme, compact, stats: stats.data, loading: stats.isPending, error: stats.error?.message, range: statsRange, onRange: setStatsRange, onRefresh: refresh };
+  const statsProps = { theme, compact, stats: stats.data, loading: stats.isPending, error: stats.error?.message, range, onRange: changeRange, project, projects, onProject: changeProject, onRefresh: refresh };
   const searching = sessionsTab && compact && (searchOpen || !!query);
   // 极窄时标签独占首行, 第二行放搜索与操作.
   const veryNarrow = compact && surfaceWidth > 0 && surfaceWidth < 520;
@@ -902,7 +909,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
         : tab === "analytics" ? <StatsBreakdown {...statsProps} dimension={dimension} onDimension={setDimension}
           observed={<AnalyticsDashboard theme={theme} hostId={host.id} compact={compact} agents={agents} analytics={analytics} loading={analyticsLoading} error={analyticsError} onSelectAgent={openFromView} onSelectProject={selectProject} />} />
         : tab === "compare" ? <StatsCompare {...statsProps} />
-        : tab === "tokens" ? <TokenBoard theme={theme} compact={compact} range={statsRange} onRange={setStatsRange} onRefresh={refresh} tokens={tokens.data} loading={tokens.isPending} error={tokens.error?.message}
+        : tab === "tokens" ? <TokenBoard theme={theme} compact={compact} range={range} onRange={changeRange} project={project} projects={projects} onProject={changeProject} onRefresh={refresh} tokens={tokens.data} loading={tokens.isPending} error={tokens.error?.message}
           quota={{ data: quota.data, loading: quota.isPending, error: quota.error?.message, onRefresh: () => { void quota.refetch(); } }}
           live={tokenLive.data} liveError={tokenLive.error?.message} liveWindow={liveWindow} onLiveWindow={setLiveWindow} onOpenAgent={openFromView} />
         : tab === "settings" ? <SettingsPage theme={theme} childCompletions={settings.childCompletions} backgroundWorkspaces={backgroundWorkspaces} ready={preferences.ready}

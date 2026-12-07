@@ -2,7 +2,7 @@ import { currentLanguage } from "./i18n";
 import { t } from "./text";
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
-import { STATS_RANGES, statsTimeZoneSchema } from "./stats";
+import { STATS_RANGES, statsProjectSchema, statsTimeZoneSchema } from "./stats";
 
 /**
  * Token ledger (Token 页 / 实时流速 / per-Agent tokens in 复盘).
@@ -106,6 +106,10 @@ export type TokenSession = z.infer<typeof tokenSessionSchema>;
 export const tokenSnapshotSchema = z.object({
   generatedAt: iso,
   range: z.enum(STATS_RANGES),
+  /** The project filter this snapshot was built with (sessions matched by working directory), null (or absent on
+   * older servers) = all projects. Note: scoped snapshots are rebuilt from per-session data (kept about 91 days), so
+   * the very oldest history of an `all` range can be missing under a project filter. */
+  project: statsProjectSchema.nullable().optional(),
   utcOffsetMinutes: z.number().int(),
   /** The IANA zone the days and hours were grouped in (2.14); null (or absent from older servers) for the fixed offset. */
   timeZone: statsTimeZoneSchema.nullable().optional(),
@@ -114,8 +118,8 @@ export const tokenSnapshotSchema = z.object({
   /** The equally long period right before `from`. */
   previous: tokenCountsSchema,
   allTime: tokenCountsSchema,
-  /** One row per local day, oldest first, `from`…`to` inclusive (7 / 30 / 90 rows). */
-  daily: z.array(tokenDaySchema).max(90),
+  /** One row per local day, oldest first, `from`…`to` inclusive (up to 400 rows for `all`). */
+  daily: z.array(tokenDaySchema).max(400),
   /** Total tokens by local hour of day (0–23) within the range. */
   hours: z.array(count).length(24),
   /** Sorted by total tokens; beyond the limits one "__other__" row (label 其他). */
@@ -182,7 +186,7 @@ export const getTokens = defineRpc({
   name: "observatory.tokens.get",
   // `timeZone` is optional (2.14) as on observatory.stats.get: older clients, and zones this server does not know or whose
   // current offset disagrees with the device's, fall back to the fixed offset.
-  input: z.object({ range: z.enum(STATS_RANGES), utcOffsetMinutes: offset, timeZone: statsTimeZoneSchema.optional(), revision: revision.optional() }),
+  input: z.object({ range: z.enum(STATS_RANGES), project: statsProjectSchema.optional(), utcOffsetMinutes: offset, timeZone: statsTimeZoneSchema.optional(), revision: revision.optional() }),
   output: tokenResponseSchema,
 });
 export type TokenState = TokenSnapshot & { revision?: string };

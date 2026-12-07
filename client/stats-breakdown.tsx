@@ -167,7 +167,7 @@ function ToolsView({ theme, stats, compact }: { theme: PluginTheme; stats: Stats
       </View>
     </Card>
     <Card theme={theme} title={t("secondaryStatsBreakdown.topTools")} icon="Wrench" color="cyan" trailing={<Text style={{ color: theme.colors.foregroundMuted, fontSize: fontSize.meta }}>{t("secondaryStatsBreakdown.top", { value1: stats.tools.length })}</Text>}>
-      {stats.tools.length ? <View>{stats.tools.map(row)}</View> : <Text style={{ color: theme.colors.foregroundMuted, fontSize: fontSize.small }}>{t("secondaryStatsBreakdown.toolCallTrackingStartsAfterThe")}</Text>}
+      {stats.tools.length ? <View>{stats.tools.map(row)}</View> : <Text style={{ color: theme.colors.foregroundMuted, fontSize: fontSize.small }}>{t(stats.project ? "secondaryStatsBreakdown.toolBreakdownHasNoProjectDimension" : "secondaryStatsBreakdown.toolCallTrackingStartsAfterThe")}</Text>}
     </Card>
   </>;
 }
@@ -198,7 +198,7 @@ function Summary({ theme, stats, compact }: { theme: PluginTheme; stats: StatsSn
 }
 
 /** 明细: ranked breakdown tables; 观测 keeps the original observation charts. */
-export function StatsBreakdown({ theme, compact, stats, loading, error, range, onRange, onRefresh, dimension, onDimension, observed }: StatsViewProps & {
+export function StatsBreakdown({ theme, compact, stats, loading, error, range, onRange, onRefresh, project, projects, onProject, dimension, onDimension, observed }: StatsViewProps & {
   dimension: BreakdownDimension; onDimension: (dimension: BreakdownDimension) => void; observed: ReactNode;
 }) {
   const picker = <Segmented theme={theme} size="sm" value={dimension} onChange={onDimension} accessibilityLabel={t("secondaryStatsBreakdown.breakdownDimension")} options={dimensions.map(item => ({ value: item.value, label: item.label, icon: compact ? undefined : item.icon, tone: item.tone }))} />;
@@ -210,7 +210,7 @@ export function StatsBreakdown({ theme, compact, stats, loading, error, range, o
   return <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ paddingHorizontal: inset, paddingTop: space.md, paddingBottom: space.xxl }}>
     <View style={{ gap: space.lg, width: "100%", maxWidth: 1180, alignSelf: "center" }}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>{picker}</ScrollView>
-      <StatsHeader theme={theme} compact={compact} stats={stats} range={range} onRange={onRange} />
+      <StatsHeader theme={theme} compact={compact} stats={stats} range={range} onRange={onRange} project={project} projects={projects} onProject={onProject} />
       <StatsGate theme={theme} stats={stats} loading={loading} error={error} onRefresh={onRefresh}>{snapshot => <>
         {dimension === "tools" ? <ToolsView theme={theme} stats={snapshot} compact={compact} /> : <BreakdownTable key={dimension} theme={theme} stats={snapshot} kind={dimension} compact={compact} />}
         <Summary theme={theme} stats={snapshot} compact={compact} />

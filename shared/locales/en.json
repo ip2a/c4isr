@@ -1821,6 +1821,7 @@
     "topTools": "Top tools",
     "top": "Top {value1}",
     "toolCallTrackingStartsAfterThe": "Tool call tracking starts after the next turn ends",
+    "toolBreakdownHasNoProjectDimension": "Tool breakdown isn't available under a project scope",
     "workingTime": "Working time",
     "parallelTime": "Parallel time",
     "averageConcurrency": "Average concurrency",
@@ -1832,9 +1833,9 @@
     "breakdownDimension": "Breakdown dimension"
   },
   "secondaryStatsCommon": {
-    "days": "7 days",
-    "days2": "30 days",
-    "days3": "90 days",
+    "days": "24 hours",
+    "days2": "7 days",
+    "days3": "30 days",
     "other": "Other",
     "aboutStatistics": "About statistics",
     "statisticsRange": "Statistics range",
@@ -1851,7 +1852,8 @@
     "noStatisticsYet": "No statistics yet",
     "sendOutAnAgentToStart": "Send out an agent to start building your usage profile",
     "retry": "Retry",
-    "statisticsSyncFailedShowingThePrevious": "Statistics sync failed. Showing the previous result: {value1}"
+    "statisticsSyncFailedShowingThePrevious": "Statistics sync failed. Showing the previous result: {value1}",
+    "projectScopeCoversThisProjectsSessions": "Project scope: only this project’s sessions are counted; data without a project dimension (the tool ranking) is hidden while a project is selected."
   },
   "secondaryStatsCompare": {
     "output": "Output",
@@ -2281,7 +2283,8 @@
     "tokenRate": "{rate} tok/s",
     "tokenRateUnit": "tok/s",
     "rowOutputHitCalls": "Output {output} · Hit {hit} · {calls} calls ",
-    "rowOutputHitRateCalls": "Output {output} · Hit {hit} · {rate} tok/s · {calls} calls "
+    "rowOutputHitRateCalls": "Output {output} · Hit {hit} · {rate} tok/s · {calls} calls ",
+    "projectScopedNotice": "Project scope: figures are rebuilt from each session’s working directory (about 91 days); fastest/biggest call and the speed percentiles have no project dimension and are hidden."
   },
   "secondaryUi": {
     "running": "Running",
@@ -3605,5 +3608,12 @@
     "hint": "Resets everything to factory values: habits, workflow tags, alerts and sidebar labels, AI titles (incl. prompt), recaps, language (back to follow system), shortcuts, this device's mute. The page reloads afterwards",
     "confirm": "Restore all settings to defaults? Language returns to follow-system; custom shortcuts and the tag vocabulary are cleared.",
     "button": "Restore all defaults"
+  },
+  "homeWidgets": {
+    "title": "Home widgets",
+    "hint": "Choose which statistics and Token widgets the home panel shows (board/Token widget library). Saved as a host setting, shared by every device; reset-all restores the default (usage overview + live rate).",
+    "statsHero": "Usage overview",
+    "statsKpis": "KPI tiles",
+    "liveRate": "Live token rate"
   }
 }

@@ -1,10 +1,11 @@
 import { t } from "../../shared/text";
 import { createHash } from "node:crypto";
-import { statsRangeDays, vendorOf, type StatsRange } from "../../shared/stats";
+import { statsAllRangeDays, statsRangeDays, vendorOf, type StatsRange } from "../../shared/stats";
 import { addTokenCounts, emptyTokenCounts, MAX_TOKEN_ROOTS, TOKEN_SOURCES, TOKEN_UNMATCHED, tokenSourceNames, tokenTotal, type TokenCounts, type TokenRow, type TokenSession, type TokenSnapshot, type TokenSource } from "../../shared/tokens";
 import type { StatsDirectory } from "../stats-directory";
+import { projectMatches } from "../project-scope";
 import { statsDayText, statsLocalDay, statsLocalHour, statsZone, type StatsDirectoryAgent } from "../stats-types";
-import { binSpeed, projectName, rootSession, sessionKey, type CallRecord, type TokenData } from "./data";
+import { binSpeed, bucketKey, projectName, rootSession, sessionKey, type CallRecord, type HourBucket, type RecordHour, type TokenData } from "./data";
 import { isTemporaryDirectory } from "./roots";
 import { DAY, dayOf, HOUR, iso } from "./types";
 
@@ -63,28 +64,54 @@ function percentile(speeds: Map<number, number>, quantile: number): number | nul
  * else the fixed `utcOffsetMinutes`. `owners` names the provider of sessions that match no agent but were read from a
  * root that belongs to one custom provider (session key → provider id).
  */
-export function buildTokenSnapshot(data: TokenData, input: { range: StatsRange; utcOffsetMinutes: number; timeZone?: string | null }, now: number,
+export function buildTokenSnapshot(data: TokenData, input: { range: StatsRange; project?: string | null; utcOffsetMinutes: number; timeZone?: string | null }, now: number,
   directory: StatsDirectory, coverage: TokenSnapshot["coverage"], owners: ReadonlyMap<string, string> = new Map()): TokenSnapshot {
-  const zone = statsZone(input.utcOffsetMinutes, input.timeZone, now), length = statsRangeDays[input.range];
+  const zone = statsZone(input.utcOffsetMinutes, input.timeZone, now);
   // Day numbers (days since 1970-01-01 in the device's calendar), not instants: local midnights move with the offset.
   const localDay = (at: number) => statsLocalDay(at, zone), today = localDay(now);
-  const from = today - (length - 1), previousFrom = from - length, oldest = dayOf(now) - 399 * DAY;
-  const totals = emptyTokenCounts(), previous = emptyTokenCounts(), allTime = emptyTokenCounts();
-  const daily = Array.from({ length }, (_, index) => ({ day: statsDayText(from + index), ...emptyTokenCounts() }));
-  const hours = Array<number>(24).fill(0), models = new Map<string, Breakdown>(), sources = new Map<string, Breakdown>(), projects = new Map<string, Breakdown>();
   const agents = new Map<string, StatsDirectoryAgent>(), cwdAgents = new Map<string, StatsDirectoryAgent>();
   for (const agent of [...directory.agents].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id))) {
     if (agent.sessionId && !agents.has(agent.sessionId)) agents.set(agent.sessionId, agent);
     if (agent.cwd && !cwdAgents.has(agent.cwd)) cwdAgents.set(agent.cwd, agent);
   }
+  // Project scope (shared key with the session list's project filter): keep the per-session ledger rows whose working
+  // directory maps to the project, and rebuild the model/source hour buckets from them. The old UTC `days` and the
+  // speed records have no cwd at all, so a scoped snapshot covers the session ledger's ~91 days and drops 最快/最长
+  // rather than showing host-wide numbers as project ones.
+  const project = input.project ?? null;
+  const ledger: TokenData = (() => {
+    if (project === null) return data;
+    const keep = (cwd: string | null | undefined) => cwd !== null && cwd !== undefined && projectMatches(project, { key: projectFor(cwd, cwdAgents).key, cwd });
+    const sessionHours = new Map([...data.sessionHours].filter(([, bucket]) => keep(bucket.cwd)));
+    const projectHours = new Map([...data.projectHours].filter(([, bucket]) => keep(bucket.cwd)));
+    const sessions = new Map([...data.sessions].filter(([, meta]) => keep(meta.cwd)));
+    const hours = new Map<string, HourBucket>();
+    for (const bucket of sessionHours.values()) {
+      const key = bucketKey(bucket.at, bucket.source, bucket.model);
+      const target = hours.get(key) ?? { at: bucket.at, source: bucket.source, model: bucket.model, firstAt: bucket.firstAt, lastAt: bucket.lastAt, ...emptyTokenCounts() };
+      addTokenCounts(target, bucket);
+      hours.set(key, target);
+    }
+    return { ...data, hours, days: new Map<string, HourBucket>(), sessionHours, projectHours, sessions, recordHours: new Map<number, RecordHour>() };
+  })();
+  let earliestDay = today;
+  for (const bucket of ledger.sessionHours.values()) earliestDay = Math.min(earliestDay, localDay(bucket.firstAt));
+  if (earliestDay === today && ledger.earliestAt !== null) earliestDay = Math.min(earliestDay, localDay(ledger.earliestAt));
+  // `all` is sized from the earliest known day (capped at 400, the retention bound); its previous window is empty by
+  // construction.
+  const length = input.range === "all" ? statsAllRangeDays(earliestDay, today) : statsRangeDays(input.range);
+  const from = today - (length - 1), previousFrom = from - length, oldest = dayOf(now) - 399 * DAY;
+  const totals = emptyTokenCounts(), previous = emptyTokenCounts(), allTime = emptyTokenCounts();
+  const daily = Array.from({ length }, (_, index) => ({ day: statsDayText(from + index), ...emptyTokenCounts() }));
+  const hours = Array<number>(24).fill(0), models = new Map<string, Breakdown>(), sources = new Map<string, Breakdown>(), projects = new Map<string, Breakdown>();
   const inRange = (at: number): boolean => { if (at > now) return false; const day = localDay(at); return day >= from && day <= today; };
-  for (const map of [data.hours, data.days]) for (const bucket of map.values()) {
+  for (const [map, isDay] of [[ledger.hours, false], [ledger.days, true]] as const) for (const bucket of map.values()) {
     if (bucket.at > now || bucket.at < oldest) continue;
     addTokenCounts(allTime, bucket);
     // An hour counts on the local day it starts in. A UTC day bucket (older than 91 days) counts on the local day of its
     // midday, the one most of its hours fall on in any zone.
-    const at = map === data.days ? bucket.at + 12 * HOUR : bucket.at, day = localDay(at);
-    if (day >= previousFrom && day < from) addTokenCounts(previous, bucket);
+    const at = isDay ? bucket.at + 12 * HOUR : bucket.at, day = localDay(at);
+    if (input.range !== "all" && day >= previousFrom && day < from) addTokenCounts(previous, bucket);
     if (day < from || day > today) continue;
     addTokenCounts(totals, bucket); addTokenCounts(daily[day - from], bucket);
     hours[statsLocalHour(at, zone)] += tokenTotal(bucket);
@@ -92,17 +119,17 @@ export function buildTokenSnapshot(data: TokenData, input: { range: StatsRange; 
     const source = getRow(sources, bucket.source, tokenSourceNames[bucket.source], null);
     for (const row of [model, source]) { addTokenCounts(row, bucket); row.lastAt = Math.max(row.lastAt, bucket.lastAt); }
   }
-  for (const bucket of data.projectHours.values()) {
+  for (const bucket of ledger.projectHours.values()) {
     if (!inRange(bucket.at)) continue;
     const project = projectFor(bucket.cwd, cwdAgents), row = getRow(projects, project.key, project.label, null);
     addTokenCounts(row, bucket); row.lastAt = Math.max(row.lastAt, bucket.lastAt);
   }
   const sessions = new Map<string, Session>(), providers = new Map<string, Breakdown>(), providerModels = new Map<string, Map<string | null, number>>();
   const fallbackRows = new Set<string>(), attributedRows = new Set<string>();
-  for (const bucket of data.sessionHours.values()) {
+  for (const bucket of ledger.sessionHours.values()) {
     if (!inRange(bucket.at)) continue;
     // A Codex subagent thread is part of its parent session: all of its calls are subagent calls (2.13).
-    const root = rootSession(data, bucket.source, bucket.sessionId), child = root !== bucket.sessionId;
+    const root = rootSession(ledger, bucket.source, bucket.sessionId), child = root !== bucket.sessionId;
     const id = sessionKey(bucket.source, root), project = projectFor(bucket.cwd, cwdAgents), agent = agents.get(root);
     models.get(bucket.model ?? "unknown")?.ids.add(id); sources.get(bucket.source)?.ids.add(id); projects.get(project.key)?.ids.add(id);
     // No agent: the provider whose own log directory the session came from, if one does (gemini-B9). Otherwise the
@@ -144,12 +171,12 @@ export function buildTokenSnapshot(data: TokenData, input: { range: StatsRange; 
   const sessionRows: TokenSession[] = [...sessions.values()].sort((a, b) => tokenTotal(b) - tokenTotal(a) || a.sessionId.localeCompare(b.sessionId)).slice(0, 20).map(row => {
     const agent = agents.get(row.sessionId), model = [...row.models].sort((a, b) => b[1] - a[1] || (a[0] ?? "").localeCompare(b[0] ?? ""))[0]?.[0] ?? null;
     return { ...addTokenCounts(emptyTokenCounts(), row), sessionId: row.sessionId.slice(0, 256), source: row.source, model: nullableText(model),
-      project: text(projectFor(row.cwd || data.sessions.get(sessionKey(row.source, row.sessionId))?.cwd || "", cwdAgents).label),
+      project: text(projectFor(row.cwd || ledger.sessions.get(sessionKey(row.source, row.sessionId))?.cwd || "", cwdAgents).label),
       agentId: agent?.id.slice(0, 256) ?? null, title: nullableText(agent?.title ?? null), firstAt: iso(row.firstAt), lastAt: iso(row.lastAt), subagentCalls: row.subagentCalls };
   });
   let fastest: CallRecord | null = null, biggest: CallRecord | null = null;
   const speeds = new Map<number, number>();
-  for (const row of data.recordHours.values()) {
+  for (const row of ledger.recordHours.values()) {
     if (!inRange(row.at)) continue;
     for (const [bin, n] of Object.entries(row.speeds)) speeds.set(Number(bin), (speeds.get(Number(bin)) ?? 0) + n);
     for (const item of row.fastest) if (item.at <= now && (!fastest || item.tps > fastest.tps || item.tps === fastest.tps && item.at < fastest.at)) fastest = item;
@@ -161,7 +188,7 @@ export function buildTokenSnapshot(data: TokenData, input: { range: StatsRange; 
   // More harnesses add diagnostic roots, not more RPC payload allowance. Share the path-text budget across roots;
   // retain every source, file count and error, without reducing the actual directories the ingester watches.
   const rootPathBytes = Math.min(512, Math.floor(8192 / Math.max(1, roots.length)));
-  const result: TokenSnapshot = { generatedAt: iso(now), range: input.range, utcOffsetMinutes: input.utcOffsetMinutes, timeZone: zone.name,
+  const result: TokenSnapshot = { generatedAt: iso(now), range: input.range, project: input.project ?? null, utcOffsetMinutes: input.utcOffsetMinutes, timeZone: zone.name,
     from: statsDayText(from), to: statsDayText(today), totals, previous, allTime, daily, hours,
     models: projectRows(modelRows, 24), sources: projectRows(sortedRows(sources), TOKEN_SOURCES.length), projects: projectRows(projectBreakdown, 24), sessions: sessionRows,
     records: { peakDay, fastest: fastest ? { tps: fastest.tps, model: nullableText(fastest.model), at: iso(fastest.at), output: fastest.output } : null,

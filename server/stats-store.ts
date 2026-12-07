@@ -15,8 +15,9 @@ import { stringifyRecordChunked } from "./serialize";
 import { ensurePrivateDirectory } from "./paseo-home";
 import { StatsDirectory } from "./stats-directory";
 import { settleWithin, type BackgroundTracker } from "./background";
-import { buildStatsSnapshot } from "./stats-snapshot";
+import { buildStatsSnapshot, hoursFromAttributions } from "./stats-snapshot";
 import { extractTurnContent } from "./turn-content";
+import { projectMatches } from "./project-scope";
 import { STATS_HOUR_MS as HOUR, statsDay, statsDayText, statsHour, statsLocalDay, statsZone,
   type StatsAgentRecord, type StatsAttribution, type StatsHour, type StatsToolHour } from "./stats-types";
 
@@ -217,7 +218,7 @@ export class StatsStore {
     } catch { /* Keep all other lifecycle consumers operational. */ }
   }
 
-  async read(input: { range: StatsRange; utcOffsetMinutes: number; timeZone?: string; revision?: string }, paseo: PaseoApi): Promise<StatsResponse> {
+  async read(input: { range: StatsRange; project?: string; utcOffsetMinutes: number; timeZone?: string; revision?: string }, paseo: PaseoApi): Promise<StatsResponse> {
     await this.ready;
     await this.directoryCache.refresh(paseo);
     if (this.background) await settleWithin(this.background.sync(this.directoryCache.agents, this.directoryCache.refreshedAt), 4_000);
@@ -235,23 +236,33 @@ export class StatsStore {
       }
     }
     this.prune(now);
-    const awaiting = this.replies?.awaitingAgents(this.directoryCache.agents) ?? new Set<string>();
-    const walkedAt = this.directoryCache.refreshedAt, background = this.background?.runningIds() ?? new Set<string>();
+    // Project scope (shared key with the session list's project filter): keep the directory agents whose project
+    // identity matches, then filter every Agent-dimensioned source to them. The global hour buckets carry no Agent,
+    // so a scoped snapshot rebuilds them from the filtered attributions; tools have no Agent dimension at all and
+    // stay out of a scoped snapshot rather than posing as project numbers.
+    const project = input.project ?? null;
+    const scopedIds = project === null ? null : new Set(this.directoryCache.agents.filter(agent => projectMatches(project, { key: agent.projectKey, cwd: agent.cwd })).map(agent => agent.id));
+    const kept = <T>(values: Iterable<T>, keyOf: (value: T) => string): T[] => scopedIds === null ? [...values] : [...values].filter(value => scopedIds.has(keyOf(value)));
+    const awaiting = new Set(kept(this.replies?.awaitingAgents(this.directoryCache.agents) ?? new Set<string>(), agentId => agentId));
+    const walkedAt = this.directoryCache.refreshedAt, background = new Set(kept(this.background?.runningIds() ?? new Set<string>(), agentId => agentId));
     // A turn that ended after the walk is over, even while the cached walk still shows it running.
-    const ended = new Set([...this.ended].filter(([agentId, at]) => at > walkedAt && !this.running.has(agentId)).map(([agentId]) => agentId));
+    const ended = new Set(kept([...this.ended].filter(([agentId, at]) => at > walkedAt && !this.running.has(agentId)).map(([agentId]) => agentId), agentId => agentId));
+    const running = scopedIds === null ? this.running : new Map([...this.running].filter(([agentId]) => scopedIds.has(agentId)));
+    const attributions = kept(this.attributionList(), bucket => bucket.agentId);
     // The zone actually applied (null: the fixed offset) and its local today are part of both the revision and the memo
     // key, so another zone, or the same zone past local midnight, never gets an earlier projection.
     const zone = statsZone(input.utcOffsetMinutes, input.timeZone, now), today = statsDayText(statsLocalDay(now, zone));
     const revision = createHash("sha256").update(JSON.stringify([translator().language, translator().hash, this.change, this.directoryCache.digest,
-      input.range, input.utcOffsetMinutes, zone.name, today, [...this.running.keys()].sort(), [...awaiting].sort(),
+      input.range, project, input.utcOffsetMinutes, zone.name, today, [...running.keys()].sort(), [...awaiting].sort(),
       [...background].sort(), [...ended].sort()])).digest("hex").slice(0, 24);
     if (input.revision === revision) return { mode: "unchanged", unchanged: true, revision };
-    const key = JSON.stringify([input.range, input.utcOffsetMinutes, zone.name]), cached = this.memo.get(key);
+    const key = JSON.stringify([input.range, project, input.utcOffsetMinutes, zone.name]), cached = this.memo.get(key);
     let snapshot = cached?.revision === revision ? cached.snapshot : undefined;
     if (!snapshot) {
-      snapshot = buildStatsSnapshot({ now, range: input.range, utcOffsetMinutes: input.utcOffsetMinutes, timeZone: zone.name,
-        hours: [...this.hours.values()], attributions: this.attributionList(), toolHours: this.tools(),
-        records: [...this.records.values()], running: this.running, directory: this.directoryCache.agents,
+      snapshot = buildStatsSnapshot({ now, range: input.range, project, utcOffsetMinutes: input.utcOffsetMinutes, timeZone: zone.name,
+        hours: scopedIds === null ? [...this.hours.values()] : hoursFromAttributions(attributions),
+        attributions, toolHours: scopedIds === null ? this.tools() : [],
+        records: kept([...this.records.values()], record => record.agentId), running, directory: scopedIds === null ? this.directoryCache.agents : this.directoryCache.agents.filter(agent => scopedIds.has(agent.id)),
         observedSince: this.observedSince, contentSince: this.contentSince, directoryTruncated: this.directoryCache.truncated, awaiting,
         background, ended, walkedAt });
       this.memo.delete(key); this.memo.set(key, { revision, snapshot });

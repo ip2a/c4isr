@@ -12,6 +12,7 @@ import { RecapSettingsSection } from "./recap-settings";
 import { HabitPreferencesSection, TagManagerSection } from "./habits-settings";
 import { TitleSettingsSection } from "./title-settings";
 import { OpenShortcutSection } from "./shortcut-settings";
+import { HomeWidgetsSection } from "./home-widgets";
 import { alertSettings } from "../shared/alerts";
 import { habitsSettings } from "../shared/habits";
 import { languageSettings } from "../shared/i18n-settings";
@@ -57,7 +58,7 @@ export function SettingsPage({ theme, childCompletions, backgroundWorkspaces, re
     {row(<LanguageSettings />, displayCard)}
     {row(<HabitPreferencesSection theme={theme} />, <ChimeAlertsSection theme={theme} />)}
     {row(<TagManagerSection theme={theme} />, <SidebarLabelsSection theme={theme} />)}
-    {row(<OpenShortcutSection theme={theme} />, null)}
+    {row(<OpenShortcutSection theme={theme} />, <HomeWidgetsSection theme={theme} />)}
     <ResetAllSection theme={theme} />
   </ScrollView>;
 }

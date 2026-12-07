@@ -166,13 +166,13 @@ function Duel({ theme, stats, dimension, wide }: { theme: PluginTheme; stats: St
 }
 
 /** 横评: head-to-head comparison of two models / harnesses / vendors over the selected range. */
-export function StatsCompare({ theme, compact, stats, loading, error, range, onRange, onRefresh }: StatsViewProps) {
+export function StatsCompare({ theme, compact, stats, loading, error, range, onRange, onRefresh, project, projects, onProject }: StatsViewProps) {
   const [dimension, setDimension] = useState<CompareDimension>("models");
   const [width, setWidth] = useState(0);
   const inset = compact ? space.md : space.xl;
   return <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ paddingHorizontal: inset, paddingTop: space.md, paddingBottom: space.xxl }}>
     <View onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ gap: space.lg, width: "100%", maxWidth: 1080, alignSelf: "center" }}>
-      <StatsHeader theme={theme} compact={compact} stats={stats} range={range} onRange={onRange} extra={<Segmented theme={theme} size="sm" value={dimension} onChange={setDimension} accessibilityLabel={t("secondaryStatsCompare.comparisonDimension")}
+      <StatsHeader theme={theme} compact={compact} stats={stats} range={range} onRange={onRange} project={project} projects={projects} onProject={onProject} extra={<Segmented theme={theme} size="sm" value={dimension} onChange={setDimension} accessibilityLabel={t("secondaryStatsCompare.comparisonDimension")}
         options={[{ value: "models", label: t("secondaryStatsCompare.models"), tone: "cyan" }, { value: "providers", label: t("secondaryStatsCompare.harness"), tone: "violet" }, { value: "vendors", label: t("secondaryStatsCompare.vendors"), tone: "orange" }]} />} />
       <StatsGate theme={theme} stats={stats} loading={loading} error={error} onRefresh={onRefresh}>{snapshot => <Duel theme={theme} stats={snapshot} dimension={dimension} wide={width >= 760} />}</StatsGate>
       <Text style={{ color: theme.colors.foregroundMuted, fontSize: fontSize.meta, textAlign: "center", opacity: isDarkTheme(theme) ? 0.8 : 1 }}>{t("secondaryStatsCompare.marksTheBetterResultWorkingTime")}</Text>
