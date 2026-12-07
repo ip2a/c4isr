@@ -129,12 +129,14 @@ export class PreferencesStore {
         view: { ...input.saveView.view, expanded: [...new Set(input.saveView.view.expanded)] } };
       savedViews = [saved, ...savedViews.filter(candidate => candidate.id !== saved.id)];
     }
-    if (input.unsnooze) snoozes = snoozes.filter(snooze => snooze.agentId !== input.unsnooze!.agentId || Date.parse(snooze.completionAt) !== Date.parse(input.unsnooze!.completionAt));
+    // Tokens are opaque strings (completion stamps and perm:/issue: keys) — compared as strings, never parsed.
+    if (input.unsnooze) snoozes = snoozes.filter(snooze => snooze.agentId !== input.unsnooze!.agentId || snooze.completionAt !== input.unsnooze!.completionAt);
     if (input.snooze) {
       const until = Date.parse(input.snooze.until);
       if (until <= now || until > now + 30 * 86_400_000) throw new Error(t("serverPreferences.m006"));
-      if (Date.parse(input.snooze.completionAt) > now) throw new Error(t("serverPreferences.m007"));
-      snoozes = snoozes.filter(snooze => snooze.agentId !== input.snooze!.agentId || Date.parse(snooze.completionAt) !== Date.parse(input.snooze!.completionAt));
+      const stamped = Date.parse(input.snooze.completionAt);
+      if (Number.isFinite(stamped) && stamped > now) throw new Error(t("serverPreferences.m007"));
+      snoozes = snoozes.filter(snooze => snooze.agentId !== input.snooze!.agentId || snooze.completionAt !== input.snooze!.completionAt);
       if (snoozes.length >= 2000) throw new Error(t("serverPreferences.m008"));
       snoozes.unshift({ ...input.snooze });
     }

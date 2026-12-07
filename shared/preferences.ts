@@ -1,6 +1,6 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
-import { AGENT_STATUSES, knownCompletionAt, timestamp, type AgentRecord } from "./model";
+import { AGENT_STATUSES, knownCompletionAt, stopUnseen, timestamp, type AgentRecord } from "./model";
 
 const iso = z.iso.datetime({ offset: true });
 const viewKey = z.string().min(1).max(256);
@@ -18,7 +18,8 @@ export const savedViewSchema = z.object({
   id: z.string().min(1).max(128), name: z.string().trim().min(1).max(80), createdAt: iso, updatedAt: iso, view: viewPreferencesSchema,
 });
 export const completionSnoozeSchema = z.object({
-  agentId: z.string().min(1).max(256), completionAt: iso, until: iso,
+  // The token this snooze holds (a completion ISO stamp, or an opaque `perm:`/`issue:` key — string-compared, not parsed).
+  agentId: z.string().min(1).max(256), completionAt: z.string().min(1).max(300), until: iso,
 });
 /** Host-wide settings, shared by every page and the sidebar badge. */
 export const observatorySettingsSchema = z.object({
@@ -69,10 +70,19 @@ export function defaultViewPreferences(key = "overview", habits?: { defaultRange
 }
 
 /**
- * What a snooze is tied to: the completion, or for 待回复 the host's attention stamp of the reply that asks you (opus-F1).
- * A newer result or question has a newer token and is shown again.
+ * What a snooze is tied to (the 「稍后处理」 token). Every 待我处理 kind has one: the completion or the host's attention
+ * stamp of the reply that asks you (opus-F1); the current permission set for 待审批/计划/提问; the live issue's key for
+ * 打转/卡住. A newer result, request or issue has a newer token and is shown again.
  */
 export function snoozeToken(agent: AgentRecord): string | null {
+  // 待审批/计划/提问: anchor on the current request set (count + per-request ids/titles) — stable while the same
+  // request waits, different the moment the host adds a different one.
+  if (agent.pendingPermissionCount > 0 || agent.status === "waiting") {
+    const ids = (agent.pending ?? []).map(request => request.requestId ?? request.title ?? "").join("|");
+    return `perm:${agent.pendingPermissionCount}:${ids}`;
+  }
+  // 运行中打转/卡住: LiveIssue.key is per-occurrence by contract (a new pattern or a later turn is a new key).
+  if (agent.status === "running" && agent.issue && !agent.issue.seen) return `issue:${agent.issue.kind}:${agent.issue.key}`;
   if (agent.status === "idle" && !agent.archivedAt && agent.requiresAttention === true && agent.attentionReason === "finished") {
     // The host's stamp stays at the first reply nobody read (edge-triggered): after a newer prompt, that prompt names the turn.
     // A heartbeat (any system notification) moves neither, so a turn this plugin saw start after both is named by that start:
@@ -83,16 +93,20 @@ export function snoozeToken(agent: AgentRecord): string | null {
   }
   return knownCompletionAt(agent);
 }
+/** Whether the row offers 稍后处理: every 待我处理 kind except an unseen stop — 知道了 is that one's way out, a snooze cannot put off a limit/stop (P3-1). */
+export function snoozeAvailable(agent: AgentRecord): boolean {
+  if (agent.archivedAt || stopUnseen(agent)) return false;
+  return snoozeToken(agent) !== null;
+}
 /** Snoozing affects only one completion token; it never changes native read state. */
 export function isCompletionSnoozed(agent: AgentRecord, snoozes: readonly CompletionSnooze[], now = Date.now()): boolean {
   return activeSnoozeUntil(agent, snoozes, now) !== null;
 }
-/** The `until` of the snooze holding this completion now, or null: the row's countdown runs to it. */
+/** The `until` of the snooze holding this token now, or null: the row's countdown runs to it. Tokens are opaque strings (completion stamps and `perm:`/`issue:` keys), compared as strings. */
 export function activeSnoozeUntil(agent: AgentRecord, snoozes: readonly CompletionSnooze[], now = Date.now()): string | null {
-  const completionAt = snoozeToken(agent);
-  if (!completionAt) return null;
-  const token = Date.parse(completionAt);
-  return snoozes.find(snooze => snooze.agentId === agent.id && Date.parse(snooze.completionAt) === token && Date.parse(snooze.until) > now)?.until ?? null;
+  const token = snoozeToken(agent);
+  if (!token) return null;
+  return snoozes.find(snooze => snooze.agentId === agent.id && snooze.completionAt === token && Date.parse(snooze.until) > now)?.until ?? null;
 }
 /** The earliest instant after `now` at which one snooze stops applying; Infinity if none. */
 export function nextSnoozeExpiry(snoozes: readonly CompletionSnooze[], now: number): number {

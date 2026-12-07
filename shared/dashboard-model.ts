@@ -86,7 +86,9 @@ export interface AttentionOptions {
 /** A reminder can be muted; it must never file the session in the human Read lane. */
 export function needsAttention(agent: AgentRecord, snoozed = false, options: AttentionOptions = {}): boolean {
   if (workflowLane(agent) !== "needsMe") return false;
-  if (agent.pendingPermissionCount || agent.status === "waiting" || agent.issue || agent.status === "error" || stopShown(agent)) return true;
+  // A snooze defers any 待我处理 kind for its span — approval, issue and unread result alike; an unseen stop is never
+  // snoozeable (知道了 is its way out), so it still counts through.
+  if (agent.pendingPermissionCount || agent.status === "waiting" || agent.issue || agent.status === "error" || stopShown(agent)) return !snoozed;
   return !snoozed && (!agent.parentAgentId || options.childCompletions === true);
 }
 
@@ -122,8 +124,8 @@ export function groupDashboardRows(rows: readonly DashboardRow[], attention: (ag
   return [...sections.values()].filter(section => section.rows.length > 0);
 }
 
-/** Board geometry (方案 A 审美定稿): two equal columns, 320–360 px each, 8 px apart, 12 px inset at both sides. */
-export const SESSION_COLUMN = { min: 320, max: 360, gap: 8, inset: 12 } as const;
+/** Board geometry (方案 A 审美定稿): two equal columns, 320–360 px each, 8 px apart, 12 px inset at both sides; a folded lane holds this wide a strip. */
+export const SESSION_COLUMN = { min: 320, max: 360, gap: 8, inset: 12, collapsed: 40 } as const;
 /** The desktop keeps about this much for the detail half; any extra width goes there too. */
 export const DETAIL_RESERVE = 400;
 /** 最近 folds at the tail of 需要处理 and shows at most this many top-level threads. */
@@ -137,13 +139,23 @@ export function sessionColumnsLayout(options: { archiveMode?: boolean; compact?:
   return !options.archiveMode && !options.compact && options.view !== "list" && options.sort !== "recent";
 }
 
-/** Session board width: the surface beside the reserved detail half, capped so no column exceeds 360 px. */
-export function columnsBoardWidth(surfaceWidth: number, columnCount = 2): number {
-  const board = (width: number) => columnCount * width + (columnCount - 1) * SESSION_COLUMN.gap + 2 * SESSION_COLUMN.inset;
-  // Before the first layout measurement, show the columns at their minimum.
-  if (!Number.isFinite(surfaceWidth) || surfaceWidth <= 0) return board(SESSION_COLUMN.min);
-  // Below the one-column threshold a column keeps its 320 px and the board scrolls sideways instead of shrinking it.
-  return Math.max(SESSION_COLUMN.min + 2 * SESSION_COLUMN.inset, Math.min(surfaceWidth - DETAIL_RESERVE, board(SESSION_COLUMN.max)));
+/** One standing lane's width — fold-independent by design: 折叠一条泳道时邻列保持原宽（ freed width flows to the detail half instead）. */
+export function laneWidth(surfaceWidth: number, columnCount: number): number {
+  const board = !Number.isFinite(surfaceWidth) || surfaceWidth <= 0
+    ? columnCount * SESSION_COLUMN.min + (columnCount - 1) * SESSION_COLUMN.gap + 2 * SESSION_COLUMN.inset
+    : Math.max(SESSION_COLUMN.min + 2 * SESSION_COLUMN.inset, Math.min(surfaceWidth - DETAIL_RESERVE, columnCount * SESSION_COLUMN.max + (columnCount - 1) * SESSION_COLUMN.gap + 2 * SESSION_COLUMN.inset));
+  const inner = Math.max(0, board - 2 * SESSION_COLUMN.inset);
+  // Below the all-columns threshold a column keeps its 320 px and the board scrolls sideways instead of shrinking it.
+  return inner >= columnCount * SESSION_COLUMN.min + (columnCount - 1) * SESSION_COLUMN.gap
+    ? Math.floor((inner - (columnCount - 1) * SESSION_COLUMN.gap) / columnCount)
+    : SESSION_COLUMN.min;
+}
+
+/** Session board width: standing lanes at `laneWidth` (never resized by a fold) + folded lanes as 40 px strips; the freed width goes to the detail half. */
+export function columnsBoardWidth(surfaceWidth: number, columnCount = 2, foldedCount = 0): number {
+  const lane = laneWidth(surfaceWidth, columnCount);
+  return (columnCount - foldedCount) * lane + foldedCount * SESSION_COLUMN.collapsed
+    + (columnCount - 1) * SESSION_COLUMN.gap + 2 * SESSION_COLUMN.inset;
 }
 
 /** Standing columns once all fit at ≥ 320 px each; below that the board scrolls sideways with columns held at 320 px. */

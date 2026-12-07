@@ -43,6 +43,10 @@ export const phaseOrder: readonly Phase[] = ["running", "looping", "stuck", "sta
 export const activePhases: ReadonlySet<Phase> = new Set(["approval", "question", "plan", "error", "quota", "silent", "unfinished", "looping", "stuck", "running", "starting", "unread", "idle"]);
 /** Loud phases: a solid pill and a tinted row. */
 export const loudPhases: ReadonlySet<Phase> = new Set(["approval", "question", "plan", "error", "quota", "unread", "looping"]);
+/** Phases where archiving is allowed: the turn is over and nothing is being waited on. Dead ends (报错/配额/空轮次/未完成)
+ * and unviewed results are in too — the hover 归档 receipts first (markReadCore), then archives, so nothing is swallowed.
+ * Live ones (running/starting/approval/question/plan/idle/looping/stuck) stay excluded. */
+export const archivePhases: ReadonlySet<Phase> = new Set(["done", "quiet", "canceled", "closed", "snoozed", "unread", "error", "quota", "silent", "unfinished"]);
 
 /** A session's phase (shared/attention.ts `sessionPhase`: the rules 待我处理 and the sidebar badge use). */
 export function phaseOf(agent: AgentRecord, snoozed = false): Phase {
