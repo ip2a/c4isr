@@ -2,7 +2,7 @@ import { joinList } from "../shared/i18n";
 import { currentLanguage } from "../shared/i18n";
 import { HABITS_DEFAULTS, habitsSettings } from "../shared/habits";
 import { t } from "../shared/text";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { Pressable, Text, View } from "react-native";
 import { usePaseo, useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { Icon, ScrollView, copyText, useToast } from "@getpaseo/plugin/client/react-native";
@@ -60,15 +60,21 @@ interface AgentDetailProps { hostId: string; agent: AgentRecord;
   /** Opens 定时运行 on this Agent's schedule (and run). */ onOpenSchedules?: (focus: ScheduleFocus) => void;
   /** A reply was sent from this detail (free text or quick reply): the board advances selection to the next card. */ onReplied?: () => void;
   /** Heartbeats that wake this Agent (opus-B8). */ heartbeats?: readonly HeartbeatSummary[];
-  /** Extra menu entries from the host view, e.g. 在C4ISR中查看 in the panel. */ extraActions?: readonly MenuAction[] }
+  /** Extra menu entries from the host view, e.g. 在C4ISR中查看 in the panel. */ extraActions?: readonly MenuAction[];
+  /** 键盘打开操作面板（看板详情聚焦态的第二次 Enter）：ref 暴露一个 openMenu()。 */
+  ref?: Ref<AgentDetailHandle>;
+  /** 键盘操作面板开合：看板把它并进 selectionRef.open，面板开着时 ↑↓/Enter 归面板。 */
+  onActionsMenuOpenChange?: (open: boolean) => void }
 // Each tab has its own colour, so the section you are in reads at a glance.
 const tabs = [{ value: "result", get label() { return t("coreAgentDetail.result"); }, icon: "FileCheck", tone: "green" }, { value: "digest", get label() { return t("coreAgentDetail.recap"); }, icon: "ChartGantt", tone: "fuchsia" }, { value: "timeline", get label() { return t("coreAgentDetail.timeline"); }, icon: "ListTree", tone: "blue" }, { value: "children", get label() { return t("coreAgentDetail.subtasks"); }, icon: "Workflow", tone: "violet" },
   { value: "diagnostics", get label() { return t("coreAgentDetail.diagnostics"); }, icon: "Stethoscope", tone: "orange" }, { value: "insights", get label() { return t("coreAgentDetail.analysis"); }, icon: "Sparkles", tone: "pink" }] as const;
 type DetailTab = typeof tabs[number]["value"];
 type Action = { key: string; label: string; icon: string; onPress: () => void; busy?: boolean; disabled?: boolean };
+/** 看板键盘流调进来的 imperative 接口：在详情上打开纯操作面板（= 右键菜单同款 actions）。 */
+export type AgentDetailHandle = { openActionsMenu(): void };
 const localTime = (value: string | null) => value ? new Date(value).toLocaleString(currentLanguage(), { hour12: false }) : t("coreAgentDetail.notReported");
 
-export function AgentDetail({ hostId, agent, agents, theme, compact, navigation, onSelectAgent, onClose, telemetry, onReadNext, onSnooze, queue, initialEvidenceRef, onOpenSchedules, onReplied, heartbeats, extraActions = [] }: AgentDetailProps) {
+export function AgentDetail({ hostId, agent, agents, theme, compact, navigation, onSelectAgent, onClose, telemetry, onReadNext, onSnooze, queue, initialEvidenceRef, onOpenSchedules, onReplied, heartbeats, extraActions = [], ref, onActionsMenuOpenChange }: AgentDetailProps) {
   const { colors } = theme;
   const toast = useToast();
   const inset = compact ? space.lg : space.xl;
@@ -217,8 +223,16 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
   // A right click anywhere on the detail opens the 更多操作 actions at the pointer (web; the browser's menu stays shut).
   // A callback ref: the container remounts with agent and tab changes, and each mount must rebind.
   const [ctxAt, setCtxAt] = useState<WindowPoint | null>(null);
+  // 键盘打开的面板没有指针坐标：锚在详情右上角（关闭按钮下方），复用同一个 ContextMenu（↑↓/Enter/Esc 导航）。
+  const [kbMenu, setKbMenu] = useState(false);
   const unbindHeader = useRef<(() => void) | null>(null);
   const bindHeader = useCallback((node: unknown) => { unbindHeader.current?.(); unbindHeader.current = bindContextMenu(node, setCtxAt); }, []);
+  // 看板 Enter 进详情聚焦后第二次 Enter 在这里落地；面板开着时重复调用是幂等的（state 已 true）。
+  useImperativeHandle(ref, () => ({ openActionsMenu: () => setKbMenu(true) }), []);
+  const menuOpenRef = useRef(onActionsMenuOpenChange);
+  menuOpenRef.current = onActionsMenuOpenChange;
+  // 开合都通知看板：开着时看板的 ↑↓/Enter 让路（同一个键盘域，面板优先）。
+  useEffect(() => { menuOpenRef.current?.(kbMenu); return () => menuOpenRef.current?.(false); }, [kbMenu]);
   const openEvidence = (ref: string) => { setFocusRef(ref); setTab("timeline"); };
   const permissions = permissionRequests(pendingDetails.data?.agent ?? timeline.snapshot);
   const pending = agent.pendingPermissionCount;
@@ -345,12 +359,21 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
     </ScrollView>;
   const actionMenu = <ActionMenu theme={theme} title={t("coreAgentDetail.moreActions")} open={menuOpen} onClose={() => setMenuOpen(false)} actions={menu} />;
   const contextMenu = ctxAt ? <ContextMenu theme={theme} point={ctxAt} onClose={() => setCtxAt(null)} actions={menu} /> : null;
+  // 键盘操作面板：锚在视口右上角（详情栏一侧），首行高亮。内容是详情头那组操作按钮（ordered：
+  // 打开会话/回执/移入暂存箱/标为未读/稍后处理/归档），不是「更多操作」的杂项。point 必须钉住
+  // （useMemo）：ContextMenu 的 openPointLayer effect 依赖 point 引用，每次渲染新建对象会重跑并主动关面板。
+  const kbPoint = useMemo(() => {
+    const view = (globalThis as { window?: { innerWidth: number } }).window;
+    return { x: Math.max(12, (view?.innerWidth ?? 1024) - 264), y: 64 };
+  }, []);
+  const kbMenuView = kbMenu ? <ContextMenu theme={theme} point={kbPoint} initialIndex={0} onClose={() => setKbMenu(false)} actions={ordered} /> : null;
   const renameSheet = rename.sheet(theme);
   if (!compact) return <View ref={bindHeader} testID="agent-detail" style={{ flex: 1, minHeight: 0 }}>
     <View style={{ paddingHorizontal: inset, paddingTop: space.lg - 2, gap: space.md }}>{header}{tabBar}</View>
     {body}
     {actionMenu}
     {contextMenu}
+    {kbMenuView}
     {renameSheet}
     {workflow.tagSheet(theme)}
   </View>;
@@ -368,6 +391,7 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
     })}</BottomBar> : null}
     {actionMenu}
     {contextMenu}
+    {kbMenuView}
     {renameSheet}
     {workflow.tagSheet(theme)}
   </View>;

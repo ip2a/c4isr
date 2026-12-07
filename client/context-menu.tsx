@@ -11,38 +11,71 @@ import { fontSize, hairline, radius, space, type MenuAction, toneColor } from ".
 type WebDocument = { addEventListener(type: "keydown", listener: (event: WebKeyEvent) => void, options?: { capture?: boolean }): void; removeEventListener(type: "keydown", listener: (event: WebKeyEvent) => void, options?: { capture?: boolean }): void };
 type WebKeyEvent = { key?: string; isComposing?: boolean; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean; defaultPrevented?: boolean; target?: { tagName?: string } | null; preventDefault?(): void; stopImmediatePropagation?(): void };
 
-export function ContextMenu({ theme, point, onClose, actions }: { theme: PluginTheme; point: WindowPoint; onClose: () => void; actions: readonly MenuAction[] }) {
+export function ContextMenu({ theme, point, onClose, actions, initialIndex = -1 }: { theme: PluginTheme; point: WindowPoint; onClose: () => void; actions: readonly MenuAction[]; /** 键盘打开时先高亮这一行（-1 = 不高亮，纯指针菜单）。 */ initialIndex?: number }) {
   const { colors } = theme;
   const anchor = useRef<View>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  // 键盘导航：↑↓ 移动高亮行，Enter 执行高亮行。菜单每次打开都重新挂载（调用点都是 `point && <ContextMenu>`），
+  // 所以这里用 initialIndex 作初值不会跨次残留；禁用的行跳过。
+  const [selected, setSelected] = useState(initialIndex);
+  const activeIndex = selected < 0 ? -1 : actions[selected] && !actions[selected].disabled ? selected : actions.findIndex(action => !action.disabled);
   const { width: winW, height: winH } = useWindowDimensions();
   // Re-run per open: each right click makes a fresh point object, so a menu dismissed by the
   // browser (Escape/light-dismiss) reopens even at the same coordinates.
   useLayoutEffect(() => openPointLayer(anchor.current, point, () => closeRef.current()), [point]);
-  // Menu-row shortcuts (Enter opens, letters fire their row) while the menu is open. Bound at the
-  // capture phase: the reply box holds resident focus and RN-web TextInput stops propagation at the
-  // element level, so the bubble-phase document listener never saw those keys — letters fired the
-  // menu instead of landing in the box behind it. Escape stays the Popover's own close.
+  // Menu-row shortcuts (↑↓ 移动高亮, Enter opens/执行高亮行, letters fire their row) while the menu is
+  // open. Bound at the capture phase: the reply box holds resident focus and RN-web TextInput stops
+  // propagation at the element level, so the bubble-phase document listener never saw those keys —
+  // letters fired the menu instead of landing in the box behind it. Escape stays the Popover's own close.
   useEffect(() => {
     const document = (globalThis as { document?: WebDocument }).document;
     if (!document) return;
+    const run = (action: MenuAction) => { closeRef.current(); action.onPress(); };
     const onKey = (event: WebKeyEvent) => {
       if (event.defaultPrevented || event.isComposing) return;
       // 修饰键组合（Cmd+R 刷新等）是浏览器/宿主的，不是菜单单键。
       if (event.metaKey || event.ctrlKey || event.altKey) return;
-      const pressed = event.key === "Enter" ? "Enter" : event.key?.length === 1 ? event.key.toLowerCase() : null;
+      const key = event.key;
+      // Esc 关面板。popover="manual" 不会被浏览器自动关，必须自己处理——否则详情聚焦态的 Esc
+      // 守卫（让路给面板）会把 Esc 彻底吞掉。面板先关，下一次 Esc 才落回看板/详情环。
+      if (key === "Escape") {
+        event.preventDefault?.();
+        event.stopImmediatePropagation?.();
+        closeRef.current();
+        return;
+      }
+      // ↑↓ 在可用行之间移动高亮；首尾不循环（与看板方向键一致）。
+      if (key === "ArrowUp" || key === "ArrowDown") {
+        const enabled = actions.map((action, index) => action.disabled ? -1 : index).filter(index => index >= 0);
+        if (!enabled.length) return;
+        const at = activeIndex < 0 ? -1 : enabled.indexOf(activeIndex);
+        const next = key === "ArrowDown" ? (at < 0 ? enabled[0] : enabled[Math.min(at + 1, enabled.length - 1)]) : (at <= 0 ? enabled[0] : enabled[at - 1]);
+        event.preventDefault?.();
+        event.stopImmediatePropagation?.();
+        setSelected(next);
+        return;
+      }
+      // Enter 执行高亮行；没有高亮时（指针打开的菜单）沿用旧语义：找带 Enter 的行。
+      if (key === "Enter") {
+        const action = activeIndex >= 0 ? actions[activeIndex] : actions.find(candidate => candidate.shortcut === "Enter" && !candidate.disabled);
+        if (!action || action.disabled) return;
+        event.preventDefault?.();
+        event.stopImmediatePropagation?.();
+        run(action);
+        return;
+      }
+      const pressed = key?.length === 1 ? key.toLowerCase() : null;
       const hit = pressed ? actions.find(action => action.shortcut === pressed && !action.disabled) : null;
       if (!hit) return;
       event.preventDefault?.();
       event.stopImmediatePropagation?.();
-      closeRef.current();
-      hit.onPress();
+      run(hit);
     };
     document.addEventListener("keydown", onKey, { capture: true });
     return () => document.removeEventListener("keydown", onKey, { capture: true });
-  }, [actions]);
+  }, [actions, activeIndex]);
   const onLayout = (event: LayoutChangeEvent) => setSize({ w: event.nativeEvent.layout.width, h: event.nativeEvent.layout.height });
   // Flip left/up when the menu would leave the window (reference menu-model's edge rule, simplified to one menu).
   const edge = space.md;
@@ -54,12 +87,15 @@ export function ContextMenu({ theme, point, onClose, actions }: { theme: PluginT
       borderRadius: radius.lg, borderWidth: hairline, borderColor: colors.border, backgroundColor: colors.surface0,
       shadowColor: "#000", shadowOpacity: 0.18, shadowRadius: 16, shadowOffset: { width: 0, height: 6 },
     }}>
-      {actions.map(action => {
+      {actions.map((action, index) => {
         const color = action.tone === "danger" ? toneColor(theme, "danger") : colors.foreground;
         const hovered = (state: unknown) => (state as { pressed?: boolean; hovered?: boolean }).hovered || (state as { pressed?: boolean }).pressed;
-        return <Pressable key={action.key} accessibilityRole="button" accessibilityLabel={action.label} accessibilityState={{ disabled: !!action.disabled }} disabled={action.disabled}
+        const active = index === activeIndex;
+        return <Pressable key={action.key} accessibilityRole="button" accessibilityLabel={action.label} accessibilityState={{ disabled: !!action.disabled, selected: active }} disabled={action.disabled}
           onPress={() => { onClose(); action.onPress(); }}
-          style={state => ({ flexDirection: "row", alignItems: "center", gap: space.md, minHeight: 40, paddingHorizontal: space.md, borderRadius: radius.md, backgroundColor: hovered(state) ? colors.surface1 : "transparent", opacity: action.disabled ? 0.45 : 1 })}>
+          // 指针移到哪行，高亮就跟到哪行（键盘和指针共用同一个选中态）。
+          onHoverIn={() => setSelected(index)}
+          style={state => ({ flexDirection: "row", alignItems: "center", gap: space.md, minHeight: 40, paddingHorizontal: space.md, borderRadius: radius.md, backgroundColor: active || hovered(state) ? colors.surface1 : "transparent", opacity: action.disabled ? 0.45 : 1 })}>
           {action.icon ? <Icon name={action.icon} size={16} color={action.tone && action.tone !== "neutral" ? toneColor(theme, action.tone, "mark") : colors.foregroundMuted} /> : null}
           <View style={{ flex: 1, gap: 2 }}>
             <Text style={{ color, fontSize: fontSize.body }}>{action.label}</Text>

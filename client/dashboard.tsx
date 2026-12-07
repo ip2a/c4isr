@@ -34,7 +34,7 @@ import { useQuota } from "./use-quota";
 import { QuotaChip } from "./quota-card";
 import { HomeWidgetPanel, normalizeHomeWidgets, type HomeWidgetContext } from "./home-widgets";
 import { recapsQueryKey, useRecaps } from "./use-recaps";
-import { AgentDetail } from "./agent-detail";
+import { AgentDetail, type AgentDetailHandle } from "./agent-detail";
 import { AnalyticsDashboard } from "./analytics-dashboard";
 import { InsightsHub } from "./insights";
 import { SettingsPage } from "./settings-page";
@@ -525,6 +525,9 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   };
   // 双击空格打开会话（焦点卡的「打开会话」，跟随新标签页配置）：打开逻辑与卡片菜单同款，经 ref 进 key handler。
   const openFocusedRef = useRef<(id: string) => void>(() => {});
+  // 详情键盘操作面板（详情聚焦态第二次 Enter 调出）：ref 进 key handler 触发；开合态挡看板自己的键。
+  const detailHandleRef = useRef<AgentDetailHandle>(null);
+  const actionsMenuOpenRef = useRef(false);
   openFocusedRef.current = (id: string) => {
     if (habits.openInNewTab && openAgentInNewTab(id)) return;
     if (!navigation?.openAgent) { selectRow(id); return; }
@@ -548,6 +551,10 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       if ((event.metaKey || event.ctrlKey || event.altKey) && !isOpen && !jumpAll) return;
       if (event.defaultPrevented || event.isComposing) return;
       const step = jumpAll ? (event.key === "Home" ? "first" : "last") : dir;
+      // 详情键盘操作面板开着：↑↓/Enter 全归面板（ContextMenu 的捕获监听后注册后执行，这里必须
+      // 无拦截早退——stopImmediatePropagation 会把键吞掉，面板就死了）。Esc 不在这里退：面板自己的
+      // Popover 关闭先发生，关闭回调把本 ref 置 false，下一次 Esc 才退详情聚焦环。
+      if (actionsMenuOpenRef.current && event.key !== "Escape") return;
       const now = selectionRef.current;
       if (!now.sessions || now.open) return; // 筛选/菜单弹着时键盘归它们
       // 宿主 Modal（改名/定时发送/tag 编辑，kit Sheet → 宿主 role=dialog）开着时键盘全归它——
@@ -563,7 +570,8 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
         advanceRef.current = snapshot.ids[snapshot.ids.indexOf(now.id ?? "") + 1] ?? null;
       }
       // 详情聚焦环开着时 Esc 先退环（回到看板导航态），之后才是原有档位：退输入 → 关抽屉。
-      if (event.key === "Escape" && detailNavRef.current) {
+      // 操作面板开着时它排在前面：这次 Esc 只关面板（Popover 原生关闭），不在这里退环。
+      if (event.key === "Escape" && detailNavRef.current && !actionsMenuOpenRef.current) {
         event.preventDefault();
         event.stopImmediatePropagation();
         detailNavRef.current = false; setDetailNav(false);
@@ -606,14 +614,16 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       }
       const replyText = active?.value ?? "";
       // 卡片上的第一次 Enter：聚焦右侧详情（聚焦环可见）；打字后 Enter 是发送，归 inline-reply 的 onKeyPress。
+      // 详情聚焦态的第二次 Enter：调出详情的纯操作面板（↑↓ 选择、Enter 执行、Esc 关面板）。
       if (event.key === "Enter") {
         if (!now.id || (inReply && replyText !== "")) return;
         event.preventDefault();
         event.stopImmediatePropagation();
-        detailNavRef.current = true; setDetailNav(true);
+        if (detailNavRef.current) detailHandleRef.current?.openActionsMenu();
+        else { detailNavRef.current = true; setDetailNav(true); }
         return;
       }
-      if (!step || (inReply && replyText !== "")) return;
+      if (!step || (inReply && replyText !== "") || actionsMenuOpenRef.current) return;
       event.preventDefault();
       event.stopImmediatePropagation(); // 不让 RN-web 的元素层收到（它会吞传播）
       if (detailNavRef.current) {
@@ -773,7 +783,9 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     }
   };
   const agentDetail = selected
-    ? <AgentDetail key={`${host.id}:${selected.id}`} hostId={host.id} heartbeats={heartbeats.data?.byAgent.get(selected.id)} agent={selected} agents={loadedAgents} theme={theme} compact={compact} navigation={navigation} onSelectAgent={selectAgent} onClose={detailClosed} telemetry={telemetry}
+    ? <AgentDetail key={`${host.id}:${selected.id}`} ref={detailHandleRef} hostId={host.id} heartbeats={heartbeats.data?.byAgent.get(selected.id)} agent={selected} agents={loadedAgents} theme={theme} compact={compact} navigation={navigation} onSelectAgent={selectAgent} onClose={detailClosed} telemetry={telemetry}
+      // 键盘操作面板开着时，看板的 ↑↓/Enter 让路（详情页自己处理导航）。
+      onActionsMenuOpenChange={open => { actionsMenuOpenRef.current = open; }}
       // 继续处理：详情里回复发出后，选区落到发送前的下一张卡（Enter 按下时已记下，见 advanceRef）。
       // 发送失败时不清空，下一张卡选中后由 selectedId effect 归零。环随 selectedId 变化自动退出。
       onReplied={() => {
@@ -924,6 +936,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
         {([
           ["↑ ↓ ← →", "coreDashboard.shortcutMove"],
           ["Enter", "coreDashboard.shortcutOpen"],
+          ["Enter ×2", "coreDashboard.shortcutActionsMenu"],
           ["Esc ×2", "coreDashboard.shortcutClose"],
           ["Home / End", "coreDashboard.shortcutJumpColumn"],
           ["Ctrl/⌘ + Home / End", "coreDashboard.shortcutJumpBoard"],

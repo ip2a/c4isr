@@ -590,6 +590,7 @@
     "keyboardShortcuts": "键盘快捷键",
     "shortcutMove": "在卡片之间移动焦点",
     "shortcutOpen": "打开选中的会话（进入详情聚焦）",
+    "shortcutActionsMenu": "详情聚焦时再按：调出操作面板（↑↓ 选择、Enter 执行、Esc 关闭）",
     "shortcutClose": "先回到看板；再按一次关闭抽屉",
     "shortcutJumpColumn": "当前列的第一张 / 最后一张",
     "shortcutJumpBoard": "看板的第一张 / 最后一张",

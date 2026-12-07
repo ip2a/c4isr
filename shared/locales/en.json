@@ -641,6 +641,7 @@
     "keyboardShortcuts": "Keyboard shortcuts",
     "shortcutMove": "Move focus between cards",
     "shortcutOpen": "Open the focused session (enter detail focus)",
+    "shortcutActionsMenu": "Press again in detail focus: open the actions panel (↑↓ select, Enter run, Esc close)",
     "shortcutClose": "Back to the board first; press again to close the drawer",
     "shortcutJumpColumn": "First / last card of the current column",
     "shortcutJumpBoard": "First / last card of the board",
