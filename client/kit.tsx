@@ -53,6 +53,13 @@ export function contrast(a: string, b: string): number {
   return x === null || y === null ? 21 : (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 }
 export const isDarkTheme = (theme: PluginTheme) => contrast(theme.colors.surface0, "#ffffff") > contrast(theme.colors.surface0, "#000000");
+/** Mix two `#rgb`/`#rrggbb` colors (泳道面板/边框热色都是 base 向 foreground 调一档)。 */
+export function mixHex(a: string, b: string, amount: number): string {
+  const parse = (hex: string) => { const raw = hex.replace(/^#/, ""); const full = raw.length === 3 ? raw.split("").map(c => c + c).join("") : raw; return [0, 2, 4].map(i => parseInt(full.slice(i, i + 2), 16)); };
+  const from = parse(a), to = parse(b);
+  const channel = (index: number) => Math.round(from[index]! + (to[index]! - from[index]!) * amount).toString(16).padStart(2, "0");
+  return `#${channel(0)}${channel(1)}${channel(2)}`;
+}
 /** `#rrggbb` + alpha → `#rrggbbaa`; other formats are returned unchanged. */
 export function withAlpha(color: string, alpha: number): string {
   return /^#[0-9a-f]{6}$/i.test(color) ? `${color}${Math.round(Math.min(1, Math.max(0, alpha)) * 255).toString(16).padStart(2, "0")}` : color;
