@@ -158,6 +158,11 @@ export function createTitleGenerator(options: { readSettings: () => Promise<Titl
     return jobs.get(keyOf(mode, agentId))?.state ?? { state: "idle" };
   }
 
+  /** apply 模式正在起名的 agent ids：卡片标题旁的转圈数据源（preview 是对话框内的私事，不上板）。 */
+  function runningIds(): string[] {
+    return [...jobs].filter(([key, job]) => key.startsWith("apply:") && job.state.state === "running").map(([key]) => key.slice(6));
+  }
+
   /** 「新任务自动起名」: once per agent per process, never for helper/insight agents, applied only from a placeholder title. */
   async function afterTurnStart(paseo: PaseoApi, agent: { id: string }): Promise<void> {
     const settings = await readSettings();
@@ -169,7 +174,7 @@ export function createTitleGenerator(options: { readSettings: () => Promise<Titl
     start(paseo, agent.id, "apply");
   }
 
-  return { start, statusOf, afterTurnStart, dispose: () => { for (const job of jobs.values()) job.controller.abort(); } };
+  return { start, statusOf, runningIds, afterTurnStart, dispose: () => { for (const job of jobs.values()) job.controller.abort(); } };
 }
 
 export function registerTitleGeneration(server: PluginServerContext): () => Promise<void> {
@@ -178,7 +183,11 @@ export function registerTitleGeneration(server: PluginServerContext): () => Prom
     const state = await settingsStore.read().catch(() => null);
     return state?.status === "ready" ? state.values : TITLE_GENERATION_DEFAULTS;
   } });
-  server.handle(titleUpdateRpc, ({ agentId, action, mode, manual }, { paseo }) => action === "start" ? generator.start(paseo, agentId, mode, manual) : generator.statusOf(mode, agentId));
+  server.handle(titleUpdateRpc, ({ agentId, action, mode, manual }, { paseo }) => {
+    if (action === "list") return { state: "jobs" as const, ids: generator.runningIds() };
+    if (!agentId) return { state: "idle" as const };
+    return action === "start" ? generator.start(paseo, agentId, mode, manual) : generator.statusOf(mode, agentId);
+  });
   const removers = [server.on("agent.turn_started", ({ agent }, { paseo }) => generator.afterTurnStart(paseo, agent))];
   return async () => { removers.forEach(remove => remove()); generator.dispose(); };
 }

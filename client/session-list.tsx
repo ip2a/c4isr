@@ -14,6 +14,7 @@ import { useInvalidateAttention } from "./attention-context";
 import { useWorkflowAction } from "./use-workflow-action";
 import { WorkflowTagChips } from "./workflow-tags";
 import { bindContextMenu, openAgentInNewTab, type WindowPoint } from "./web";
+import { useTitleGenerating } from "./title-update";
 import { recapLook, type RecapView } from "../shared/recap";
 import { RecapLine } from "./recap";
 import { useCardMotion } from "./lane-motion";
@@ -180,6 +181,7 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
     || !!(fields?.delegated !== false && delegatedFrom !== null);
   const settled = phase === "closed" || phase === "canceled" || phase === "snoozed";
   const sessionTitle = agent.title || t("secondarySessionList.unnamedAgent");
+  const generatingTitle = useTitleGenerating(agent.id);
   const workspace = agent.workspaceName && agent.workspaceName !== agent.projectName ? agent.workspaceName : null;
   const pathParts = depth === 0 ? [agent.projectName, workspace].filter((part): part is string => !!part) : [];
   // Light: white card on the lane panel. Dark: raised surface2 card on the surface1 panel (Linear 卡片界线).
@@ -288,7 +290,10 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
           {fields?.path !== false && pathParts.length ? <Text numberOfLines={1} style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, lineHeight: 17, fontWeight: "400" }}>
             {pathParts.map((part, index) => <Text key={`${part}:${index}`} style={index === 0 ? { color: hueColor(theme, "blue", "text") } : { color: hueColor(theme, "orange", "text") }}>{index ? " > " : ""}{part}</Text>)}
           </Text> : null}
-          <Text numberOfLines={2} style={{ color: settled ? colors.foregroundMuted : colors.foreground, fontSize: fontSize.body, lineHeight: 20, fontWeight: active ? "600" : "500" }}>{sessionTitle}</Text>
+          <View style={{ flexDirection: "row", alignItems: "flex-start", gap: space.xxs + 1 }}>
+            <Text numberOfLines={2} style={{ flexShrink: 1, color: settled ? colors.foregroundMuted : colors.foreground, fontSize: fontSize.body, lineHeight: 20, fontWeight: active ? "600" : "500" }}>{sessionTitle}</Text>
+            {generatingTitle ? <View style={{ paddingTop: 5 }}><Spinner size={10} color={hueColor(theme, "run")} /></View> : null}
+          </View>
           <View accessibilityLabel={readLabel(agent)} style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: space.xxs + 1 }}>
             <Pop count={changes} size={10}><StatusGlyph theme={theme} phase={phase} size={10} /></Pop>
             {caption}

@@ -43,8 +43,12 @@ export type TitleUpdateState = z.output<typeof titleUpdateStateSchema>;
 
 /** Jobs outlive the menu and fit the host's 30-second RPC limit: `start` returns at once, `status` polls.
  *  `manual` marks a user-initiated job: apply mode's placeholder guard only protects the auto path. */
+/** 「正在起名」总表：卡片标题旁的转圈靠它，连自动任务（server 自启、无人 start 轮询）也能被看见。 */
+export const titleJobsSchema = z.object({ state: z.literal("jobs"), ids: z.array(z.string()) });
+export type TitleJobsState = z.output<typeof titleJobsSchema>;
+
 export const titleUpdateRpc = defineRpc({
   name: "observatory.title.update",
-  input: z.object({ agentId: z.string().min(1).max(256), action: z.enum(["start", "status"]), mode: z.enum(["apply", "preview"]).default("apply"), manual: z.boolean().default(false) }),
-  output: titleUpdateStateSchema,
+  input: z.object({ agentId: z.string().min(1).max(256).optional(), action: z.enum(["start", "status", "list"]), mode: z.enum(["apply", "preview"]).default("apply"), manual: z.boolean().default(false) }),
+  output: z.union([titleUpdateStateSchema, titleJobsSchema]),
 });

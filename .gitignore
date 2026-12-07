@@ -30,3 +30,7 @@ node_modules/
 *.log
 .DS_Store
 local/
+
+# 内嵌仓库：add -A 会把它们当 gitlink 提进来（LESSONS 2026-12-01）
+.claude/worktrees/
+参考项目/
