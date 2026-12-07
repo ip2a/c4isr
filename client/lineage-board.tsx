@@ -48,8 +48,8 @@ export function LineageBoard({ theme, agents, now, onSelectAgent, backfill, onRe
     {backfill?.unmatched.length ? <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, paddingHorizontal: space.md, paddingBottom: space.xs }}>
       {t("coreLineage.unmatched", { count: backfill.unmatched.length })}
     </Text> : null}
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1, alignItems: "flex-start" }}>
-      <ScrollView nestedScrollEnabled contentContainerStyle={{ padding: PAD }}>
+    <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ alignItems: "flex-start" }}>
+      <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator={false} contentContainerStyle={{ padding: PAD }}>
         <View style={{ position: "relative", width: Math.max(width, 1), height: Math.max(height, 1) }}>
           {graph.nodes.map(node => node.parent && node.kind ? <LineageEdge key={`edge:${node.agent.id}`} theme={theme} node={node} fork={fork} /> : null)}
           {graph.nodes.map(node => <LineageCard key={node.agent.id} theme={theme} node={node} now={now} fork={fork} onSelectAgent={onSelectAgent} />)}
