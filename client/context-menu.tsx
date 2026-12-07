@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View, useWindowDimensions, type LayoutChangeEvent } from "react-native";
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
@@ -11,7 +11,7 @@ import { fontSize, hairline, radius, space, type MenuAction, toneColor } from ".
 type WebDocument = { addEventListener(type: "keydown", listener: (event: WebKeyEvent) => void, options?: { capture?: boolean }): void; removeEventListener(type: "keydown", listener: (event: WebKeyEvent) => void, options?: { capture?: boolean }): void };
 type WebKeyEvent = { key?: string; isComposing?: boolean; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean; defaultPrevented?: boolean; target?: { tagName?: string } | null; preventDefault?(): void; stopImmediatePropagation?(): void };
 
-export function ContextMenu({ theme, point, centered = false, onClose, actions, initialIndex = -1 }: { theme: PluginTheme; point?: WindowPoint; /** 居中模态（键盘触发的面板没有指针坐标）替代指针锚定。 */ centered?: boolean; onClose: () => void; actions: readonly MenuAction[]; /** 键盘打开时先高亮这一行（-1 = 不高亮，纯指针菜单）。 */ initialIndex?: number }) {
+export function ContextMenu({ theme, point, centered, onClose, actions, initialIndex = -1 }: { theme: PluginTheme; point?: WindowPoint; /** 居中模态（键盘触发的面板没有指针坐标）：以这块视口矩形为中心，通常是会话详情容器。 */ centered?: { left: number; top: number; width: number; height: number }; onClose: () => void; actions: readonly MenuAction[]; /** 键盘打开时先高亮这一行（-1 = 不高亮，纯指针菜单）。 */ initialIndex?: number }) {
   const { colors } = theme;
   const anchor = useRef<View>(null);
   const closeRef = useRef(onClose);
@@ -22,8 +22,12 @@ export function ContextMenu({ theme, point, centered = false, onClose, actions, 
   const [selected, setSelected] = useState(initialIndex);
   const activeIndex = selected < 0 ? -1 : actions[selected] && !actions[selected].disabled ? selected : actions.findIndex(action => !action.disabled);
   const { width: winW, height: winH } = useWindowDimensions();
-  // 居中模态没有 point：用视口中心算一个（openPointLayer 只吃左上角坐标），布局照常走边缘翻转。
-  const effectivePoint = point ?? { x: Math.max(0, (winW - 320) / 2), y: Math.max(0, winH / 2 - (size?.h ?? 160) / 2) };
+  // 居中模态没有 point：在给定矩形（会话详情栏）里居中算左上角（openPointLayer 只吃左上角坐标），
+  // 布局照常走边缘翻转。size 未量出前先用估算高度，量出后再定位一次。必须 memo：effect 依赖引用。
+  const width = centered ? 320 : 248;
+  const effectivePoint = useMemo(() => point ?? (centered
+    ? { x: Math.max(8, centered.left + (centered.width - width) / 2), y: Math.max(8, centered.top + (centered.height - (size?.h ?? 160)) / 2) }
+    : { x: 0, y: 0 }), [point, centered, width, size?.h]);
   // Re-run per open: each right click makes a fresh point object, so a menu dismissed by the
   // browser (Escape/light-dismiss) reopens even at the same coordinates.
   useLayoutEffect(() => openPointLayer(anchor.current, effectivePoint, () => closeRef.current()), [effectivePoint]);
@@ -85,7 +89,7 @@ export function ContextMenu({ theme, point, centered = false, onClose, actions, 
   const top = size && effectivePoint.y + size.h + edge > winH && effectivePoint.y - size.h >= edge ? -size.h : 0;
   return <View ref={anchor} collapsable={false}>
     <View onLayout={onLayout} style={{
-      position: "absolute", left, top, width: centered ? 320 : 248, paddingVertical: space.xs,
+      position: "absolute", left, top, width, paddingVertical: space.xs,
       borderRadius: radius.lg, borderWidth: hairline, borderColor: colors.border, backgroundColor: colors.surface0,
       shadowColor: "#000", shadowOpacity: 0.18, shadowRadius: 16, shadowOffset: { width: 0, height: 6 },
     }}>

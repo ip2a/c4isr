@@ -223,12 +223,20 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
   // A right click anywhere on the detail opens the 更多操作 actions at the pointer (web; the browser's menu stays shut).
   // A callback ref: the container remounts with agent and tab changes, and each mount must rebind.
   const [ctxAt, setCtxAt] = useState<WindowPoint | null>(null);
-  // 键盘打开的面板没有指针坐标：锚在详情右上角（关闭按钮下方），复用同一个 ContextMenu（↑↓/Enter/Esc 导航）。
+  // 键盘打开的面板没有指针坐标：以会话详情容器为基准居中，复用同一个 ContextMenu（↑↓/Enter/Esc 导航）。
   const [kbMenu, setKbMenu] = useState(false);
+  const [kbRect, setKbRect] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  const headerNode = useRef<unknown>(null);
   const unbindHeader = useRef<(() => void) | null>(null);
-  const bindHeader = useCallback((node: unknown) => { unbindHeader.current?.(); unbindHeader.current = bindContextMenu(node, setCtxAt); }, []);
+  const bindHeader = useCallback((node: unknown) => { headerNode.current = node; unbindHeader.current?.(); unbindHeader.current = bindContextMenu(node, setCtxAt); }, []);
   // 看板 Enter 进详情聚焦后第二次 Enter 在这里落地；面板开着时重复调用是幂等的（state 已 true）。
-  useImperativeHandle(ref, () => ({ openActionsMenu: () => setKbMenu(true) }), []);
+  // 打开时现量详情容器的视口矩形：面板居中在详情栏里，而不是整个视口。
+  useImperativeHandle(ref, () => ({ openActionsMenu: () => {
+    const el = headerNode.current as unknown as { getBoundingClientRect?(): { left: number; top: number; width: number; height: number } } | null;
+    const rect = el?.getBoundingClientRect?.();
+    if (rect) setKbRect({ left: rect.left, top: rect.top, width: rect.width, height: rect.height });
+    setKbMenu(true);
+  } }), []);
   const menuOpenRef = useRef(onActionsMenuOpenChange);
   menuOpenRef.current = onActionsMenuOpenChange;
   // 开合都通知看板：开着时看板的 ↑↓/Enter 让路（同一个键盘域，面板优先）。
@@ -361,7 +369,7 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
   const contextMenu = ctxAt ? <ContextMenu theme={theme} point={ctxAt} onClose={() => setCtxAt(null)} actions={menu} /> : null;
   // 键盘操作面板：居中模态（无指针坐标），内容是详情头那组操作按钮（ordered：
   // 打开会话/回执/移入暂存箱/标为未读/稍后处理/归档），不是「更多操作」的杂项。
-  const kbMenuView = kbMenu ? <ContextMenu theme={theme} centered initialIndex={0} onClose={() => setKbMenu(false)} actions={ordered} /> : null;
+  const kbMenuView = kbMenu && kbRect ? <ContextMenu theme={theme} centered={kbRect} initialIndex={0} onClose={() => setKbMenu(false)} actions={ordered} /> : null;
   const renameSheet = rename.sheet(theme);
   if (!compact) return <View ref={bindHeader} testID="agent-detail" style={{ flex: 1, minHeight: 0 }}>
     <View style={{ paddingHorizontal: inset, paddingTop: space.lg - 2, gap: space.md }}>{header}{tabBar}</View>
