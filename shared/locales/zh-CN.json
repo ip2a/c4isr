@@ -595,6 +595,7 @@
     "shortcutJumpColumn": "当前列的第一张 / 最后一张",
     "shortcutJumpBoard": "看板的第一张 / 最后一张",
     "shortcutSearch": "聚焦搜索；搜索框里按 Esc 清空并回到看板",
+    "shortcutClearFilters": "清除看板筛选（搜索词、状态、待我处理、未读/已读等全部复位，不碰顶栏项目与时间）",
     "search": "搜索",
     "moreActions": "更多操作",
     "toggleSidebar": "折叠/展开侧边栏",

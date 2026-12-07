@@ -646,6 +646,7 @@
     "shortcutJumpColumn": "First / last card of the current column",
     "shortcutJumpBoard": "First / last card of the board",
     "shortcutSearch": "Focus search; Esc in the search box clears it and returns to the board",
+    "shortcutClearFilters": "Clear board filters (resets search, status, attention, unread/read, etc.; leaves toolbar project and time alone)",
     "search": "Search",
     "moreActions": "More actions",
     "toggleSidebar": "Toggle sidebar",
