@@ -73,8 +73,11 @@ export function defaultViewPreferences(key = "overview", habits?: { defaultRange
  * What a snooze is tied to (the 「稍后处理」 token). Every 待我处理 kind has one: the completion or the host's attention
  * stamp of the reply that asks you (opus-F1); the current permission set for 待审批/计划/提问; the live issue's key for
  * 打转/卡住. A newer result, request or issue has a newer token and is shown again.
+ * 泳道规则（2026-12）：稍后处理是「延时回到待我处理」的简单决定，不挑二级状态——兜底锚点用最近活动时间，
+ * 任何待我处理会话（甚至执行中打转前的普通运行轮）都有 token 可延。
  */
 export function snoozeToken(agent: AgentRecord): string | null {
+  if (agent.archivedAt) return null;
   // 待审批/计划/提问: anchor on the current request set (count + per-request ids/titles) — stable while the same
   // request waits, different the moment the host adds a different one.
   if (agent.pendingPermissionCount > 0 || agent.status === "waiting") {
@@ -91,9 +94,12 @@ export function snoozeToken(agent: AgentRecord): string | null {
     if (stamp !== null && started !== null && started > stamp && (prompt === null || started > prompt)) return agent.observedTurnStartedAt ?? null;
     return prompt !== null && (stamp === null || prompt > stamp) ? agent.lastUserMessageAt : agent.attentionTimestamp ?? null;
   }
-  return knownCompletionAt(agent);
+  // 兜底：完成时间、注意力戳都算不出（运行中的普通轮、刚创建、已读静置…）——用最近活动时刻锚这个状态。
+  // 一轮结束/新消息会换 token，旧的延后自然失效，会话重新回到待我处理。
+  const anchor = agent.lastUserMessageAt ?? agent.attentionTimestamp ?? agent.activeTurnStartedAt ?? agent.createdAt;
+  return anchor ?? `lane:${agent.status}`;
 }
-/** Whether the row offers 稍后处理: every 待我处理 kind except an unseen stop — 知道了 is that one's way out, a snooze cannot put off a limit/stop (P3-1). */
+/** Whether the row offers 稍后处理: 泳道规则后 token 永远兜底得出，唯一硬边界是未确认的停止——知道了是那条路的出口，延后搁不下一个限额/停止 (P3-1)。归档没有待我处理态。 */
 export function snoozeAvailable(agent: AgentRecord): boolean {
   if (agent.archivedAt || stopUnseen(agent)) return false;
   return snoozeToken(agent) !== null;
