@@ -11,7 +11,7 @@ import { fontSize, hairline, radius, space, type MenuAction, toneColor } from ".
 type WebDocument = { addEventListener(type: "keydown", listener: (event: WebKeyEvent) => void, options?: { capture?: boolean }): void; removeEventListener(type: "keydown", listener: (event: WebKeyEvent) => void, options?: { capture?: boolean }): void };
 type WebKeyEvent = { key?: string; isComposing?: boolean; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean; defaultPrevented?: boolean; target?: { tagName?: string } | null; preventDefault?(): void; stopImmediatePropagation?(): void };
 
-export function ContextMenu({ theme, point, onClose, actions, initialIndex = -1 }: { theme: PluginTheme; point: WindowPoint; onClose: () => void; actions: readonly MenuAction[]; /** 键盘打开时先高亮这一行（-1 = 不高亮，纯指针菜单）。 */ initialIndex?: number }) {
+export function ContextMenu({ theme, point, centered = false, onClose, actions, initialIndex = -1 }: { theme: PluginTheme; point?: WindowPoint; /** 居中模态（键盘触发的面板没有指针坐标）替代指针锚定。 */ centered?: boolean; onClose: () => void; actions: readonly MenuAction[]; /** 键盘打开时先高亮这一行（-1 = 不高亮，纯指针菜单）。 */ initialIndex?: number }) {
   const { colors } = theme;
   const anchor = useRef<View>(null);
   const closeRef = useRef(onClose);
@@ -22,9 +22,11 @@ export function ContextMenu({ theme, point, onClose, actions, initialIndex = -1 
   const [selected, setSelected] = useState(initialIndex);
   const activeIndex = selected < 0 ? -1 : actions[selected] && !actions[selected].disabled ? selected : actions.findIndex(action => !action.disabled);
   const { width: winW, height: winH } = useWindowDimensions();
+  // 居中模态没有 point：用视口中心算一个（openPointLayer 只吃左上角坐标），布局照常走边缘翻转。
+  const effectivePoint = point ?? { x: Math.max(0, (winW - 320) / 2), y: Math.max(0, winH / 2 - (size?.h ?? 160) / 2) };
   // Re-run per open: each right click makes a fresh point object, so a menu dismissed by the
   // browser (Escape/light-dismiss) reopens even at the same coordinates.
-  useLayoutEffect(() => openPointLayer(anchor.current, point, () => closeRef.current()), [point]);
+  useLayoutEffect(() => openPointLayer(anchor.current, effectivePoint, () => closeRef.current()), [effectivePoint]);
   // Menu-row shortcuts (↑↓ 移动高亮, Enter opens/执行高亮行, letters fire their row) while the menu is
   // open. Bound at the capture phase: the reply box holds resident focus and RN-web TextInput stops
   // propagation at the element level, so the bubble-phase document listener never saw those keys —
@@ -79,11 +81,11 @@ export function ContextMenu({ theme, point, onClose, actions, initialIndex = -1 
   const onLayout = (event: LayoutChangeEvent) => setSize({ w: event.nativeEvent.layout.width, h: event.nativeEvent.layout.height });
   // Flip left/up when the menu would leave the window (reference menu-model's edge rule, simplified to one menu).
   const edge = space.md;
-  const left = size && point.x + size.w + edge > winW && point.x - size.w >= edge ? -size.w : 0;
-  const top = size && point.y + size.h + edge > winH && point.y - size.h >= edge ? -size.h : 0;
+  const left = size && effectivePoint.x + size.w + edge > winW && effectivePoint.x - size.w >= edge ? -size.w : 0;
+  const top = size && effectivePoint.y + size.h + edge > winH && effectivePoint.y - size.h >= edge ? -size.h : 0;
   return <View ref={anchor} collapsable={false}>
     <View onLayout={onLayout} style={{
-      position: "absolute", left, top, width: 248, paddingVertical: space.xs,
+      position: "absolute", left, top, width: centered ? 320 : 248, paddingVertical: space.xs,
       borderRadius: radius.lg, borderWidth: hairline, borderColor: colors.border, backgroundColor: colors.surface0,
       shadowColor: "#000", shadowOpacity: 0.18, shadowRadius: 16, shadowOffset: { width: 0, height: 6 },
     }}>

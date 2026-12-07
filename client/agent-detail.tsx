@@ -359,14 +359,9 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
     </ScrollView>;
   const actionMenu = <ActionMenu theme={theme} title={t("coreAgentDetail.moreActions")} open={menuOpen} onClose={() => setMenuOpen(false)} actions={menu} />;
   const contextMenu = ctxAt ? <ContextMenu theme={theme} point={ctxAt} onClose={() => setCtxAt(null)} actions={menu} /> : null;
-  // 键盘操作面板：锚在视口右上角（详情栏一侧），首行高亮。内容是详情头那组操作按钮（ordered：
-  // 打开会话/回执/移入暂存箱/标为未读/稍后处理/归档），不是「更多操作」的杂项。point 必须钉住
-  // （useMemo）：ContextMenu 的 openPointLayer effect 依赖 point 引用，每次渲染新建对象会重跑并主动关面板。
-  const kbPoint = useMemo(() => {
-    const view = (globalThis as { window?: { innerWidth: number } }).window;
-    return { x: Math.max(12, (view?.innerWidth ?? 1024) - 264), y: 64 };
-  }, []);
-  const kbMenuView = kbMenu ? <ContextMenu theme={theme} point={kbPoint} initialIndex={0} onClose={() => setKbMenu(false)} actions={ordered} /> : null;
+  // 键盘操作面板：居中模态（无指针坐标），内容是详情头那组操作按钮（ordered：
+  // 打开会话/回执/移入暂存箱/标为未读/稍后处理/归档），不是「更多操作」的杂项。
+  const kbMenuView = kbMenu ? <ContextMenu theme={theme} centered initialIndex={0} onClose={() => setKbMenu(false)} actions={ordered} /> : null;
   const renameSheet = rename.sheet(theme);
   if (!compact) return <View ref={bindHeader} testID="agent-detail" style={{ flex: 1, minHeight: 0 }}>
     <View style={{ paddingHorizontal: inset, paddingTop: space.lg - 2, gap: space.md }}>{header}{tabBar}</View>
