@@ -48,7 +48,8 @@ export const updatePreferences = defineRpc({
     saveView: z.object({ id: z.string().min(1).max(128).optional(), name: z.string().trim().min(1).max(80), view: viewPreferencesSchema }).optional(),
     deleteSavedViewId: z.string().min(1).max(128).optional(),
     snooze: completionSnoozeSchema.optional(),
-    unsnooze: z.object({ agentId: z.string().min(1).max(256), completionAt: iso }).optional(),
+    // completionAt is the opaque snooze token (completion stamp, `perm:`/`issue:` key or the 泳道 fallback anchor) — string-compared, never parsed.
+    unsnooze: z.object({ agentId: z.string().min(1).max(256), completionAt: z.string().min(1).max(300) }).optional(),
     settings: observatorySettingsSchema.partial().optional(),
   }),
   output: preferencesSnapshotSchema.extend({ status: z.enum(["updated", "conflict"]) }),

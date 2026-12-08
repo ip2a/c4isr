@@ -100,15 +100,18 @@ export interface DashboardSection { group: DashboardGroup; rows: DashboardRow[];
  * Split rows into 需要处理 → 执行中 → 最近. A top-level thread moves as one block (children stay under
  * their parent) and is classified by its whole subtree, collapsed descendants included, so a finished
  * parent with an unread child still surfaces. Order inside a group is the order of `rows`.
+ * 泳道规则（2026-12）：稍后处理生效中的待我处理线程停进暂存箱列（`snoozed` 判定），计时一到
+ * activeSnoozeUntil 变 null、判定翻转，线程自己回到待我处理——不需要任何迁移动作。
  */
-export function groupDashboardRows(rows: readonly DashboardRow[], attention: (agent: AgentRecord) => boolean): DashboardSection[] {
+export function groupDashboardRows(rows: readonly DashboardRow[], attention: (agent: AgentRecord) => boolean, snoozed?: (agent: AgentRecord) => boolean): DashboardSection[] {
   const sections = new Map<DashboardGroup, DashboardSection>((["attention", "running", "recent"] as const).map(group => [group, { group, rows: [], threads: 0 }]));
   let current: DashboardSection | undefined;
   for (const row of rows) {
     if (row.depth === 0 || !current) {
       const lane = workflowLane(row.node.agent);
-      // `recent` is the persisted layout slot for Read, never a catch-all. Muting a reminder does not move a root.
-      let group: DashboardGroup = lane === "holding" ? "recent" : lane === "running" ? "running" : "attention";
+      // `recent` is the persisted layout slot for Read, never a catch-all. Muting a reminder does not move a root —
+      // an active snooze does: 稍后处理就是「先进暂存箱，倒计时结束再回来」.
+      let group: DashboardGroup = lane === "holding" || (lane === "needsMe" && snoozed?.(row.node.agent)) ? "recent" : lane === "running" ? "running" : "attention";
       const stack: AgentTreeNode[] = [row.node];
       while (stack.length && group !== "attention") {
         const node = stack.pop()!;
