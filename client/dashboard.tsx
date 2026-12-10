@@ -929,7 +929,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       </Toolbar> : null}
       {searching ? <View style={{ paddingHorizontal: space.md, paddingTop: space.sm }}><SearchField theme={theme} testID="board-search-input" value={query} onChangeText={setQuery} placeholder={t("coreDashboard.searchTasksProjectsOrBranches")} accessibilityLabel={t("coreDashboard.searchSessions")} autoFocus={!query} grow={false} /></View> : null}
       {sessionsTab ? <View style={{ flexDirection: "row", alignItems: "center" }}>
-        <RunningProjectsBar theme={theme} projects={runningProjects} onSelectProject={changeProject} />
+        <RunningProjectsBar theme={theme} projects={runningProjects} onSelectProject={id => changeProject(project === id ? "all" : id)} />
         <ChipBar align="end">
           <Chip theme={theme} label={t("coreDashboard.filters")} count={applied.length || undefined} selected={applied.length > 0} onPress={() => setSheet("filters")} />
           {applied.map(item => <Chip key={item.key} theme={theme} label={item.label} selected onRemove={item.clear} />)}
