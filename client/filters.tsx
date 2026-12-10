@@ -197,7 +197,8 @@ type RunningAnchor = { key: string; kind: MetricKind; point: WindowPoint; chipHe
  * ContextMenu): it closes on a document-capture pointerdown outside, any scroll, or Escape — the browser's
  * own light-dismiss is unreliable in the RN-web host, so the explicit bindings are the whole story.
  */
-function BranchCard({ theme, project, anchor, onClose }: { theme: PluginTheme; project: RunningProject; anchor: RunningAnchor; onClose: () => void }) {
+function BranchCard({ theme, project, anchor, selectedBranch, onSelectBranch, onClose }: {
+  theme: PluginTheme; project: RunningProject; anchor: RunningAnchor; selectedBranch: string; onSelectBranch: (branch: string) => void; onClose: () => void }) {
   const { colors } = theme;
   const layer = useRef<View>(null);
   const closeRef = useRef(onClose);
@@ -220,11 +221,20 @@ function BranchCard({ theme, project, anchor, onClose }: { theme: PluginTheme; p
     : <StatusGlyph theme={theme} phase="running" size={12} />;
   const rows = branches.length
     ? <ScrollView style={{ flexGrow: 0, maxHeight: 232 }} contentContainerStyle={{ gap: space.sm }} keyboardShouldPersistTaps="handled">
-      {branches.map(branch => <View key={branch.label} style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
-        <Icon name="GitFork" size={13} color={hue(theme, "violet")} />
-        <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: colors.foreground, fontSize: fontSize.small }}>{branch.label}</Text>
-        <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontVariant: ["tabular-nums"] }}>{branch.count}</Text>
-      </View>)}
+      {branches.map(branch => {
+        const selected = selectedBranch === branch.label;
+        return <Pressable key={branch.label} accessibilityRole="button" accessibilityLabel={branch.label} accessibilityState={{ selected }}
+          onPress={() => onSelectBranch(branch.label)} hitSlop={{ top: 4, bottom: 4 }}
+          style={state => ({ flexDirection: "row", alignItems: "center", gap: space.sm, paddingHorizontal: 6, marginHorizontal: -6, minHeight: control.sm, borderRadius: radius.sm,
+            borderWidth: hairline, borderColor: selected ? hue(theme, "violet") : "transparent",
+            backgroundColor: selected ? toneColor(theme, "info", "soft") : (state as { hovered?: boolean }).hovered ? colors.surface1 : "transparent",
+            opacity: state.pressed ? 0.8 : 1 })}>
+          <Icon name="GitFork" size={13} color={hue(theme, "violet")} />
+          <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: colors.foreground, fontSize: fontSize.small }}>{branch.label}</Text>
+          <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontVariant: ["tabular-nums"] }}>{branch.count}</Text>
+          {selected ? <Icon name="Check" size={12} color={hue(theme, "violet")} /> : null}
+        </Pressable>;
+      })}
     </ScrollView>
     : null;
   return <View ref={layer} collapsable={false}>
@@ -245,8 +255,8 @@ function BranchCard({ theme, project, anchor, onClose }: { theme: PluginTheme; p
  * 筛选条左侧项目条: 项目名可点（hover 下划线，等同筛选到该项目）；执行中 / 待我处理数字打开分支分布。
  * flex:1 吃剩余宽度并横向滚动，右侧 ChipBar 不被挤。
  */
-export function RunningProjectsBar({ theme, projects, onSelectProject }: {
-  theme: PluginTheme; projects: readonly RunningProject[]; onSelectProject: (projectId: string) => void;
+export function RunningProjectsBar({ theme, projects, selectedBranch, onSelectBranch, onSelectProject }: {
+  theme: PluginTheme; projects: readonly RunningProject[]; selectedBranch: string; onSelectBranch: (branch: string) => void; onSelectProject: (projectId: string) => void;
 }) {
   const { colors } = theme;
   const run = hueColor(theme, "run");
@@ -287,6 +297,6 @@ export function RunningProjectsBar({ theme, projects, onSelectProject }: {
         {metric(item, "attention", item.attention, warn, "warning", <Icon name="Megaphone" size={12} color={warn} />, t("coreDashboard.needsAttention"))}
       </View>)}
     </ScrollView> : null}
-    {project && open ? <BranchCard theme={theme} project={project} anchor={open} onClose={() => setOpen(null)} /> : null}
+    {project && open ? <BranchCard theme={theme} project={project} anchor={open} selectedBranch={selectedBranch} onSelectBranch={onSelectBranch} onClose={() => setOpen(null)} /> : null}
   </View>;
 }

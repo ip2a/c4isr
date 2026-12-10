@@ -182,7 +182,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     void scope.mutate({ view: patch }).catch(() => {});
   };
   /** Switching the global project clears the local workspace/checkout it is incompatible with, nothing else. */
-  const changeProject = (value: string) => { changeScope({ project: value }); setWorkspace(workspaceId ?? "all"); setCheckout("all"); };
+  const changeProject = (value: string) => { changeScope({ project: value }); setWorkspace(workspaceId ?? "all"); setCheckout("all"); setBranch("all"); };
   const changeRange = (value: TimeRange) => changeScope({ range: value });
   const [provider, setProvider] = useState("all");
   const [sessionScope, setSessionScope] = useState<SessionScope>("all");
@@ -192,6 +192,9 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const [selectedId, setSelectedId] = useState<string | null>(initialAgentId ?? null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [checkout, setCheckout] = useState("all");
+  // 分支筛选（执行中项目条数字下拉里点分支）：轻量即时维度，label 与分支卡聚合同源（agent.branch || checkoutName），
+  // 不进 ViewPreferences 持久化——换项目/重置/存视图一律归 all。
+  const [branch, setBranch] = useState("all");
   const [sheet, setSheet] = useState<"filters" | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   // 归档已读完成 (opus-B18): the first tap marks the rows, the second archives exactly those still eligible.
@@ -246,7 +249,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const withScroll = (next: ViewPreferences): ViewPreferences => ({ ...next, scrollOffset: Math.round(scrollOffset.current) });
   // Applying a view restores the local fields; only an explicit bookmark/saved view also restores the two global
   // dimensions (显式应用书签才恢复项目与时间). The automatic hydration never rewrites them (restoreScope = false).
-  const applyView = (next: ViewPreferences, restoreScroll = false, restoreScope = true) => { setQuery(next.query); setStatus(next.status); setReadFilter(next.readFilter); setWorkspace(workspaceId ?? next.workspace); setCheckout(next.checkout); setProvider(next.provider); setSessionScope(next.sessionScope); setView(next.view); setSort(next.sort); setExpanded(new Set(next.expanded)); setFocus(next.focus ?? "all"); if (restoreScope) changeScope({ project: next.project, range: next.range }); pendingScroll.current = restoreScroll ? next.scrollOffset : 0; };
+  const applyView = (next: ViewPreferences, restoreScroll = false, restoreScope = true) => { setBranch("all"); setQuery(next.query); setStatus(next.status); setReadFilter(next.readFilter); setWorkspace(workspaceId ?? next.workspace); setCheckout(next.checkout); setProvider(next.provider); setSessionScope(next.sessionScope); setView(next.view); setSort(next.sort); setExpanded(new Set(next.expanded)); setFocus(next.focus ?? "all"); if (restoreScope) changeScope({ project: next.project, range: next.range }); pendingScroll.current = restoreScroll ? next.scrollOffset : 0; };
   useEffect(() => { hydrated.current = false; }, [viewStorageKey]);
   useEffect(() => { if (!preferences.snapshot || hydrated.current) return; applyView({ ...preferences.snapshot.view, query: sessionQueries.get(viewStorageKey) ?? "" }, false, false); hydrated.current = true; }, [preferences.snapshot]);
   useEffect(() => { if (!hydrated.current) return; if (query) sessionQueries.set(viewStorageKey, query); else sessionQueries.delete(viewStorageKey); }, [query, viewStorageKey]);
@@ -274,7 +277,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   }
   const filterNow = filterClock.current!.at;
   const ranged = useMemo(() => agents.filter(agent => withinRange(agent, range, filterNow)), [agents, range, filterNow]);
-  const inPlace = useCallback((agent: AgentRecord) => (checkout === "all" || checkoutKey(agent) === checkout) && (project === "all" || projectKey(agent) === project) && (!workspaceId || agent.workspaceId === workspaceId) && (workspace === "all" || agent.workspaceId === workspace) && (provider === "all" || agent.provider === provider), [checkout, project, workspaceId, workspace, provider]);
+  const inPlace = useCallback((agent: AgentRecord) => (checkout === "all" || checkoutKey(agent) === checkout) && (project === "all" || projectKey(agent) === project) && (!workspaceId || agent.workspaceId === workspaceId) && (workspace === "all" || agent.workspaceId === workspace) && (provider === "all" || agent.provider === provider) && (branch === "all" || (agent.branch || checkoutName(agent)) === branch), [checkout, project, workspaceId, workspace, provider, branch]);
   const harvestScope = useMemo(() => ranged.filter(inPlace), [ranged, inPlace]);
   const scoped = useMemo(() => harvestScope.filter(agent => sessionScope === "all" || (sessionScope === "history" ? !!agent.archivedAt || filed(agent) : !agent.archivedAt && !filed(agent))), [harvestScope, sessionScope]);
   // Project candidates follow the loaded directory (active + archived, every time range), never the current tab,
@@ -387,7 +390,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   }, [loadedAgents, workspaceId, now, attentionOf]);
   // Search and state filters reveal matching descendants (see buildDashboardRows); place filters keep the tree as is.
   const revealing = !!query.trim() || status !== "all" || readFilter !== "all" || focus !== "all";
-  const filtered = revealing || workspace !== (workspaceId ?? "all") || project !== "all" || checkout !== "all" || provider !== "all" || sessionScope !== "all";
+  const filtered = revealing || workspace !== (workspaceId ?? "all") || project !== "all" || checkout !== "all" || provider !== "all" || sessionScope !== "all" || branch !== "all";
   // The 未读 list leaves out what the 未读 chip counts as 稍后, by the same rule: a stop not seen yet is never held back (P3-1).
   const { rows } = useMemo(() => buildDashboardRows(scoped.filter(agent => readFilter !== "unread" || showSnoozed || !heldBySnooze(agent, snoozedAt(agent))), { query, status, view, sort, expanded, readFilter, focus: focus === "attention" ? attentionOf : undefined }), [scoped, query, status, view, sort, expanded, readFilter, showSnoozed, snoozedAt, focus, attentionOf]);
   const { items, columns } = useMemo(() => {
@@ -443,7 +446,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     scrollSave.current = setTimeout(() => { void preferences.saveView(withScroll(syncedView)).catch(() => {}); }, 1500);
   };
   // 局部重置只清局部: the global project/time are the toolbar's business (局部「清除/重置」不碰顶栏两维).
-  function resetFilters() { setReadFilter("all"); setQuery(""); setStatus("all"); setFocus("all"); setShowSnoozed(false); setWorkspace(workspaceId ?? "all"); setProvider("all"); setSessionScope("all"); setCheckout("all"); }
+  function resetFilters() { setReadFilter("all"); setQuery(""); setStatus("all"); setFocus("all"); setShowSnoozed(false); setWorkspace(workspaceId ?? "all"); setProvider("all"); setSessionScope("all"); setCheckout("all"); setBranch("all"); }
   function selectAgent(agentId: string) {
     const agent = agents.find(candidate => candidate.id === agentId);
     if (agent) {
@@ -758,6 +761,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     ...(readFilter === "read" ? [{ key: "read", label: readFilterNames.read, clear: () => setReadFilter("all") }] : []),
     ...(sessionScope !== "all" ? [{ key: "scope", label: sessionScopeNames[sessionScope], clear: () => setSessionScope("all") }] : []),
     ...(checkout !== "all" ? [{ key: "checkout", label: checkouts.find(([id]) => id === checkout)?.[1] ?? t("coreDashboard.checkout"), clear: () => setCheckout("all") }] : []),
+    ...(branch !== "all" ? [{ key: "branch", label: branch, clear: () => setBranch("all") }] : []),
     ...(workspace !== workspaceDefault ? [{ key: "workspace", label: workspaces.find(([id]) => id === workspace)?.[1] ?? t("coreDashboard.workspace"), clear: () => setWorkspace(workspaceDefault) }] : []),
     ...(provider !== "all" ? [{ key: "provider", label: provider, clear: () => setProvider("all") }] : []),
   ];
@@ -929,7 +933,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       </Toolbar> : null}
       {searching ? <View style={{ paddingHorizontal: space.md, paddingTop: space.sm }}><SearchField theme={theme} testID="board-search-input" value={query} onChangeText={setQuery} placeholder={t("coreDashboard.searchTasksProjectsOrBranches")} accessibilityLabel={t("coreDashboard.searchSessions")} autoFocus={!query} grow={false} /></View> : null}
       {sessionsTab ? <View style={{ flexDirection: "row", alignItems: "center" }}>
-        <RunningProjectsBar theme={theme} projects={runningProjects} onSelectProject={id => changeProject(project === id ? "all" : id)} />
+        <RunningProjectsBar theme={theme} projects={runningProjects} selectedBranch={branch} onSelectBranch={value => setBranch(current => current === value ? "all" : value)} onSelectProject={id => changeProject(project === id ? "all" : id)} />
         <ChipBar align="end">
           <Chip theme={theme} label={t("coreDashboard.filters")} count={applied.length || undefined} selected={applied.length > 0} onPress={() => setSheet("filters")} />
           {applied.map(item => <Chip key={item.key} theme={theme} label={item.label} selected onRemove={item.clear} />)}
