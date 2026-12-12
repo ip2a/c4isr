@@ -64,6 +64,31 @@ function TodoSheet({ theme, todo, onClose, navigation }: {
   const running = todo?.status === "dispatched";
   const profile = profiles.data?.find(entry => entry.id === profileId);
   const workspace = targets.data?.workspaces.find(entry => entry.id === target);
+  const workspaces = targets.data?.workspaces;
+  /** 工作区按项目分两行选：项目行定范围，工作区行只列该项目下的（RPC 顺序即宿主顺序）。 */
+  const projects = useMemo(() => {
+    const out: { id: string; name: string }[] = [];
+    const seen = new Set<string>();
+    for (const entry of workspaces ?? []) {
+      if (seen.has(entry.projectId)) continue;
+      seen.add(entry.projectId);
+      out.push({ id: entry.projectId, name: entry.projectDisplayName || entry.projectId });
+    }
+    return out;
+  }, [workspaces]);
+  const activeProject = target && target !== "cwd" ? workspaces?.find(entry => entry.id === target)?.projectId ?? null : null;
+  /** 新工单默认落在第一个项目的第一个工作区；用户点过任何 chip 就不再代选。 */
+  const touchedTarget = useRef(false);
+  const pickTarget = (value: string) => { touchedTarget.current = true; setTarget(value); };
+  const pickProject = (projectId: string) => {
+    touchedTarget.current = true;
+    if (activeProject === projectId) return;
+    setTarget(workspaces?.find(entry => entry.projectId === projectId)?.id ?? "");
+  };
+  useEffect(() => {
+    if (todo || touchedTarget.current || !workspaces?.length) return;
+    setTarget(workspaces[0].id);
+  }, [todo, workspaces]);
   const hasTarget = target === "cwd" ? Boolean(cwd.trim()) : Boolean(workspace);
   const toggleSkill = (name: string) => setSkills(previous => previous.includes(name) ? previous.filter(entry => entry !== name) : [...previous, name].slice(0, 12));
   const addSkill = () => {
@@ -120,12 +145,18 @@ function TodoSheet({ theme, todo, onClose, navigation }: {
     <TextField theme={theme} label={t("todo.ideaLabel")} value={title} onChangeText={setTitle} placeholder={t("todo.ideaPlaceholder")} autoFocus={!todo} editable={!running} />
     <TextField theme={theme} label={t("todo.notePlaceholder")} value={note} onChangeText={setNote} multiline minHeight={72} editable={!running} placeholder={t("todo.noteHint")} />
     <View style={{ gap: space.xs + 2 }}>
-      <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{t("todo.targetWorkspace")}</Text>
+      <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{t("todo.targetProject")}</Text>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
-        <Chip theme={theme} label={t("todo.unassigned")} selected={!target} onPress={() => setTarget("")} />
-        <Chip theme={theme} label={t("todo.customDirectory")} icon="FolderOpen" selected={target === "cwd"} onPress={() => setTarget("cwd")} />
-        {(targets.data?.workspaces ?? []).map(entry => <Chip key={entry.id} theme={theme} label={entry.name || entry.directory || entry.id} icon="FolderGit2" selected={target === entry.id} onPress={() => setTarget(entry.id)} />)}
+        <Chip theme={theme} label={t("todo.unassigned")} selected={!target} onPress={() => pickTarget("")} />
+        <Chip theme={theme} label={t("todo.customDirectory")} icon="FolderOpen" selected={target === "cwd"} onPress={() => pickTarget("cwd")} />
+        {projects.map(entry => <Chip key={entry.id} theme={theme} label={entry.name} icon="Layers" selected={activeProject === entry.id} onPress={() => pickProject(entry.id)} />)}
       </View>
+      {activeProject ? <>
+        <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{t("todo.targetWorkspace")}</Text>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
+          {(workspaces ?? []).filter(entry => entry.projectId === activeProject).map(entry => <Chip key={entry.id} theme={theme} label={entry.name || entry.directory || entry.id} icon="FolderGit2" selected={target === entry.id} onPress={() => pickTarget(entry.id)} />)}
+        </View>
+      </> : null}
       {targets.isPending ? <Skeleton theme={theme} rows={1} /> : null}
     </View>
     {target === "cwd" ? <TextField theme={theme} label={t("todo.cwdLabel")} value={cwd} onChangeText={setCwd} placeholder="/Volumes/..." /> : null}

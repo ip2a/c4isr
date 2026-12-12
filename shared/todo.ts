@@ -45,7 +45,7 @@ export const dispatchTodo = defineRpc({ name: "c4isr.todos.dispatch", input: z.o
 /** 指派下拉数据源: 打开确认框时现取（量小，不值得缓存）。 */
 export const todoTargets = defineRpc({
   name: "c4isr.todos.targets", input: z.object({}),
-  output: z.object({ workspaces: z.array(z.object({ id: z.string().max(256), name: z.string().max(240), directory: z.string().max(2000).nullable() })), providerModel: z.string().max(120).nullable() }),
+  output: z.object({ workspaces: z.array(z.object({ id: z.string().max(256), name: z.string().max(240), directory: z.string().max(2000).nullable(), projectId: z.string().max(256), projectDisplayName: z.string().max(240) })), providerModel: z.string().max(120).nullable() }),
 });
 export type TodoTargets = z.infer<(typeof todoTargets)["output"]>;
 

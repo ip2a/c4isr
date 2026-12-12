@@ -106,7 +106,7 @@ export function registerTodos(server: PluginServerContext, options: { directory?
 
   server.handle(todoTargets, async (_input, { paseo }) => {
     const [workspaces, providerModel] = await Promise.all([
-      paseo.workspaces.list().then(list => list.entries.map(entry => ({ id: entry.id, name: (entry.title ?? entry.name ?? "").slice(0, 240), directory: entry.workspaceDirectory ?? null }))).catch(() => []),
+      paseo.workspaces.list().then(list => list.entries.map(entry => ({ id: entry.id, name: (entry.title ?? entry.name ?? "").slice(0, 240), directory: entry.workspaceDirectory ?? null, projectId: entry.projectId, projectDisplayName: (entry.projectDisplayName ?? "").slice(0, 240) }))).catch(() => []),
       defaultProviderModel(paseo),
     ]);
     return { workspaces, providerModel };
