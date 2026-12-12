@@ -89,13 +89,15 @@ export async function fetchAgentResult(paseo: PaseoApi, agentId: string, observe
   const initial = await handle.refresh();
   if (!initial?.agent) throw new Error(t("serverResults.m003"));
   verifySource(object(initial.agent), expected);
+  // Limit 200 (the daemon's own default, uncapped): one page instead of two, and the head's walk to the first
+  // user message on long sessions does half as many serial round trips.
   let [headRaw, tailRaw] = await Promise.all([
-    handle.timeline.refetch({ direction: "after", limit: 100, projection: "projected" }),
-    handle.timeline.refetch({ direction: "tail", limit: 100, projection: "projected" }),
+    handle.timeline.refetch({ direction: "after", limit: 200, projection: "projected" }),
+    handle.timeline.refetch({ direction: "tail", limit: 200, projection: "projected" }),
   ]);
   let head = normalizeTimelinePage(headRaw), tail = normalizeTimelinePage(tailRaw);
   if (head.epoch !== tail.epoch) {
-    [headRaw, tailRaw] = await Promise.all([handle.timeline.refetch({ direction: "after", limit: 100, projection: "projected" }), handle.timeline.refetch({ direction: "tail", limit: 100, projection: "projected" })]);
+    [headRaw, tailRaw] = await Promise.all([handle.timeline.refetch({ direction: "after", limit: 200, projection: "projected" }), handle.timeline.refetch({ direction: "tail", limit: 200, projection: "projected" })]);
     head = normalizeTimelinePage(headRaw); tail = normalizeTimelinePage(tailRaw);
   }
   if (head.epoch !== tail.epoch) throw new Error(t("serverResults.m004"));
@@ -105,7 +107,7 @@ export async function fetchAgentResult(paseo: PaseoApi, agentId: string, observe
   while (!first && head.hasNewer && head.endCursor && pages < 7) {
     const key = `head:${head.endCursor.epoch}:${head.endCursor.seq}`;
     if (cursors.has(key)) break; cursors.add(key);
-    const raw = await handle.timeline.refetch({ direction: "after", cursor: head.endCursor, limit: 100, projection: "projected" });
+    const raw = await handle.timeline.refetch({ direction: "after", cursor: head.endCursor, limit: 200, projection: "projected" });
     const next = normalizeTimelinePage(raw); pages++;
     if (next.epoch !== head.epoch || next.reset) break;
     head = next; headRows = uniqueRows([...headRows, ...next.rows]); first = headRows.find(row => row.item.type === "user_message");
@@ -113,7 +115,7 @@ export async function fetchAgentResult(paseo: PaseoApi, agentId: string, observe
   while (tail.hasOlder && tail.startCursor && !tailRows.some(row => isTurnStart(row.item as TurnStartItem)) && pages < 12) {
     const key = `tail:${tail.startCursor.epoch}:${tail.startCursor.seq}`;
     if (cursors.has(key)) break; cursors.add(key);
-    const next = normalizeTimelinePage(await handle.timeline.refetch({ direction: "before", cursor: tail.startCursor, limit: 100, projection: "projected" })); pages++;
+    const next = normalizeTimelinePage(await handle.timeline.refetch({ direction: "before", cursor: tail.startCursor, limit: 200, projection: "projected" })); pages++;
     if (next.epoch !== tail.epoch || next.reset) break;
     tail = next; tailRows = uniqueRows([...next.rows, ...tailRows]);
   }
@@ -180,30 +182,50 @@ export async function fetchAgentResult(paseo: PaseoApi, agentId: string, observe
 }
 
 export function registerResults(server: PluginServerContext, telemetry?: (agentId: string) => Promise<AgentTelemetry | null>, onReply?: (agentId: string, reply: ReplyObservation) => void): () => void {
+  const TTL = 60_000;
   const cache = new Map<string, { agentId: string; until: number; value: Promise<AgentResult> }>();
+  // The latest full result per agent (点击卡片 2.24): the client's `revision` used to be compared only after a full
+  // re-read (2 refreshes + head/tail walks = seconds on a heavy session). Now a matching revision answers "unchanged"
+  // with zero host round trips, and any re-read within the TTL serves the cached result — switching cards is instant.
+  // Keys carry the expected source stamps and observed turns, so a turn or a different reader still misses it.
+  const latest = new Map<string, { key: string; until: number; revision: string; value: Promise<AgentResult> }>();
   let closed = false;
-  const invalidate = (agentId: string) => { for (const [key, value] of cache) if (value.agentId === agentId) cache.delete(key); };
+  const invalidate = (agentId: string) => {
+    for (const [key, value] of cache) if (value.agentId === agentId) cache.delete(key);
+    latest.delete(agentId);
+  };
   const removers = [server.on("agent.turn_started", ({ agent }) => { invalidate(agent.id); }),
     server.on("agent.turn_ended", ({ agent }) => { invalidate(agent.id); })];
-  const read = async (input: { agentId: string; expectedLastUserMessageAt?: string | null; expectedAttentionTimestamp?: string | null }, paseo: PaseoApi) => {
+  const read = async (input: { agentId: string; expectedLastUserMessageAt?: string | null; expectedAttentionTimestamp?: string | null }, paseo: PaseoApi, observed: AgentTelemetry | null, key: string) => {
     if (closed) throw new Error(t("serverResults.m007"));
     const { agentId } = input;
-    const observed = await (telemetry?.(agentId) ?? null);
     if (closed) throw new Error(t("serverResults.m008"));
-    // The latest turn the plugin observed is part of what a result is read for: a heartbeat's turn leaves the host's tokens (this
-    // request) as they were, so a result read for the turn before is never served for it (codex-obs-attn-F1).
-    const key = JSON.stringify([translator().language, translator().hash, input, observed?.turnStartedAt ?? null, observed?.turnEndedAt ?? null]);
     const previous = cache.get(key);
     if (previous && previous.until > Date.now()) return previous.value;
     const value = fetchAgentResult(paseo, agentId, observed, input, onReply && (reply => onReply(agentId, reply))).catch(error => { if (cache.get(key)?.value === value) cache.delete(key); throw error; });
-    cache.delete(key); cache.set(key, { agentId, until: Date.now() + 5000, value });
+    // This map only dedupes concurrent and back-to-back reads; the freshness contract lives in `latest`.
+    cache.delete(key); cache.set(key, { agentId, until: Date.now() + 5_000, value });
     while (cache.size > 40) cache.delete(cache.keys().next().value!);
     return value;
   };
   server.handle(getAgentResult, async ({ revision, ...input }, { paseo }): Promise<AgentResultResponse> => {
-    const result = await read(input, paseo);
+    const observed = await (telemetry?.(input.agentId) ?? null);
+    if (closed) throw new Error(t("serverResults.m008"));
+    // The latest turn the plugin observed is part of what a result is read for: a heartbeat's turn leaves the host's tokens (this
+    // request) as they were, so a result read for the turn before is never served for it (codex-obs-attn-F1).
+    const key = JSON.stringify([translator().language, translator().hash, input, observed?.turnStartedAt ?? null, observed?.turnEndedAt ?? null]);
+    const known = latest.get(input.agentId);
+    if (known && known.key === key && known.until > Date.now()) {
+      if (revision !== undefined && revision === known.revision) return { mode: "unchanged", unchanged: true, revision };
+      return { ...(await known.value), mode: "full", unchanged: false, revision: known.revision };
+    }
+    const result = await read(input, paseo, observed, key);
     const current = contentRevision({ ...result, capturedAt: null });
+    // Running sessions change their timeline without any turn event: only a short cache keeps their view honest.
+    // An idle session cannot change except through a turn, which invalidates the entry — the long TTL is safe there.
+    latest.set(input.agentId, { key, until: Date.now() + (result.isRunning ? 5_000 : TTL), revision: current, value: Promise.resolve(result) });
+    while (latest.size > 200) latest.delete(latest.keys().next().value!);
     return revision === current ? { mode: "unchanged", unchanged: true, revision: current } : { ...result, mode: "full", unchanged: false, revision: current };
   });
-  return () => { closed = true; for (const remove of removers) remove(); cache.clear(); };
+  return () => { closed = true; for (const remove of removers) remove(); cache.clear(); latest.clear(); };
 }
