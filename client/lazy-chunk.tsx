@@ -112,6 +112,9 @@ function useTextVersion(): string {
 /** Ordinary function components: screens, panels and timeline renderers all accept these without Suspense. */
 export function lazySurfaces(client: PluginClientContext, options: Options): (id: string) => ComponentType<any> {
   const loader = createChunkLoader(client, options);
+  // Preload from the stub (2.24): the read/eval runs while the host page is still booting, so opening the panel
+  // usually finds it ready and shows no spinner. Mount-time load() is the same promise; failures retry there.
+  void loader.load().catch(() => { /* retried when a surface actually mounts */ });
   return (id) => function LazySurface(props: any) {
     const [state, setState] = useState<{ Component?: ComponentType<any>; error?: string }>(() => ({ Component: loader.peek()?.[id] }));
     const [attempt, setAttempt] = useState(0);
