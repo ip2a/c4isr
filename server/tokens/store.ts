@@ -56,16 +56,22 @@ export class TokenStore {
         if (this.data.sessions.size > 5100) pruneData(this.data, this.now());
       }, onSettle: call => settleCall(this.data, call, this.now()), onChange: () => this.changed(),
       onThread: (child, parent) => { if (noteThread(this.data, child, parent)) this.changed(); } });
+    const bootT0 = Date.now();
     this.initialized = this.persistence.restore(this.ingester).then(async saved => {
       this.data = saved.data; this.change += saved.change;
       pruneData(this.data, this.now()); this.lastPrune = dayOf(this.now());
+      const scanT0 = Date.now();
       await this.ingester.scan();
       // Once after upgrading to 2.13: Codex subagent threads imported earlier learn their parent session.
       if (await this.ingester.probeThreads()) this.changed();
+      const restoreMs = scanT0 - bootT0, scanMs = Date.now() - scanT0;
+      if (restoreMs > 200 || scanMs > 200) console.warn(`[c4isr-perf] tokens restore ${restoreMs}ms scan ${scanMs}ms`);
     });
     this.ready = this.initialized.then(() => this.ingester.backfillAll()).catch(error => {
       console.warn(t("serverTokensStore.m001", { value1: safeError(error) }));
     }).finally(() => {
+      const backfillMs = Date.now() - bootT0;
+      if (backfillMs > 200) console.warn(`[c4isr-perf] tokens boot total ${backfillMs}ms`);
       this.lastScan = this.now();
       if (options.poll !== false) this.schedulePoll();
     });

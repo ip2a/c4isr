@@ -28,6 +28,35 @@ interface Options {
 const CACHE_KEY = "__paseoClientChunkTextsV1";
 const globalStore = globalThis as unknown as Record<string, Map<string, string> | undefined>;
 const texts = globalStore[CACHE_KEY] ?? (globalStore[CACHE_KEY] = new Map<string, string>());
+// localStorage keeps the chunk across page loads too: the in-memory map dies with the page, and without this every
+// fresh open re-downloaded the whole chunk (≈ 1.3 MB) through 12 serial bridge round trips — the panel's slow start.
+// Same trade the language catalog makes (client/i18n-client.tsx): silent no-op where storage is blocked or full.
+const CHUNK_STORAGE_PREFIX = "paseo-chunk-v1:";
+interface TextStorage { getItem(name: string): string | null; setItem(name: string, value: string): void }
+function textStorage(): TextStorage | null {
+  try {
+    const candidate = (globalThis as { localStorage?: TextStorage }).localStorage;
+    return candidate && typeof candidate.getItem === "function" && typeof candidate.setItem === "function" ? candidate : null;
+  } catch {
+    return null;
+  }
+}
+/** The chunk text for exactly this hash, or null (no entry, another version, unreadable storage). */
+function storedChunk(name: string, hash: string): string | null {
+  try {
+    const saved = JSON.parse(textStorage()?.getItem(CHUNK_STORAGE_PREFIX + name) ?? "null") as { hash?: unknown; code?: unknown } | null;
+    return saved && saved.hash === hash && typeof saved.code === "string" ? saved.code : null;
+  } catch {
+    return null;
+  }
+}
+function storeChunk(name: string, hash: string, code: string): void {
+  try {
+    textStorage()?.setItem(CHUNK_STORAGE_PREFIX + name, JSON.stringify({ hash, code }));
+  } catch {
+    // Full or blocked storage only costs the next page load the round trips again, as before.
+  }
+}
 
 export function createChunkLoader(client: PluginClientContext, options: Options) {
   let pending: Promise<Surfaces> | undefined, loaded: Surfaces | undefined, textHash: string | undefined;
@@ -36,17 +65,22 @@ export function createChunkLoader(client: PluginClientContext, options: Options)
   const fetchText = async () => {
     const cached = texts.get(options.manifest.hash);
     if (cached !== undefined) { textHash = options.manifest.hash; return cached; }
+    const stored = storedChunk(options.manifest.name, options.manifest.hash);
+    if (stored !== null) { texts.set(options.manifest.hash, stored); textHash = options.manifest.hash; return stored; }
     const first = await client.rpc(options.rpc, { name: options.manifest.name, hash: options.manifest.hash, part: 0 });
     if (first.api !== options.manifest.api) throw mismatch();
     if (first.name !== options.manifest.name || first.part !== 0 || first.parts < 1) throw new Error(t("kitLazy.invalidPart"));
-    let code = first.code;
-    for (let part = 1; part < first.parts; part++) {
-      const reply = await client.rpc(options.rpc, { name: first.name, hash: first.hash, part });
-      if (reply.api !== first.api || reply.hash !== first.hash || reply.name !== first.name || reply.part !== part || reply.parts !== first.parts) throw new Error(t("kitLazy.updated"));
-      code += reply.code;
+    // The rest in parallel: each part is a bridge round trip; serial they stacked up on a cold page.
+    const rest = await Promise.all(Array.from({ length: first.parts - 1 }, (_, index) =>
+      client.rpc(options.rpc, { name: first.name, hash: first.hash, part: index + 1 })));
+    for (let part = 0; part < rest.length; part++) {
+      const reply = rest[part]!;
+      if (reply.api !== first.api || reply.hash !== first.hash || reply.name !== first.name || reply.part !== part + 1 || reply.parts !== first.parts) throw new Error(t("kitLazy.updated"));
     }
+    const code = first.code + rest.map(reply => reply.code).join("");
     textHash = first.hash;
     texts.set(first.hash, code);
+    storeChunk(first.name, first.hash, code);
     return code;
   };
   const load = () => {

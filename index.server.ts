@@ -63,6 +63,14 @@ async function closedTurnEnd(paseo: PaseoApi, agentId: string): Promise<{ at: st
 }
 
 export default function contribute(host: PluginServerContext) {
+  // 启动性能观测（2.24）：每个 RPC 超过 200ms 记一条（daemon 日志 [c4isr-perf]），定位面板打开慢的元凶；无开销路径直接放行。
+  const perfT0 = Date.now();
+  const rawHandle = host.handle.bind(host);
+  (host as { handle: typeof host.handle }).handle = (contract, handler) => rawHandle(contract, async (input, context) => {
+    const start = Date.now();
+    try { return await handler(input, context); }
+    finally { const ms = Date.now() - start; if (ms > 200) console.warn(`[c4isr-perf] rpc ${contract.name} ${ms}ms`); }
+  });
   const locales = createLocaleService(host, { pluginId: "c4isr", builtins: BUILTIN_CATALOGS });
   const telemetry = new TelemetryStore();
   // The ledger every message to an Agent goes through (server/send-ledger.ts); every RPC below hands it the daemon API. A quick
@@ -259,6 +267,7 @@ export default function contribute(host: PluginServerContext) {
   // AI 生成标题 (`observatory.title.update`, better-paseo 移植): helper-agent titles + 「新任务自动起名」.
   const removeTitleGeneration = registerTitleGeneration(server);
   registerStop(server);
+  console.warn(`[c4isr-perf] contribute setup ${Date.now() - perfT0}ms`);
   return async () => {
     locales.dispose();
     deferred.stop();

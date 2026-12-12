@@ -328,6 +328,13 @@ export function createAgentDirectory(api: AgentDirectoryApi, options: DirectoryO
           if (snapshot.size >= maxAgents) break;
         }
         if (!page.pageInfo.hasMore) break;
+        // 启动渐进渲染（2.24）：首装还在 loading（没有任何完整同步）时，每读完一页就把最新的一批画出去，
+        // 看板不必等整个目录（上限 2000、分页最多 50 页）读完才出现。排序 updated_at desc，先到的就是最上面的。
+        // 完整同步后的刷新仍只在结尾发布：中途发布会把还没重读到的行短暂撤下，看板会闪空。
+        if (state.loading) {
+          records = overlayLive(snapshot, since);
+          publishRecords({ loading: false, isRefreshing: true });
+        }
         const next = page.pageInfo.nextCursor;
         // Bound work even if a faulty daemon returns duplicate-only pages forever.
         if (snapshot.size >= maxAgents || pages >= 50 || !next || seenCursors.has(next)) {
