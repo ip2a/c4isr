@@ -22,7 +22,8 @@ import { useAnalytics } from "./use-analytics";
 import { useViewPreferences } from "./use-view-preferences";
 import { readReceiptQueryKey, useReadReceipts } from "./use-read-receipts";
 import { useLineage, useLineageRescan } from "./use-lineage";
-import type { LineageBackfillState } from "../shared/lineage-rpc";
+import { forkEdgeMap, type LineageBackfillState } from "../shared/lineage-rpc";
+import { ancestorsOf, type LineageAncestor } from "../shared/lineage";
 import { useAgentActivity } from "./use-agent-activity";
 import { backgroundQueryKey, useBackground } from "./use-background";
 import { liveExtrasQueryKey, useLiveExtras } from "./use-live-extras";
@@ -266,6 +267,18 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       return withWorkflow(enriched, workflowEntries ? entry ?? null : undefined);
     });
   }, [data.agents, telemetry, background, workflowEntries, readReceipts, archiveOrigins, unreadMarks, liveExtras.data]);
+  // 卡片血脉行 (shared/lineage ancestorsOf): every card's direct-ancestor chain. The edge map is the backfill scan's
+  // recovered forks — useLineage already polls at the dashboard root and its revision short-circuit read is cheap.
+  const lineageEdges = useMemo(() => forkEdgeMap(lineage?.edges ?? []), [lineage?.edges]);
+  const ancestorMap = useMemo(() => {
+    const byId = new Map(loadedAgents.map(agent => [agent.id, agent]));
+    const map = new Map<string, LineageAncestor[]>();
+    for (const agent of loadedAgents) {
+      const chain = ancestorsOf(agent.id, byId, lineageEdges);
+      if (chain.length) map.set(agent.id, chain);
+    }
+    return map;
+  }, [loadedAgents, lineageEdges]);
   const agents = useMemo(() => loadedAgents.filter(agent => archiveMode ? !!agent.archivedAt : !agent.archivedAt), [loadedAgents, archiveMode]);
   // Range, snooze and event-window filters change only at exact boundaries; between them the
   // derived lists keep their identity while displayed relative times still tick with `now`.
@@ -894,13 +907,13 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     : <View style={{ width: 240, flexShrink: 1 }}><SearchField theme={theme} testID="board-search-input" value={query} onChangeText={setQuery} placeholder={t("coreDashboard.searchTasksProjectsOrBranches")} accessibilityLabel={t("coreDashboard.searchSessions")} /></View>) : null;
   const tabsRow = <ViewTabs theme={theme} value={tab} onChange={changeTab} tabs={tabs} accessibilityLabel={t("coreDashboard.view")} />;
   const sessionList = <SessionList items={items} theme={theme} compact={compact} selectedId={selectedId} expanded={expanded} forceExpanded={revealing} now={rowNow} signals={signals} rates={rates}
-    heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} marked={archiveMarks ?? undefined} fields={habits.cardFields} serverId={host.id} navigation={navigation} empty={empty} listRef={list} onScrollEnd={onScrollEnd} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} onSnooze={snoozeCard} onSnoozeCancel={snoozeCancelCard} />;
+    heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} ancestors={ancestorMap} ancestorsRevision={lineage?.revision} marked={archiveMarks ?? undefined} fields={habits.cardFields} serverId={host.id} navigation={navigation} empty={empty} listRef={list} onScrollEnd={onScrollEnd} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} onSnooze={snoozeCard} onSnoozeCancel={snoozeCancelCard} />;
   const columnCount = habits.recentColumn ? 3 : 2;
   // 折叠一条泳道：邻列保持 laneWidth 不动，折叠列缩成 40px 竖条，板宽收缩——腾出的宽由 SplitView 右侧详情半区吃掉。
   const lane = laneWidth(surfaceWidth, columnCount);
   const boardWidth = columnsBoardWidth(surfaceWidth, columnCount, foldedColumns.size);
   const sessionColumns = columns ? <SessionColumns ref={columnsRef} theme={theme} columns={columns} filtered={filtered} resetKey={resetKey} boardWidth={surfaceWidth > 0 ? boardWidth : undefined} laneWidth={surfaceWidth > 0 ? lane : undefined} foldedColumns={foldedColumns} onToggleColumn={toggleColumn} now={rowNow} selectedId={selectedId} expanded={expanded} forceExpanded={revealing} signals={signals} rates={rates}
-    heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} marked={archiveMarks ?? undefined} fields={habits.cardFields} serverId={host.id} navigation={navigation} recentLimit={habits.recentThreads} recentColumn={habits.recentColumn} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} undecided={undecided.length} onMarkUndecided={holdAllUndecided} onSnooze={snoozeCard} onSnoozeCancel={snoozeCancelCard} ready={!data.loading} /> : null;
+    heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} ancestors={ancestorMap} ancestorsRevision={lineage?.revision} marked={archiveMarks ?? undefined} fields={habits.cardFields} serverId={host.id} navigation={navigation} recentLimit={habits.recentThreads} recentColumn={habits.recentColumn} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} undecided={undecided.length} onMarkUndecided={holdAllUndecided} onSnooze={snoozeCard} onSnoozeCancel={snoozeCancelCard} ready={!data.loading} /> : null;
   const pushDetail = compact && !!selected && listTab;
   const chrome = !(compact && tab === "insights" && hubPushed);
   // 根 ref 给键盘域做「本实例可见」守卫：宿主把面板 Esc 藏起再快捷键重开时会同时挂两份 surface

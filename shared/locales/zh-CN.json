@@ -1535,7 +1535,10 @@
     "fromHost": "来自 {host}",
     "fromAnotherHost": "来自另一台主机",
     "delegatedFromHost": "由 {host} 上的 Agent 委派",
-    "delegatedFromAnotherHost": "由另一台主机上的 Agent 委派"
+    "delegatedFromAnotherHost": "由另一台主机上的 Agent 委派",
+    "lineageDepth": "共{count}辈",
+    "lineageRow": "血脉：来自 {value1}，共 {value2} 辈",
+    "openAncestor": "打开祖先会话 {value1}"
   },
   "secondarySessionColumns": {
     "emptyAttention": "暂无待我处理的会话",
@@ -3366,7 +3369,8 @@
     "fieldContext": "上下文",
     "fieldCache": "缓存倒计时",
     "fieldHeartbeats": "心跳",
-    "fieldDelegated": "委派来源"
+    "fieldDelegated": "委派来源",
+    "fieldLineage": "血脉"
   },
   "titleSettings": {
     "title": "AI 生成标题",

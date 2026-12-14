@@ -49,6 +49,29 @@ function parentOf(agent: AgentRecord, scanned?: Readonly<Record<string, string>>
 
 const order = (a: AgentRecord, b: AgentRecord) => (a.createdAt ?? "").localeCompare(b.createdAt ?? "") || a.id.localeCompare(b.id);
 
+/** One resolved step up: the ancestor's record plus the edge that links it (fork = 分叉续写, child = 委派). */
+export interface LineageAncestor { agent: AgentRecord; kind: EdgeKind }
+
+/**
+ * 直系祖先链 (direct ancestors, nearest first): walks `parentOf` up through `byId` — the same edge resolution the
+ * 血脉 tab lays out, so a card's 血脉行 and the graph never disagree. Stops at a parent without a record (not
+ * loaded: pruned / another host — nothing to show or tap), a cycle, or `cap`. Pure model, node:test covers it.
+ */
+export function ancestorsOf(agentId: string, byId: ReadonlyMap<string, AgentRecord>, scanned?: Readonly<Record<string, string>>, cap = 9): LineageAncestor[] {
+  const chain: LineageAncestor[] = [], seen = new Set([agentId]);
+  let current = byId.get(agentId);
+  while (current && chain.length < cap) {
+    const parent = parentOf(current, scanned);
+    if (!parent || seen.has(parent.id)) break;
+    const record = byId.get(parent.id);
+    if (!record) break;
+    seen.add(record.id);
+    chain.push({ agent: record, kind: parent.kind });
+    current = record;
+  }
+  return chain;
+}
+
 /**
  * Families only: agents with a parent edge or at least one child (孤立的单会话没有血脉可看). An edge whose parent is
  * not in the set still counts — the node is kept as a detached root (孤儿降根, `detached`), not dropped. Label cycles

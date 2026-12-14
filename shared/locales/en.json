@@ -1652,7 +1652,10 @@
     "fromHost": "From {host}",
     "fromAnotherHost": "From another host",
     "delegatedFromHost": "Delegated by an agent on {host}",
-    "delegatedFromAnotherHost": "Delegated by an agent on another host"
+    "delegatedFromAnotherHost": "Delegated by an agent on another host",
+    "lineageDepth": "{count} generations",
+    "lineageRow": "Lineage: from {value1}, {value2} generations",
+    "openAncestor": "Open ancestor session {value1}"
   },
   "secondarySessionColumns": {
     "emptyAttention": "No sessions need you",
@@ -3594,7 +3597,8 @@
     "fieldContext": "Context",
     "fieldCache": "Cache countdown",
     "fieldHeartbeats": "Heartbeats",
-    "fieldDelegated": "Delegated from"
+    "fieldDelegated": "Delegated from",
+    "fieldLineage": "Lineage"
   },
   "titleSettings": {
     "title": "AI title generation",

@@ -40,6 +40,7 @@ export const habitsSettingsSchema = z.object({
     cache: z.boolean().default(true),
     heartbeats: z.boolean().default(true),
     delegated: z.boolean().default(true),
+    lineage: z.boolean().default(true),
   }).prefault({}),
   /** 工作流标签词汇表 (标签管理): user-managed tags; name doubles as the display text, pinned ones are quick chips in 编辑标签. */
   workflowTags: z.array(workflowTagSchema).max(16)

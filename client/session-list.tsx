@@ -1,12 +1,13 @@
 import { joinList } from "../shared/i18n";
 import { t } from "../shared/text";
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode, type Ref } from "react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode, type Ref } from "react";
 import { Animated, Pressable, Text, View, type FlatList as NativeFlatList, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { usePaseo, useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { FlatList, Icon, useToast } from "@getpaseo/plugin/client/react-native";
 import { HABITS_DEFAULTS, habitsSettings, type CardFields } from "../shared/habits";
+import type { LineageAncestor } from "../shared/lineage";
 import { acknowledgement, completionReadState, contextPressure, knownCompletionAt, ownTurnRunning, parentServerOf, type AgentRecord, type AgentTodo, type AgentTreeNode } from "../shared/model";
 import { snoozeToken } from "../shared/preferences";
 import { markCompletionRead, type ReadReceipt } from "../shared/read-state";
@@ -111,7 +112,7 @@ function rowReason(agent: AgentRecord, phase: Phase, now: number): ReasonLine | 
 export { mixHex } from "./kit";
 
 /** Memoized: a clock tick re-renders only rows whose time label or signal changed; running timers tick on their own. */
-export const SessionRow = memo(function SessionRow({ item, theme, compact, selected, expanded, signal, rate, heartbeats, recap, day, now, marked = false, delegatedFrom = null, fields, navigation, serverId, onSnooze, onSnoozeCancel, onToggle, onSelect, onContext, pressRef, registerRow }: {
+export const SessionRow = memo(function SessionRow({ item, theme, compact, selected, expanded, signal, rate, heartbeats, recap, ancestors, day, now, marked = false, delegatedFrom = null, fields, navigation, serverId, onSnooze, onSnoozeCancel, onToggle, onSelect, onContext, pressRef, registerRow }: {
   item: Extract<SessionItem, { kind: "row" }>; theme: PluginTheme; compact: boolean; selected: boolean; expanded: boolean; signal?: string;
   /** Output tokens per second of a running agent (from the local provider logs), when it is writing. */
   rate?: number;
@@ -119,6 +120,8 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
   heartbeats?: readonly HeartbeatSummary[];
   /** Its 每轮小结, judged here against the turn the row shows. */
   recap?: RecapView | null;
+  /** 血脉行: this card's direct ancestors, nearest first (shared/lineage ancestorsOf); empty/absent = no row. */
+  ancestors?: LineageAncestor[];
   /** 使用习惯 卡片显示字段 (shared/habits.ts): which lines/chips the card shows; absent = all on. */
   fields?: CardFields;
   /** The device's day (a limit's row: the clock): reasons say 明天 / 今天 relative to it. */
@@ -306,6 +309,8 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
             <Icon name="RobotArm" size={11} color={colors.foregroundMuted} />
             <View style={{ flex: 1, minWidth: 0 }}><MetaLine theme={theme} parts={[provider, row.node.cycleBroken ? t("secondarySessionList.aCycleInTheParentRelationship") : null]} /></View>
           </View> : null}
+          {/* 血脉行 (direct ancestors): 顶层卡缺上下文时补回「从哪来」；嵌套卡 (depth>0) 父卡就在头顶，缩进已表达血缘，不重复。 */}
+          {fields?.lineage !== false && depth === 0 && ancestors?.length ? <LineageRow theme={theme} chain={ancestors} onOpen={onSelect} /> : null}
           {reason ? <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs, minWidth: 0, paddingRight: reserve }}>
             <Icon name={reason.icon} size={12} color={hueColor(theme, reason.hue)} />
             <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: hueColor(theme, reason.hue, "text"), fontSize: fontSize.meta, lineHeight: 17, fontWeight: "500" }}>{reason.text}</Text>
@@ -343,9 +348,34 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
   </View>;
 });
 
+/** 血脉行: `⤴ 父标题 › 祖标题 …共N辈` — one ellipsized line for the card's direct ancestors (shared/lineage
+ * ancestorsOf); no ancestors, no row, so cards without lineage keep their height. Every name taps through to that
+ * ancestor's detail — which carries the same row, so a long chain walks up step by step instead of printing itself
+ * on one card. Edge kinds read at a glance: 分续 fork = GitFork/violet, 委派 child = Network/indigo (DelegatedChip 同色). */
+function LineageRow({ theme, chain, onOpen }: { theme: PluginTheme; chain: readonly LineageAncestor[]; onOpen: (agentId: string) => void }) {
+  const { colors } = theme;
+  const head = chain[0]!;
+  const shown = chain.slice(0, 2);
+  return <View accessibilityLabel={t("secondarySessionList.lineageRow", { value1: head.agent.title || t("secondarySessionList.unnamedAgent"), value2: chain.length })}
+    style={{ flexDirection: "row", alignItems: "center", gap: space.xs, minWidth: 0, paddingRight: 4 }}>
+    <Icon name={head.kind === "child" ? "Network" : "GitFork"} size={11} color={hueColor(theme, head.kind === "child" ? "indigo" : "violet")} />
+    {shown.map((step, index) => <Fragment key={step.agent.id}>
+      {index ? <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta }}>›</Text> : null}
+      <Pressable accessibilityRole="button" accessibilityLabel={t("secondarySessionList.openAncestor", { value1: step.agent.title || t("secondarySessionList.unnamedAgent") })}
+        onPress={() => onOpen(step.agent.id)} hitSlop={4} style={{ flexShrink: 1, minWidth: 0 }}>
+        <Text numberOfLines={1} style={{ color: hueColor(theme, step.kind === "child" ? "indigo" : "violet", "text"), fontSize: fontSize.meta, lineHeight: 17, fontWeight: "500" }}>
+          {step.agent.title || t("secondarySessionList.unnamedAgent")}
+        </Text>
+      </Pressable>
+    </Fragment>)}
+    {chain.length > shown.length ? <Text numberOfLines={1} style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, flexShrink: 0, fontVariant: ["tabular-nums"] }}>
+      …{t("secondarySessionList.lineageDepth", { count: chain.length })}
+    </Text> : null}
+  </View>;
+}
+
 /** Chinese count contract before catalog extraction: {count} 个需要处理. Uses the most urgent child's color and mark (P3-3). */
-function ChildAttention({ theme, count, phase }: { theme: PluginTheme; count: number; phase: AttentionPhase }) {
-  const look = phases[phase];
+function ChildAttention({ theme, count, phase }: { theme: PluginTheme; count: number; phase: AttentionPhase }) {  const look = phases[phase];
   return <View style={{ flexDirection: "row", alignItems: "center", gap: space.xxs + 1 }}>
     <Text style={{ color: theme.colors.foregroundMuted, fontSize: fontSize.meta }}>·</Text>
     <Icon name={look.icon} size={11} color={hueColor(theme, look.hue)} />
@@ -413,12 +443,14 @@ export function GroupHeader({ theme, group, title, count }: { theme: PluginTheme
     hue={group === "attention" ? "warn" : group === "running" ? "run" : "muted"} />;
 }
 
-export function SessionList({ items, theme, compact, selectedId, expanded, forceExpanded = false, now, signals, rates, heartbeats, recaps, recapsRevision = "", marked, fields, serverId, navigation, empty, listRef, onScrollEnd, onToggle, onSelect, onContext, onSnooze, onSnoozeCancel }: {
+export function SessionList({ items, theme, compact, selectedId, expanded, forceExpanded = false, now, signals, rates, heartbeats, recaps, recapsRevision = "", ancestors, ancestorsRevision = "", marked, fields, serverId, navigation, empty, listRef, onScrollEnd, onToggle, onSelect, onContext, onSnooze, onSnoozeCancel }: {
   items: readonly SessionItem[]; theme: PluginTheme; compact: boolean; selectedId: string | null; expanded: ReadonlySet<string>; forceExpanded?: boolean; now: number; signals: ReadonlyMap<string, string>;
   rates?: ReadonlyMap<string, number>;
   heartbeats?: ReadonlyMap<string, HeartbeatSummary[]>;
   /** 每轮小结 by Agent (absent while they are off), and their revision, so rows draw again when one changes. */
   recaps?: ReadonlyMap<string, RecapView>; recapsRevision?: string;
+  /** 卡片血脉行: per-card direct-ancestor chains (shared/lineage ancestorsOf), and the scan revision that produced them. */
+  ancestors?: ReadonlyMap<string, LineageAncestor[]>; ancestorsRevision?: string;
   /** Rows waiting for the 归档 confirmation. */
   marked?: ReadonlySet<string>;
   /** 使用习惯 卡片显示字段 (shared/habits.ts). */
@@ -443,21 +475,23 @@ export function SessionList({ items, theme, compact, selectedId, expanded, force
   const listBg = isDarkTheme(theme) ? theme.colors.surface0 : theme.colors.surface1;
   return <FlatList ref={listRef} data={items as SessionItem[]} keyExtractor={item => item.key} style={{ flex: 1, minHeight: 0, backgroundColor: listBg }} contentContainerStyle={{ paddingHorizontal: space.sm, paddingTop: space.xs, paddingBottom: space.xl }}
     onScrollEndDrag={scrollEnd} onMomentumScrollEnd={scrollEnd}
-    initialNumToRender={18} maxToRenderPerBatch={20} windowSize={7} keyboardShouldPersistTaps="handled" extraData={`${now}:${selectedId}:${expanded.size}:${forceExpanded}:${signals.size}:${ratesKey}:${heartbeats?.size ?? 0}:${marked?.size ?? 0}:${recapsRevision}:${hostLabels.size}:${fieldsKey}`}
+    initialNumToRender={18} maxToRenderPerBatch={20} windowSize={7} keyboardShouldPersistTaps="handled" extraData={`${now}:${selectedId}:${expanded.size}:${forceExpanded}:${signals.size}:${ratesKey}:${heartbeats?.size ?? 0}:${marked?.size ?? 0}:${recapsRevision}:${ancestorsRevision}:${hostLabels.size}:${fieldsKey}`}
     ListEmptyComponent={<View>{empty}</View>}
     renderItem={({ item }) => {
       if (item.kind === "section") return <GroupHeader theme={theme} group={item.group} title={item.title} count={item.count} />;
-      return <SessionRowItem item={item} theme={theme} compact={compact} selectedId={selectedId} expanded={expanded} forceExpanded={forceExpanded} now={now} signals={signals} rates={rates} heartbeats={heartbeats} recaps={recaps} marked={marked} fields={fields} serverId={serverId} navigation={navigation} onSnooze={onSnooze} onSnoozeCancel={onSnoozeCancel} onToggle={onToggle} onSelect={onSelect} onContext={onContext} />;
+      return <SessionRowItem item={item} theme={theme} compact={compact} selectedId={selectedId} expanded={expanded} forceExpanded={forceExpanded} now={now} signals={signals} rates={rates} heartbeats={heartbeats} recaps={recaps} ancestors={ancestors} marked={marked} fields={fields} serverId={serverId} navigation={navigation} onSnooze={onSnooze} onSnoozeCancel={onSnoozeCancel} onToggle={onToggle} onSelect={onSelect} onContext={onContext} />;
     }} />;
 }
 /** Midnight of the device's day: rows without a live clock re-render once a day for 明天 / 今天. */
 const dayOf = (now: number) => { const date = new Date(now); return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime(); };
 
 /** One row with its per-item lookups (heartbeats, delegated-from label), shared by the single column and the two-column board. */
-export function SessionRowItem({ item, theme, compact, selectedId, expanded, forceExpanded = false, now, signals, rates, heartbeats, recaps, marked, fields, serverId, navigation, copy = false, onSnooze, onSnoozeCancel, onToggle, onSelect, onContext, pressRef, registerRow }: {
+export function SessionRowItem({ item, theme, compact, selectedId, expanded, forceExpanded = false, now, signals, rates, heartbeats, recaps, ancestors, marked, fields, serverId, navigation, copy = false, onSnooze, onSnoozeCancel, onToggle, onSelect, onContext, pressRef, registerRow }: {
   item: Extract<SessionItem, { kind: "row" }>; theme: PluginTheme; compact: boolean; selectedId: string | null; expanded: ReadonlySet<string>; forceExpanded?: boolean; now: number;
   signals: ReadonlyMap<string, string>; rates?: ReadonlyMap<string, number>; heartbeats?: ReadonlyMap<string, HeartbeatSummary[]>;
   recaps?: ReadonlyMap<string, RecapView>; marked?: ReadonlySet<string>; fields?: CardFields; serverId?: string; navigation?: PluginSurfaceProps["navigation"];
+  /** 卡片血脉行: per-card direct-ancestor chains (shared/lineage ancestorsOf); absent or empty = the row stays off. */
+  ancestors?: ReadonlyMap<string, LineageAncestor[]>;
   /** 泳道动效的副本卡（better-paseo copy）：不向板的 store 注册自己。 */
   copy?: boolean;
   onSnooze?: (agent: AgentRecord) => void;
@@ -480,6 +514,7 @@ export function SessionRowItem({ item, theme, compact, selectedId, expanded, for
     <Animated.View style={motion ? { opacity: motion.opacity, transform: [{ translateX: motion.x }, { translateY: motion.y }] } : undefined}>
       <SessionRow item={item} theme={theme} compact={compact} selected={id === selectedId} expanded={forceExpanded || expanded.has(id)} now={minute}
         signal={signals.get(id)} rate={rates?.get(id)} heartbeats={heartbeats?.get(id)} recap={recaps?.get(id) ?? null} day={item.row.node.agent.stop ? minute : dayOf(minute)}
+        ancestors={ancestors?.get(id)}
         marked={marked?.has(id) ?? false} delegatedFrom={from ? hostLabels.get(from) ?? "" : null} fields={fields} navigation={navigation} serverId={serverId} onSnooze={onSnooze} onSnoozeCancel={onSnoozeCancel} onToggle={onToggle} onSelect={onSelect} onContext={onContext} pressRef={pressRef} registerRow={copy ? undefined : registerRow} />
     </Animated.View>
   </View>;
