@@ -5,10 +5,12 @@ import { t } from "../shared/text";
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { Pressable, Text, View } from "react-native";
 import { usePaseo, useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { Icon, ScrollView, copyText, useToast } from "@getpaseo/plugin/client/react-native";
+import { FlatList, Icon, ScrollView, copyText, useToast } from "@getpaseo/plugin/client/react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { acknowledgement, applyReadReceipt, completionReadState, formatTokens, knownCompletionAt, observedRound, ownTurnRunning, parentServerOf, sameResultSource, stopUnseen, waitingKind, type AgentRecord } from "../shared/model";
+import { ancestorsOf, FORK_SOURCE_LABEL, parentOf, type EdgeKind } from "../shared/lineage";
+import { forkEdgeMap } from "../shared/lineage-rpc";
 import { snoozeAvailable, snoozeToken } from "../shared/preferences";
 import { eventLabel, type TelemetrySnapshot } from "../shared/telemetry";
 import type { HeartbeatSummary } from "../shared/schedules";
@@ -16,12 +18,13 @@ import { getSessionEvidence } from "../shared/history";
 import { getAgentResult, mergeAgentResult, type AgentResultState } from "../shared/results";
 import { markCompletionRead, markCompletionUnread, type ReadReceipt } from "../shared/read-state";
 import { stopAgentRpc } from "../shared/stop";
-import { ActionMenu, Banner, BottomBar, Button, IconButton, MetaLine, Skeleton, Tabs, Toolbar, compactNumber, fontSize, formatDuration, relativeTime, space, type ButtonVariant, type MenuAction } from "./kit";
-import { IdentityLine, InfoButton, KeyValue, PaneLabel, StatRow, checkoutName, providerLine, stateName, useClock } from "./ui";
-import { EventGlyph, PhaseLine, hueColor } from "./status";
+import { ActionMenu, Banner, BottomBar, Button, EmptyState, IconButton, MetaLine, Row, SectionHeader, Skeleton, Tabs, Toolbar, compactNumber, fontSize, formatDuration, hairline, relativeTime, space, type ButtonVariant, type MenuAction } from "./kit";
+import { IdentityLine, InfoButton, KeyValue, PaneLabel, StatRow, checkoutName, providerLine, stateName, statusNames, useClock } from "./ui";
+import { EventGlyph, PhaseLine, StatusGlyph, hueColor, phaseOf } from "./status";
 import { CodeBlock, TimelineContent } from "./timeline-view";
 import { PinnedInput, ResultView, permissionRequests } from "./result-view";
 import { SubtasksView } from "./subtasks-view";
+import { useLineage } from "./use-lineage";
 import { InsightsPanel } from "./insights";
 import { useTimeline } from "./use-timeline";
 import { useDigest } from "./use-digest";
@@ -52,6 +55,7 @@ import { ContextMenu } from "./context-menu";
 import { bindContextMenu, openAgentInNewTab, type WindowPoint } from "./web";
 import { useWorkflowAction } from "./use-workflow-action";
 import { WorkflowTagChips } from "./workflow-tags";
+import { workflowTagLabel } from "../shared/workflow-tags";
 
 interface AgentDetailProps { hostId: string; agent: AgentRecord;
   /** The page's Agents (for 子任务); the panel passes none and reads the directory only while 子任务 is open. */ agents?: AgentRecord[]; theme: PluginTheme; compact: boolean; navigation?: PluginSurfaceProps["navigation"]; onSelectAgent: (id: string) => void;
@@ -67,6 +71,7 @@ interface AgentDetailProps { hostId: string; agent: AgentRecord;
   onActionsMenuOpenChange?: (open: boolean) => void }
 // Each tab has its own colour, so the section you are in reads at a glance.
 const tabs = [{ value: "result", get label() { return t("coreAgentDetail.result"); }, icon: "FileCheck", tone: "green" }, { value: "digest", get label() { return t("coreAgentDetail.recap"); }, icon: "ChartGantt", tone: "fuchsia" }, { value: "timeline", get label() { return t("coreAgentDetail.timeline"); }, icon: "ListTree", tone: "blue" }, { value: "children", get label() { return t("coreAgentDetail.subtasks"); }, icon: "Workflow", tone: "violet" },
+  { value: "lineage", get label() { return t("coreAgentDetail.lineageTab"); }, icon: "FlameKindling", tone: "cyan" },
   { value: "diagnostics", get label() { return t("coreAgentDetail.diagnostics"); }, icon: "Stethoscope", tone: "orange" }, { value: "insights", get label() { return t("coreAgentDetail.analysis"); }, icon: "Sparkles", tone: "pink" }] as const;
 type DetailTab = typeof tabs[number]["value"];
 type Action = { key: string; label: string; icon: string; onPress: () => void; busy?: boolean; disabled?: boolean };
@@ -259,19 +264,22 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
   const restoreAction: Action | null = agent.archivedAt ? { key: "restore", label: restoring.restoring ? t("coreAgentDetail.restoring") : t("coreAgentDetail.restoreSession"), icon: "History", onPress: () => void restoreOriginal(), busy: restoring.restoring } : null;
   // 稍后处理（泳道规则）：待我处理一律可用——snooze token 三种阻塞态都有；面板/头部不再挑二级状态。
   const snoozeAction: Action | null = detailLane === "needsMe" && snoozeToken(agent) && snooze ? { key: "snooze", label: t("coreAgentDetail.snooze"), icon: "Clock3", onPress: snooze } : null;
-  // 暂存并搁置 lives in the detail, not on the board card: filing with a tag is a considered move, not a hover tap.
-  const shelveAction: Action | null = !agent.archivedAt && workflow.canFile ? { key: "read-shelve", label: t("workflowActions.holdAndShelve"), icon: "Pause", onPress: workflow.holdAndShelve, busy: workflow.busy === "shelve" } : null;
+  // 暂存并 #标签（2026-12 配置驱动）：会话操作热区 = 标签管理里勾了「热区」的标签逐个成钮；会话折叠区 = menu() 里
+  // 勾了「折叠区」的标签。key 同为 workflow-shelve:{tag}，键盘面板/三个点按 key 去重，同标签两区只显示一份。
+  const shelveActions: Action[] = !agent.archivedAt && workflow.canFile
+    ? workflow.headerTags.map(tag => ({ key: `workflow-shelve:${tag}`, label: t("workflowActions.holdAndTag", { value1: workflowTagLabel(tag) }), icon: "Pause", onPress: () => workflow.holdAndShelve(tag), busy: workflow.busy === "shelve" }))
+    : [];
   // 移回待我处理: un-files the workflow read, and for a natively read row puts the 标为未读 mark back (plugin-local), so the row rejoins 需要处理 until read again.
   // 标为未读: a plugin-local mark (the host's native attention is already clear), so the row rejoins 需要处理 until read again.
   // 移回待我处理 (un-filing the workflow read) stays in the menus — the two concepts are independent.
   const unreadAction: Action | null = !agent.archivedAt && readState === "read" ? { key: "unread", label: t("coreAgentDetail.markUnread"), icon: "RotateCcw", onPress: () => void markUnreadOriginal(), busy: unreading } : null;
-  const ordered = (agent.archivedAt ? [restoreAction, open] : [open, read, shelveAction, unreadAction, compact ? null : snoozeAction, archive]).filter((item): item is Action => !!item);
+  const ordered = (agent.archivedAt ? [restoreAction, open] : [open, read, ...shelveActions, unreadAction, compact ? null : snoozeAction, archive]).filter((item): item is Action => !!item);
   // Detail actions share the outlined secondary look (no filled accent); restore stays primary when it leads.
   const variantOf = (action: Action, _index: number): ButtonVariant => action.key === "restore" ? "primary" : "secondary";
   const menu: MenuAction[] = [
     ...(unread && onReadNext ? [{ key: "read-only", label: t(workflow.canFile ? "workflowActions.moveToHolding" : "coreAgentDetail.markRead"), icon: "Check", hint: t("coreAgentDetail.stayOnThisResult"), disabled: reading || result.isPending, onPress: () => void acknowledge(false) }] : []),
     ...(compact && snoozeAction ? [{ key: "snooze", label: t("coreAgentDetail.snooze"), icon: "Clock3", hint: t("coreAgentDetail.remindLaterOrImmediatelyWhen"), onPress: snoozeAction.onPress }] : []),
-    ...(compact && shelveAction ? [{ key: "read-shelve", label: t("workflowActions.holdAndShelve"), icon: "Pause", onPress: shelveAction.onPress }] : []),
+    ...(compact ? shelveActions.map(action => ({ key: action.key, label: action.label, icon: "Pause", onPress: action.onPress })) : []),
     // refetch() forces a read even while the query waits, which would load an archived schedule session.
     ...(tab === "result" && !waitForTap ? [{ key: "refresh", label: t("coreAgentDetail.refreshResult"), icon: "RefreshCw", onPress: () => void result.refetch() }] : []),
     ...(viewParent ? [{ key: "parent", label: t("coreAgentDetail.viewParentAgent"), icon: "CornerLeftUp", ...(parentServer ? { hint: t("coreAgentDetail.parentOnHost", { host: parentHost ?? t("coreAgentDetail.anotherHost") }) } : {}), onPress: viewParent }] : []),
@@ -288,7 +296,7 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
     } }] : []),
     { key: "copy-id", label: t("coreAgentDetail.copyAgentId"), icon: "Copy", onPress: () => { void copyText(agent.id).then(() => toast.show(t("coreAgentDetail.agentIdCopied"))).catch(() => toast.error(t("coreAgentDetail.couldNotCopy"))); } },
     ...extraActions,
-  ];
+  ].filter((action, index, all) => all.findIndex(item => item.key === action.key) === index); // 按 key 去重：compact 补位项与 workflow.menu() 的同标签项不再两行。
   const headerToggle = <Pressable accessibilityRole="button" accessibilityLabel={headerOpen ? t("coreAgentDetail.hideSessionInfo") : t("coreAgentDetail.showSessionInfo")} accessibilityState={{ expanded: headerOpen }} onPress={() => setHeaderOpen(open => !open)} hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
     style={{ flexDirection: "row", alignItems: "center", gap: space.xs, flexShrink: 0, height: 28 }}>
     <Icon name={headerOpen ? "ChevronUp" : "ChevronDown"} size={14} color={colors.foregroundMuted} />
@@ -361,6 +369,8 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
     : tab === "timeline" ? <TimelineContent timeline={timeline} theme={theme} cacheKey={agent.id} focusRef={focusRef} header={scrolled} inset={inset} />
     : tab === "children" ? agents ? <SubtasksView agent={agent} agents={agents} theme={theme} inset={inset} onSelectAgent={onSelectAgent} onViewParent={viewParent} header={scrolled} />
       : <DirectorySubtasks agent={agent} theme={theme} inset={inset} onSelectAgent={onSelectAgent} onViewParent={viewParent} header={scrolled} />
+    : tab === "lineage" ? agents ? <LineageView agent={agent} agents={agents} theme={theme} inset={inset} onSelectAgent={onSelectAgent} header={scrolled} />
+      : <DirectoryLineage agent={agent} theme={theme} inset={inset} onSelectAgent={onSelectAgent} header={scrolled} />
     : <ScrollView testID="detail-scroller" contentOffset={{ x: 0, y: memory.scroll }} onScroll={event => { memory.scroll = event.nativeEvent.contentOffset.y; }} scrollEventThrottle={100} contentContainerStyle={{ paddingHorizontal: inset, paddingBottom: space.xxl, gap: space.lg }}>
       {scrolled}
       <View style={{ paddingTop: compact ? 0 : space.lg }}>
@@ -413,6 +423,65 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
 function DirectorySubtasks(props: Omit<Parameters<typeof SubtasksView>[0], "agents">) {
   const data = useObservatory({ includeArchived: !!props.agent.archivedAt });
   return <SubtasksView {...props} agents={data.agents} />;
+}
+
+/** The panel's 血脉: same directory fallback as DirectorySubtasks. */
+function DirectoryLineage(props: Omit<Parameters<typeof LineageView>[0], "agents">) {
+  const data = useObservatory({ includeArchived: !!props.agent.archivedAt });
+  return <LineageView {...props} agents={data.agents} />;
+}
+
+type LineageEntry =
+  | { kind: "section"; id: string; label: string; count: number }
+  /** `depth` walks up the ancestor chain (0 = the direct parent); descendants are all depth 0 (direct only — their own
+   * subtrees live in the 子任务 tab). */
+  | { kind: "member"; id: string; agent: AgentRecord; edge: EdgeKind; depth: number };
+
+/**
+ * 血脉 tab: this session's direct ancestors above, direct descendants below, one row each — tapping swaps the drawer
+ * to that session (its own 血脉 tab continues the walk). Edge resolution is the 血脉 board's own (shared/lineage:
+ * fork label > recovered scan edge > delegated parent), so all three views agree. The backfill scan is polled only
+ * while this tab is mounted (revision short-circuit reads are cheap), which also works on the panel where the page
+ * has no scan state to share.
+ */
+function LineageView({ agent, agents, theme, inset, onSelectAgent, header }: { agent: AgentRecord; agents: AgentRecord[]; theme: PluginTheme; inset: number; onSelectAgent: (id: string) => void; header?: ReactNode }) {
+  const { colors } = theme;
+  const backfill = useLineage();
+  const byId = useMemo(() => new Map(agents.map(item => [item.id, item])), [agents]);
+  const scanned = useMemo(() => forkEdgeMap(backfill.data?.edges ?? []), [backfill.data]);
+  const ancestors = useMemo(() => ancestorsOf(agent.id, byId, scanned), [agent.id, byId, scanned]);
+  const children = useMemo(() => [...byId.values()].filter(item => {
+    if (item.id === agent.id) return false;
+    const parent = parentOf(item, scanned);
+    return parent?.id === agent.id;
+  }).sort((a, b) => (a.createdAt ?? "").localeCompare(b.createdAt ?? "") || a.id.localeCompare(b.id)), [agent.id, byId, scanned]);
+  // A parent pointer exists but no loaded record carries it: the link is real, its other end is not (pruned, another host).
+  const broken = ancestors.length === 0 && children.length === 0
+    && !!(agent.parentAgentId?.trim() || agent.labels[FORK_SOURCE_LABEL]?.trim());
+  const rows: LineageEntry[] = [
+    ...(ancestors.length ? [{ kind: "section" as const, id: "up", label: t("coreAgentDetail.lineageAncestors"), count: ancestors.length },
+      ...ancestors.map((step, depth) => ({ kind: "member" as const, id: `up:${step.agent.id}`, agent: step.agent, edge: step.kind, depth }))] : []),
+    ...(children.length ? [{ kind: "section" as const, id: "down", label: t("coreAgentDetail.lineageDescendants"), count: children.length },
+      ...children.map(item => ({ kind: "member" as const, id: `down:${item.id}`, agent: item, edge: parentOf(item, scanned)!.kind, depth: 0 }))] : []),
+  ];
+  return <FlatList data={rows} keyExtractor={row => row.id} style={{ flex: 1, minHeight: 0 }} initialNumToRender={12} windowSize={5}
+    contentContainerStyle={{ paddingHorizontal: inset, paddingBottom: space.xxl }}
+    ListHeaderComponent={<View style={{ gap: space.md, paddingBottom: space.xs }}>{header}</View>}
+    renderItem={({ item: row }) => {
+      if (row.kind === "section") return <View style={{ marginHorizontal: -space.md }}><SectionHeader theme={theme} title={row.label} count={row.count} /></View>;
+      const title = row.agent.title || t("secondarySessionList.unnamedAgent");
+      return <View style={[{ marginHorizontal: -space.md }, row.depth ? { marginLeft: 16 + (row.depth - 1) * 22, paddingLeft: 6, borderLeftWidth: hairline, borderLeftColor: colors.border } : undefined]}>
+        <Row theme={theme} title={title} accessibilityLabel={t("coreAgentDetail.viewLineageMember", { value1: title })} onPress={() => onSelectAgent(row.agent.id)}
+          leading={<StatusGlyph theme={theme} phase={phaseOf(row.agent)} />}
+          trailing={<Text style={{ color: hueColor(theme, row.edge === "child" ? "indigo" : "violet", "text"), fontSize: fontSize.meta, fontWeight: "500" }}>
+            {t(row.edge === "child" ? "coreAgentDetail.childKind" : "coreAgentDetail.forkKind")}
+          </Text>}
+          subtitle={<MetaLine theme={theme} parts={[providerLine(row.agent), relativeTime(row.agent.lastActivityAt || row.agent.updatedAt)]} />} />
+      </View>;
+    }}
+    ListFooterComponent={rows.length ? null : broken
+      ? <EmptyState theme={theme} icon="FlameKindling" title={t("coreAgentDetail.lineageBrokenTitle")} message={t("coreAgentDetail.lineageParentMissing")} />
+      : <EmptyState theme={theme} icon="FlameKindling" title={t("coreAgentDetail.lineageEmptyTitle")} message={t("coreLineage.emptyHint")} />} />;
 }
 
 /** Provider, usage and totals. A running turn's elapsed time ticks in the phase line instead. */

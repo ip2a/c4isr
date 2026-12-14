@@ -433,7 +433,9 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   }, [rows, sort, archiveMode, columnsMode, attentionOf, snoozedAt, habits.recentThreads, habits.recentColumn]);
   // The board's columns scroll on their own; the single-column offset memory only applies to SessionList.
   useEffect(() => { if (columnsMode) { pendingScroll.current = null; return; } if (pendingScroll.current === null || !items.length) return; const offset = pendingScroll.current; pendingScroll.current = null; scrollOffset.current = offset; if (offset > 0) setTimeout(() => list.current?.scrollToOffset({ offset, animated: false }), 0); }, [items.length, columnsMode]);
-  const selected = selectedId ? agents.find(agent => agent.id === selectedId) : undefined;
+  // Detail selection reads the full directory, not the tab's list: 血脉 jumps land on archived ancestors and the
+  // drawer shows them right here (the archives tab proves the drawer handles archived sessions).
+  const selected = selectedId ? loadedAgents.find(agent => agent.id === selectedId) : undefined;
   const eventAgents = useMemo(() => scoped.filter(agent => matchesAgentStatus(agent, status) && (readFilter === "all" || (readFilter === "read" ? filed(agent) : isUnreadCompletion(agent))) && (focus === "all" || attentionOf(agent))), [scoped, status, readFilter, focus, attentionOf]);
   const scopeIds = useMemo(() => new Set(eventAgents.map(agent => agent.id)), [eventAgents]);
   // Provider subagents only: a Paseo child's work shows on the child's own lane, never double-counted on the parent.
@@ -466,6 +468,9 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       if (!harvestQueue.length && isUnreadCompletion(agent) && !stopUnseen(agent)) { const queue = harvestScope.filter(item => isUnreadCompletion(item) && !stopUnseen(item) && !isCompletionSnoozed(item, snoozes, Date.now())).map(item => ({ id: item.id, token: knownCompletionAt(item)! })); setHarvestQueue(queue); setQueuePosition(Math.max(0, queue.findIndex(item => item.id === agentId))); }
       setSelectedId(agentId); return;
     }
+    // 血脉/卡片祖先跳转: a loaded session outside the current tab's list (archived, other range) still has its record —
+    // open the detail drawer for it instead of bouncing to the host's own conversation page.
+    if (loadedAgents.some(candidate => candidate.id === agentId)) { setSelectedId(agentId); return; }
     setSelectedId(null);
     if (!navigation?.openAgent) { toast.error(t("coreDashboard.thisAgentIsNotInTheCurrent")); return; }
     try { Promise.resolve(navigation.openAgent({ agentId })).catch(error => toast.error(t("coreDashboard.couldNotOpenSession", { value1: error instanceof Error ? error.message : t("coreDashboard.tryAgainLater") }))); }
@@ -551,7 +556,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     catch (error) { toast.error(t("coreAgentDetail.couldNotOpenSession", { value1: error instanceof Error ? error.message : t("coreAgentDetail.tryAgainLater") })); }
   };
   const lastSpaceRef = useRef(0);
-  // Shift+C 清除筛选：handler 只挂一次（依赖 columnsMode），经 ref 现读最新 resetFilters。
+  // 清除筛选（Alt/⌥+Shift+U）：handler 只挂一次（依赖 columnsMode），经 ref 现读最新 resetFilters。
   const resetFiltersRef = useRef(() => {});
   resetFiltersRef.current = resetFilters;
   useEffect(() => {
@@ -568,10 +573,11 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       // 打开会话键（设置页可录制，默认 Space 双击）：每次按下现读存储，改动即时生效；裸键双击、带修饰键单击。
       const openChord = shortcutFromEvent(event, isShortcutMac(), false);
       const isOpen = openChord !== null && openChord === readOpenAgentShortcut();
-      if (!dir && !isOpen && event.key !== "Escape" && event.key !== "Enter" && event.key !== "/" && event.key !== "?"
-        && !(event.shiftKey && event.key === "C") && event.key !== "r" && event.key !== "t") return;
-      // Ctrl/⌘+Home/End 是全板首末跳转（APG grid）；其余修饰键组合只归录制的会话键/系统。
-      if ((event.metaKey || event.ctrlKey || event.altKey) && !isOpen && !jumpAll) return;
+      const clearChord = shortcutFromEvent(event, isShortcutMac());
+      if (!dir && !isOpen && clearChord !== "Alt+Shift+KeyU" && event.key !== "Escape" && event.key !== "Enter" && event.key !== "/" && event.key !== "?"
+        && event.key !== "r" && event.key !== "t") return;
+      // Ctrl/⌘+Home/End 是全板首末跳转（APG grid）；Alt/⌥+Shift+U 清筛选；其余修饰键组合只归录制的会话键/系统。
+      if ((event.metaKey || event.ctrlKey || event.altKey) && !isOpen && !jumpAll && clearChord !== "Alt+Shift+KeyU") return;
       if (event.defaultPrevented || event.isComposing) return;
       const step = jumpAll ? (event.key === "Home" ? "first" : "last") : dir;
       // 详情键盘操作面板开着：↑↓/Enter 全归面板（ContextMenu 的捕获监听后注册后执行，这里必须
@@ -632,9 +638,9 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       }
       // ? 弹快捷键表（同上三家惯例；Shift+/ 即问号，布局里就是 "?" 键值）。
       if (event.key === "?" && !inReply) { event.preventDefault(); event.stopImmediatePropagation(); setHelpOpen(true); return; }
-      // Shift+C 清除筛选（GitHub 惯例）：复位读态/搜索/状态/焦点/暂存/工作区/provider/检出，不碰顶栏项目与时间。
-      // 只在无筛选时也照常响应（幂等）；修饰键组合别归浏览器（Shift+C 无保留键问题）。
-      if (event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey && event.key === "C") {
+      // Alt/⌥+Shift+U 清除筛选：复位读态/搜索/状态/焦点/暂存/工作区/provider/检出，不碰顶栏项目与时间。
+      // 只在无筛选时也照常响应（幂等）；event.key 在 ⌥ 组合下不可靠（布局/dead key），按 event.code 归一化匹配。
+      if (clearChord === "Alt+Shift+KeyU") {
         event.preventDefault();
         event.stopImmediatePropagation();
         resetFiltersRef.current();
@@ -1000,7 +1006,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
           ["Home / End", "coreDashboard.shortcutJumpColumn"],
           ["Ctrl/⌘ + Home / End", "coreDashboard.shortcutJumpBoard"],
           ["/", "coreDashboard.shortcutSearch"],
-          ["Shift+C", "coreDashboard.shortcutClearFilters"],
+          ["Alt/⌥ + Shift + U", "coreDashboard.shortcutClearFilters"],
         ] as const).map(([keys, label]) => <View key={keys} style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
           <Chip theme={theme} label={keys} />
           <Text numberOfLines={2} style={{ flexShrink: 1, color: colors.foreground, fontSize: fontSize.small }}>{t(label)}</Text>

@@ -258,7 +258,16 @@
     "anotherHost": "another host",
     "parentHost": "Parent agent's host",
     "markUnread": "Mark unread",
-    "aiTitleStartFailed": "Could not start title generation"
+    "aiTitleStartFailed": "Could not start title generation",
+    "lineageTab": "Lineage",
+    "lineageAncestors": "Direct ancestors",
+    "lineageDescendants": "Direct descendants",
+    "lineageEmptyTitle": "No lineage yet",
+    "lineageBrokenTitle": "The lineage breaks here",
+    "lineageParentMissing": "The parent session is not among the loaded sessions: it may have been pruned, deleted, or it runs on another host.",
+    "viewLineageMember": "View lineage session {value1}",
+    "forkKind": "Fork",
+    "childKind": "Delegated"
   },
   "coreAgentDigest": {
     "modelTimeShare": "{fraction} of the time was spent thinking and writing replies.",

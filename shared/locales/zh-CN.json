@@ -243,7 +243,16 @@
     "anotherHost": "另一台主机",
     "parentHost": "上级 Agent 所在主机",
     "markUnread": "标为未读",
-    "aiTitleStartFailed": "AI 生成标题启动失败，请重试"
+    "aiTitleStartFailed": "AI 生成标题启动失败，请重试",
+    "lineageTab": "血脉",
+    "lineageAncestors": "直系祖先",
+    "lineageDescendants": "直接后代",
+    "lineageEmptyTitle": "还没有血脉",
+    "lineageBrokenTitle": "血脉在这里断开",
+    "lineageParentMissing": "父会话不在已加载的会话里：可能已归档清理、被删除，或运行在其它宿主上。",
+    "viewLineageMember": "查看血脉会话 {value1}",
+    "forkKind": "分叉",
+    "childKind": "委派"
   },
   "coreAgentDigest": {
     "modelTimeShare": "{fraction} 的时间模型在思考和写回复。",

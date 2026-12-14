@@ -36,7 +36,8 @@ export interface LineageLayout {
   columns: number;
 }
 
-function parentOf(agent: AgentRecord, scanned?: Readonly<Record<string, string>>): { id: string; kind: EdgeKind } | null {
+/** The resolved parent edge of a record: fork label first, then the backfill scan's recovered fork, then the delegated parent. */
+export function parentOf(agent: AgentRecord, scanned?: Readonly<Record<string, string>>): { id: string; kind: EdgeKind } | null {
   const fork = agent.labels[FORK_SOURCE_LABEL]?.trim();
   if (fork) return { id: fork, kind: "fork" };
   // The backfill scan's recovered fork edge (host UI forks record no pointer of their own); a recovered
