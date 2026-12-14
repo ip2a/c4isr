@@ -348,17 +348,17 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
   </View>;
 });
 
-/** 血脉行: `⤴ 父标题 › 祖标题 …共N辈` — one ellipsized line for the card's direct ancestors (shared/lineage
+/** 血脉行: `🔥 父标题 › 祖标题 …共N辈` — one ellipsized line for the card's direct ancestors (shared/lineage
  * ancestorsOf); no ancestors, no row, so cards without lineage keep their height. Every name taps through to that
  * ancestor's detail — which carries the same row, so a long chain walks up step by step instead of printing itself
- * on one card. Edge kinds read at a glance: 分续 fork = GitFork/violet, 委派 child = Network/indigo (DelegatedChip 同色). */
+ * on one card. FlameKindling (lucide) = 血脉/薪火相传; edge kind still reads from the name hue: 分叉 fork violet, 委派 child indigo (DelegatedChip 同色). */
 function LineageRow({ theme, chain, onOpen }: { theme: PluginTheme; chain: readonly LineageAncestor[]; onOpen: (agentId: string) => void }) {
   const { colors } = theme;
   const head = chain[0]!;
   const shown = chain.slice(0, 2);
   return <View accessibilityLabel={t("secondarySessionList.lineageRow", { value1: head.agent.title || t("secondarySessionList.unnamedAgent"), value2: chain.length })}
     style={{ flexDirection: "row", alignItems: "center", gap: space.xs, minWidth: 0, paddingRight: 4 }}>
-    <Icon name={head.kind === "child" ? "Network" : "GitFork"} size={11} color={hueColor(theme, head.kind === "child" ? "indigo" : "violet")} />
+    <Icon name="FlameKindling" size={11} color={hueColor(theme, head.kind === "child" ? "indigo" : "violet")} />
     {shown.map((step, index) => <Fragment key={step.agent.id}>
       {index ? <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta }}>›</Text> : null}
       <Pressable accessibilityRole="button" accessibilityLabel={t("secondarySessionList.openAncestor", { value1: step.agent.title || t("secondarySessionList.unnamedAgent") })}
