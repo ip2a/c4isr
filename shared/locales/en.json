@@ -276,10 +276,7 @@
     "terminalErrorHint": "The terminal may have exited or been closed. Reconnecting reuses an existing one or creates a new one.",
     "terminalRetry": "Reconnect",
     "terminalEmpty": "Terminal ready, waiting for output…",
-    "terminalInputPlaceholder": "Type a command, Enter to run…",
-    "terminalSend": "Send",
-    "terminalCreated": "Created a panel terminal",
-    "terminalReused": "Attached to {value1}"
+    "terminalTapHint": "Tap to type · Enter runs · Ctrl+C interrupts"
   },
   "coreAgentDigest": {
     "modelTimeShare": "{fraction} of the time was spent thinking and writing replies.",

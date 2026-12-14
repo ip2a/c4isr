@@ -261,10 +261,7 @@
     "terminalErrorHint": "终端可能已退出或被关闭；重新接入会复用已有的，没有就新建。",
     "terminalRetry": "重新接入",
     "terminalEmpty": "终端就绪，等待输出…",
-    "terminalInputPlaceholder": "输入命令，回车执行…",
-    "terminalSend": "发送",
-    "terminalCreated": "已新建面板终端",
-    "terminalReused": "已接入 {value1}"
+    "terminalTapHint": "点这里开始输入 · Enter 执行 · Ctrl+C 中断"
   },
   "coreAgentDigest": {
     "modelTimeShare": "{fraction} 的时间模型在思考和写回复。",
