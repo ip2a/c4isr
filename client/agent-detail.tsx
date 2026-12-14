@@ -24,6 +24,7 @@ import { EventGlyph, PhaseLine, StatusGlyph, hueColor, phaseOf } from "./status"
 import { CodeBlock, TimelineContent } from "./timeline-view";
 import { PinnedInput, ResultView, permissionRequests } from "./result-view";
 import { SubtasksView } from "./subtasks-view";
+import { TerminalView } from "./terminal-view";
 import { useLineage } from "./use-lineage";
 import { InsightsPanel } from "./insights";
 import { useTimeline } from "./use-timeline";
@@ -72,6 +73,7 @@ interface AgentDetailProps { hostId: string; agent: AgentRecord;
 // Each tab has its own colour, so the section you are in reads at a glance.
 const tabs = [{ value: "result", get label() { return t("coreAgentDetail.result"); }, icon: "FileCheck", tone: "green" }, { value: "digest", get label() { return t("coreAgentDetail.recap"); }, icon: "ChartGantt", tone: "fuchsia" }, { value: "timeline", get label() { return t("coreAgentDetail.timeline"); }, icon: "ListTree", tone: "blue" }, { value: "children", get label() { return t("coreAgentDetail.subtasks"); }, icon: "Workflow", tone: "violet" },
   { value: "lineage", get label() { return t("coreAgentDetail.lineageTab"); }, icon: "FlameKindling", tone: "cyan" },
+  { value: "terminal", get label() { return t("coreAgentDetail.terminalTab"); }, icon: "SquareTerminal", tone: "amber" },
   { value: "diagnostics", get label() { return t("coreAgentDetail.diagnostics"); }, icon: "Stethoscope", tone: "orange" }, { value: "insights", get label() { return t("coreAgentDetail.analysis"); }, icon: "Sparkles", tone: "pink" }] as const;
 type DetailTab = typeof tabs[number]["value"];
 type Action = { key: string; label: string; icon: string; onPress: () => void; busy?: boolean; disabled?: boolean };
@@ -371,6 +373,7 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
       : <DirectorySubtasks agent={agent} theme={theme} inset={inset} onSelectAgent={onSelectAgent} onViewParent={viewParent} header={scrolled} />
     : tab === "lineage" ? agents ? <LineageView agent={agent} agents={agents} theme={theme} inset={inset} onSelectAgent={onSelectAgent} header={scrolled} />
       : <DirectoryLineage agent={agent} theme={theme} inset={inset} onSelectAgent={onSelectAgent} header={scrolled} />
+    : tab === "terminal" ? <TerminalView theme={theme} agent={agent} inset={inset} />
     : <ScrollView testID="detail-scroller" contentOffset={{ x: 0, y: memory.scroll }} onScroll={event => { memory.scroll = event.nativeEvent.contentOffset.y; }} scrollEventThrottle={100} contentContainerStyle={{ paddingHorizontal: inset, paddingBottom: space.xxl, gap: space.lg }}>
       {scrolled}
       <View style={{ paddingTop: compact ? 0 : space.lg }}>

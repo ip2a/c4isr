@@ -252,7 +252,19 @@
     "lineageParentMissing": "父会话不在已加载的会话里：可能已归档清理、被删除，或运行在其它宿主上。",
     "viewLineageMember": "查看血脉会话 {value1}",
     "forkKind": "分叉",
-    "childKind": "委派"
+    "childKind": "委派",
+    "terminalTab": "终端",
+    "terminalPanelName": "面板终端",
+    "terminalNoWorkspaceTitle": "该会话没有归属工作区",
+    "terminalNoWorkspaceHint": "会话指派到工作区后，这里可以直接打开它的项目终端。",
+    "terminalErrorTitle": "终端接不上",
+    "terminalErrorHint": "终端可能已退出或被关闭；重新接入会复用已有的，没有就新建。",
+    "terminalRetry": "重新接入",
+    "terminalEmpty": "终端就绪，等待输出…",
+    "terminalInputPlaceholder": "输入命令，回车执行…",
+    "terminalSend": "发送",
+    "terminalCreated": "已新建面板终端",
+    "terminalReused": "已接入 {value1}"
   },
   "coreAgentDigest": {
     "modelTimeShare": "{fraction} 的时间模型在思考和写回复。",

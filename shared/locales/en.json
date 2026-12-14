@@ -267,7 +267,19 @@
     "lineageParentMissing": "The parent session is not among the loaded sessions: it may have been pruned, deleted, or it runs on another host.",
     "viewLineageMember": "View lineage session {value1}",
     "forkKind": "Fork",
-    "childKind": "Delegated"
+    "childKind": "Delegated",
+    "terminalTab": "Terminal",
+    "terminalPanelName": "Panel terminal",
+    "terminalNoWorkspaceTitle": "This session has no workspace",
+    "terminalNoWorkspaceHint": "Assign the session to a workspace and its project terminal opens here.",
+    "terminalErrorTitle": "Could not reach the terminal",
+    "terminalErrorHint": "The terminal may have exited or been closed. Reconnecting reuses an existing one or creates a new one.",
+    "terminalRetry": "Reconnect",
+    "terminalEmpty": "Terminal ready, waiting for output…",
+    "terminalInputPlaceholder": "Type a command, Enter to run…",
+    "terminalSend": "Send",
+    "terminalCreated": "Created a panel terminal",
+    "terminalReused": "Attached to {value1}"
   },
   "coreAgentDigest": {
     "modelTimeShare": "{fraction} of the time was spent thinking and writing replies.",
