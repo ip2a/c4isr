@@ -1055,7 +1055,8 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     })()}
     {rename.sheet(theme)}
     {/* 快速对话 (2.25): 执行中列尾「+」卡的 sheet——选 Agent/项目/工作空间/分支 + 首条消息，一次发起。 */}
-    <QuickChatSheet theme={theme} open={quickChatOpen} onClose={() => setQuickChatOpen(false)} />
+    <QuickChatSheet theme={theme} open={quickChatOpen} onClose={() => setQuickChatOpen(false)}
+      preset={{ project: project !== "all" ? project : undefined, workspace: workspace !== "all" && workspace !== (workspaceId ?? "all") ? workspace : undefined, branch: branch !== "all" ? branch : undefined }} />
     <FilterSheet theme={theme} open={sheet === "filters"} onClose={() => setSheet(null)} archiveMode={archiveMode} compact={compact} state={filterState} projects={projects} checkouts={checkouts} workspaces={workspaces} providers={providers} moreWorkspaces={moreWorkspaces} moreCheckouts={moreCheckouts} moreProviders={moreProviders} showWorkspace={!workspaceId}
       onChange={changeFilters} onReset={() => { resetFilters(); resetScope(); }} savedViews={savedViews} canSave={preferences.ready} loadStatusCounts={loadStatusCounts}
       onSaveView={name => preferences.mutate({ saveView: { name, view: withScroll(currentView) } }).then(() => { toast.show(t("coreDashboard.viewSaved"), { variant: "success" }); })}

@@ -1,16 +1,18 @@
 import { t } from "../shared/text";
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc } from "@getpaseo/plugin/client";
 import { Icon, useToast } from "@getpaseo/plugin/client/react-native";
 import { listProfiles } from "../shared/profiles";
 import { quickChatBranchesRpc, quickChatCreateRpc, quickChatOptionsRpc, type QuickChatProject, type QuickChatWorkspace } from "../shared/quick-chat";
 import { useQuery } from "@tanstack/react-query";
-import { aria, Badge, Banner, Button, Sheet, Skeleton, TextField, fontSize, hairline, hue, radius, space, withAlpha } from "./kit";
+import { aria, Badge, Banner, Button, Skeleton, TextField, WideSheet, fontSize, hairline, hue, radius, space, withAlpha } from "./kit";
 import { PaneLabel } from "./ui";
 
 interface ProfileEntry { id: string; name: string; provider: string; model?: string }
+/** 打开时吃当前看板筛选做默认：项目按 id 或路径匹配（dashboard 的 projectKey 兜底是根路径），工作空间按 id，分支按名。 */
+export interface QuickChatPreset { project?: string; workspace?: string; branch?: string }
 
 /** One pickable row (radio), the handover-sheet look: violet ring when selected, muted otherwise. */
 function Row({ theme, selected, disabled, label, note, badge, onPress }: {
@@ -43,10 +45,12 @@ export function QuickChatCard({ theme, onPress }: { theme: PluginTheme; onPress:
 
 /**
  * 快速对话 (2.25): agent profile → project → workspace (existing, or a new worktree on an existing branch / branched
- * off) → first message. An existing workspace keeps its own branch (Paseo isolation); the branch picker only arms a
- * NEW worktree, and only for git projects. Creation runs server-side (`observatory.quickchat.create`).
+ * off) → first message. 左右布局：左边四段选择，右边首条消息，底部按钮。An existing workspace keeps its own branch
+ * (Paseo isolation); the branch picker only arms a NEW worktree, and only for git projects. 当前看板的项目/工作空间/
+ * 分支筛选经 `preset` 变成默认选中（对得上才吃，对不上落回第一项）。Creation runs server-side
+ * (`observatory.quickchat.create`).
  */
-export function QuickChatSheet({ theme, open, onClose, onCreated }: { theme: PluginTheme; open: boolean; onClose: () => void; onCreated?: (agentId: string) => void }) {
+export function QuickChatSheet({ theme, open, onClose, preset, onCreated }: { theme: PluginTheme; open: boolean; onClose: () => void; preset?: QuickChatPreset; onCreated?: (agentId: string) => void }) {
   const toast = useToast(), create = useRpc(quickChatCreateRpc), profileList = useRpc(listProfiles);
   const optionsRpc = useRpc(quickChatOptionsRpc), branchList = useRpc(quickChatBranchesRpc);
   const profiles = useQuery({ queryKey: ["c4isr", "quick-chat", "profiles"], enabled: open, staleTime: 60_000, refetchOnWindowFocus: false, retry: 1,
@@ -60,16 +64,34 @@ export function QuickChatSheet({ theme, open, onClose, onCreated }: { theme: Plu
   const [prompt, setPrompt] = useState(""), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
   const projects = options.data?.projects ?? [], workspaces = useMemo(() => (options.data?.workspaces ?? []).filter(entry => entry.projectId === projectId), [options.data, projectId]);
   const project = projects.find(entry => entry.id === projectId) ?? null;
-  const branches = useQuery({ queryKey: ["c4isr", "quick-chat", "branches", projectId], enabled: open && !!projectId && project?.git === true && newWorktree,
+  // 分支段在「新建工作空间」才出现；有分支筛选预设时提前把分支列表读来，等它到了再切预设。
+  const branches = useQuery({ queryKey: ["c4isr", "quick-chat", "branches", projectId], enabled: open && !!projectId && project?.git === true && (newWorktree || !!preset?.branch),
     staleTime: 30_000, refetchOnWindowFocus: false, retry: 1, queryFn: () => branchList({ projectId: projectId! }) });
-  // Defaults on open: clear the draft; first profile / project / workspace preselect as their lists arrive.
-  useEffect(() => { if (!open) return; setError(null); setPrompt(""); setNewBranch(""); }, [open]);
+  // Defaults on open: clear the draft and the project pick (sheet stays mounted, so preset re-applies fresh each open;
+  // the workspace half resets via the project-change effect below).
+  useEffect(() => { if (!open) return; setError(null); setPrompt(""); setNewBranch(""); setProjectId(null); }, [open]);
   useEffect(() => { if (open && !profileId && profiles.data?.length) setProfileId(profiles.data[0].id); }, [open, profiles.data, profileId]);
-  useEffect(() => { if (open && !projectId && projects.length) setProjectId(projects[0].id); }, [open, projects, projectId]);
-  // Changing the project resets the workspace half and lands on its first workspace.
-  useEffect(() => { if (!projectId) return; setWorkspaceId(null); setNewWorktree(false); setBranchOff(false); setCheckoutBranch(null);
-    const first = (options.data?.workspaces ?? []).find(entry => entry.projectId === projectId); if (first) setWorkspaceId(first.id); }, [projectId, options.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 项目默认：工作空间筛选最具体（它定了项目），项目筛选按 id/根路径匹配，都没有落第一项。
+  useEffect(() => {
+    if (!open || projectId || !options.data?.projects.length) return;
+    const { projects: picks, workspaces: all } = options.data;
+    const presetWorkspace = preset?.workspace ? all.find(entry => entry.id === preset.workspace) : undefined;
+    const byFilter = preset?.project ? picks.find(entry => entry.id === preset.project || entry.path === preset.project) : undefined;
+    const pick = presetWorkspace ? picks.find(entry => entry.id === presetWorkspace.projectId) ?? byFilter ?? picks[0] : byFilter ?? picks[0];
+    setProjectId(pick.id);
+  }, [open, options.data, projectId, preset]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Changing the project resets the workspace half: the preset's workspace (same project) wins, else its first.
+  useEffect(() => { if (!projectId || !options.data) return; setWorkspaceId(null); setNewWorktree(false); setBranchOff(false); setCheckoutBranch(null);
+    const list = options.data.workspaces.filter(entry => entry.projectId === projectId);
+    const presetWorkspace = preset?.workspace && (!preset.project || preset.project === projectId) ? list.find(entry => entry.id === preset.workspace) : undefined;
+    if (presetWorkspace) setWorkspaceId(presetWorkspace.id); else if (list.length) setWorkspaceId(list[0].id); }, [projectId, options.data]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!newWorktree || branchOff || checkoutBranch || !branches.data) return; const first = branches.data.branches[0]; if (first) setCheckoutBranch(first); }, [newWorktree, branchOff, checkoutBranch, branches.data]);
+  // 分支筛选预设：只在没钉工作空间时吃——筛了工作空间以它为准；分支在 git 列表里对上才切「新建工作空间」。
+  useEffect(() => {
+    if (!preset?.branch || preset.workspace || !branches.data || branchOff || checkoutBranch) return;
+    if (!branches.data.branches.includes(preset.branch)) return;
+    setNewWorktree(true); setWorkspaceId(null); setBranchOff(false); setCheckoutBranch(preset.branch);
+  }, [preset, branches.data, branchOff, checkoutBranch]); // eslint-disable-line react-hooks/exhaustive-deps
   const ready = !!profileId && !!prompt.trim() && (newWorktree ? branchOff ? !!newBranch.trim() : !!checkoutBranch : !!workspaceId);
   const start = async () => {
     if (!profileId || !ready) return;
@@ -84,7 +106,7 @@ export function QuickChatSheet({ theme, open, onClose, onCreated }: { theme: Plu
       setError(reason instanceof Error ? reason.message : String(reason ?? "") || t("coreQuickChat.failed"));
     } finally { setBusy(false); }
   };
-  return <Sheet title={t("coreQuickChat.sheetTitle")} open={open} onClose={onClose}>
+  const picks = <View style={{ gap: space.md }}>
     <View style={{ gap: space.sm }}>
       <PaneLabel theme={theme} icon="UserRoundCog" tone="violet">{t("coreQuickChat.whichAgent")}</PaneLabel>
       {profiles.isPending ? <Skeleton theme={theme} rows={2} /> : null}
@@ -125,12 +147,22 @@ export function QuickChatSheet({ theme, open, onClose, onCreated }: { theme: Plu
       {branchOff ? <TextField theme={theme} label={t("coreQuickChat.newBranchName")} value={newBranch} onChangeText={setNewBranch}
         placeholder={t("coreQuickChat.newBranchPlaceholder")} /> : null}
     </View> : null}
-    <TextField theme={theme} label={t("coreQuickChat.firstMessage")} value={prompt} onChangeText={setPrompt} multiline minHeight={120}
-      placeholder={t("coreQuickChat.firstMessagePlaceholder")} />
-    {error ? <Banner theme={theme} tone="danger" message={error} /> : null}
-    <View style={{ flexDirection: "row", gap: space.sm, justifyContent: "flex-end" }}>
-      <Button theme={theme} label={t("coreQuickChat.cancel")} onPress={onClose} />
-      <Button theme={theme} variant="primary" icon="Plus" label={t("coreQuickChat.start")} busy={busy} disabled={busy || !ready} onPress={() => void start()} />
+  </View>;
+  return <WideSheet theme={theme} title={t("coreQuickChat.sheetTitle")} open={open} onClose={onClose} width={880} scrollable={false}>
+    <View style={{ flex: 1, minHeight: 0 }}>
+      <View style={{ flex: 1, minHeight: 0, flexDirection: "row", gap: space.xl }}>
+        <ScrollView style={{ flex: 6, minWidth: 0, minHeight: 0 }} contentContainerStyle={{ gap: space.md, paddingBottom: space.sm }}>{picks}</ScrollView>
+        <View style={{ flex: 4, minWidth: 0, minHeight: 0, paddingLeft: space.xl, borderLeftWidth: hairline, borderLeftColor: theme.colors.border, gap: space.sm }}>
+          <PaneLabel theme={theme} icon="MessageSquareText" tone="violet">{t("coreQuickChat.firstMessage")}</PaneLabel>
+          <TextField theme={theme} label="" value={prompt} onChangeText={setPrompt} multiline minHeight={260}
+            placeholder={t("coreQuickChat.firstMessagePlaceholder")} />
+          <View style={{ flex: 1 }}>{error ? <Banner theme={theme} tone="danger" message={error} /> : null}</View>
+        </View>
+      </View>
+      <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: space.sm, paddingTop: space.md, marginTop: space.sm, borderTopWidth: hairline, borderTopColor: theme.colors.border }}>
+        <Button theme={theme} label={t("coreQuickChat.cancel")} onPress={onClose} />
+        <Button theme={theme} variant="primary" icon="Plus" label={t("coreQuickChat.start")} busy={busy} disabled={busy || !ready} onPress={() => void start()} />
+      </View>
     </View>
-  </Sheet>;
+  </WideSheet>;
 }
