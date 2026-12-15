@@ -29,6 +29,11 @@ function Chip({ theme, selected, label, note, onPress }: {
   </Pressable>;
 }
 
+/** Muted path shown at a section label's right edge for the currently picked row. */
+function TrailPath({ theme, value }: { theme: PluginTheme; value?: string | null }) {
+  return value ? <Text numberOfLines={1} style={{ maxWidth: 340, color: theme.colors.foregroundMuted, fontSize: fontSize.meta }}>{value}</Text> : null;
+}
+
 /** 执行中列尾的常驻「+」占位卡: dashed border, centered Plus + label, opens the quick-chat sheet. */
 export function QuickChatCard({ theme, onPress }: { theme: PluginTheme; onPress: () => void }) {
   const { colors } = theme, violet = hue(theme, "violet");
@@ -116,18 +121,19 @@ export function QuickChatSheet({ theme, open, onClose, preset, onCreated }: { th
       </View>
     </View>
     <View style={{ gap: space.sm }}>
-      <PaneLabel theme={theme} icon="FolderOpen" tone="violet">{t("coreQuickChat.whichProject")}</PaneLabel>
+      <PaneLabel theme={theme} icon="FolderOpen" tone="violet" trailing={<TrailPath theme={theme} value={project?.path} />}>{t("coreQuickChat.whichProject")}</PaneLabel>
       {options.isPending ? <Skeleton theme={theme} rows={2} /> : null}
       {options.error ? <Banner theme={theme} tone="danger" message={t("coreQuickChat.loadFailed", { value1: options.error.message })} /> : null}
       {options.data && !projects.length ? <Banner theme={theme} tone="warning" message={t("coreQuickChat.noProjects")} /> : null}
       <View accessibilityRole="radiogroup" style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
-        {projects.map(item => <Chip key={item.id} theme={theme} selected={item.id === projectId} label={item.name} note={item.path} onPress={() => setProjectId(item.id)} />)}
+        {projects.map(item => <Chip key={item.id} theme={theme} selected={item.id === projectId} label={item.name} onPress={() => setProjectId(item.id)} />)}
       </View>
     </View>
     {projectId ? <View style={{ gap: space.sm }}>
-      <PaneLabel theme={theme} icon="Boxes" tone="violet">{t("coreQuickChat.whichWorkspace")}</PaneLabel>
+      <PaneLabel theme={theme} icon="Boxes" tone="violet"
+        trailing={<TrailPath theme={theme} value={newWorktree ? null : workspaces.find(item => item.id === workspaceId)?.directory} />}>{t("coreQuickChat.whichWorkspace")}</PaneLabel>
       <View accessibilityRole="radiogroup" style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
-        {workspaces.map(item => <Chip key={item.id} theme={theme} selected={!newWorktree && item.id === workspaceId} label={item.name} note={item.directory}
+        {workspaces.map(item => <Chip key={item.id} theme={theme} selected={!newWorktree && item.id === workspaceId} label={item.name}
           onPress={() => { setNewWorktree(false); setWorkspaceId(item.id); }} />)}
         {project?.git ? <Chip theme={theme} selected={newWorktree} label={t("coreQuickChat.newWorktree")} note={t("coreQuickChat.newWorktreeHint")}
           onPress={() => { setNewWorktree(true); setWorkspaceId(null); }} /> : null}
