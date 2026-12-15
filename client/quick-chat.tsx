@@ -7,27 +7,25 @@ import { Icon, useToast } from "@getpaseo/plugin/client/react-native";
 import { listProfiles } from "../shared/profiles";
 import { quickChatBranchesRpc, quickChatCreateRpc, quickChatOptionsRpc, type QuickChatProject, type QuickChatWorkspace } from "../shared/quick-chat";
 import { useQuery } from "@tanstack/react-query";
-import { aria, Badge, Banner, Button, Skeleton, TextField, WideSheet, fontSize, hairline, hue, radius, space, withAlpha } from "./kit";
+import { aria, Banner, Button, Skeleton, TextField, WideSheet, fontSize, hairline, hue, radius, space, withAlpha } from "./kit";
 import { PaneLabel } from "./ui";
 
 interface ProfileEntry { id: string; name: string; provider: string; model?: string }
 /** 打开时吃当前看板筛选做默认：项目按 id 或路径匹配（dashboard 的 projectKey 兜底是根路径），工作空间按 id，分支按名。 */
 export interface QuickChatPreset { project?: string; workspace?: string; branch?: string }
 
-/** One pickable row (radio), the handover-sheet look: violet ring when selected, muted otherwise. */
-function Row({ theme, selected, disabled, label, note, badge, onPress }: {
-  theme: PluginTheme; selected: boolean; disabled?: boolean; label: string; note?: string | null; badge?: string | null; onPress: () => void;
+/** One pickable chip: only as wide as its text, wrapping inline with siblings. Violet ring + Check when selected. */
+function Chip({ theme, selected, label, note, onPress }: {
+  theme: PluginTheme; selected: boolean; label: string; note?: string | null; onPress: () => void;
 }) {
   const { colors } = theme, violet = hue(theme, "violet");
-  return <Pressable accessibilityRole="radio" accessibilityLabel={label} {...aria({ checked: selected, disabled: disabled || undefined })} disabled={disabled} onPress={onPress}
-    style={state => ({ flexDirection: "row", alignItems: "center", gap: space.sm, padding: space.sm, borderRadius: radius.md, borderWidth: selected ? 1.5 : hairline,
-      borderColor: selected ? violet : colors.border, backgroundColor: selected ? withAlpha(violet, 0.1) : state.pressed ? colors.surface1 : "transparent", opacity: disabled ? 0.45 : 1 })}>
-    <Icon name={selected ? "CircleCheck" : "Circle"} size={16} color={selected ? violet : colors.foregroundMuted} />
-    <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, gap: 2 }}>
-      <Text numberOfLines={1} style={{ color: colors.foreground, fontSize: fontSize.small, fontWeight: selected ? "700" : "500" }}>{label}</Text>
-      {note ? <Text numberOfLines={1} style={{ color: colors.foregroundMuted, fontSize: fontSize.meta }}>{note}</Text> : null}
-    </View>
-    {badge ? <Badge theme={theme} label={badge} tone="neutral" /> : null}
+  return <Pressable accessibilityRole="radio" accessibilityLabel={label} {...aria({ checked: selected })} onPress={onPress}
+    style={state => ({ flexDirection: "row", alignItems: "center", gap: space.xs + 1, maxWidth: 300, paddingHorizontal: space.sm, minHeight: 30, borderRadius: radius.sm,
+      borderWidth: selected ? 1.5 : hairline, borderColor: selected ? violet : colors.border,
+      backgroundColor: selected ? withAlpha(violet, 0.1) : (state as { hovered?: boolean }).hovered ? colors.surface1 : "transparent" })}>
+    {selected ? <Icon name="Check" size={12} color={violet} /> : null}
+    <Text numberOfLines={1} style={{ color: colors.foreground, fontSize: fontSize.small, fontWeight: selected ? "700" : "500" }}>{label}</Text>
+    {note ? <Text numberOfLines={1} style={{ color: colors.foregroundMuted, fontSize: fontSize.meta }}>{note}</Text> : null}
   </Pressable>;
 }
 
@@ -112,8 +110,8 @@ export function QuickChatSheet({ theme, open, onClose, preset, onCreated }: { th
       {profiles.isPending ? <Skeleton theme={theme} rows={2} /> : null}
       {profiles.error ? <Banner theme={theme} tone="danger" message={t("coreQuickChat.loadFailed", { value1: profiles.error.message })} /> : null}
       {profiles.data && !profiles.data.length ? <Banner theme={theme} tone="warning" message={t("coreQuickChat.noProfiles")} /> : null}
-      <View accessibilityRole="radiogroup" style={{ gap: space.xs }}>
-        {(profiles.data ?? []).map(item => <Row key={item.id} theme={theme} selected={item.id === profileId} label={item.name}
+      <View accessibilityRole="radiogroup" style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
+        {(profiles.data ?? []).map(item => <Chip key={item.id} theme={theme} selected={item.id === profileId} label={item.name}
           note={[item.provider, item.model].filter(Boolean).join(" · ")} onPress={() => setProfileId(item.id)} />)}
       </View>
     </View>
@@ -122,37 +120,36 @@ export function QuickChatSheet({ theme, open, onClose, preset, onCreated }: { th
       {options.isPending ? <Skeleton theme={theme} rows={2} /> : null}
       {options.error ? <Banner theme={theme} tone="danger" message={t("coreQuickChat.loadFailed", { value1: options.error.message })} /> : null}
       {options.data && !projects.length ? <Banner theme={theme} tone="warning" message={t("coreQuickChat.noProjects")} /> : null}
-      <View accessibilityRole="radiogroup" style={{ gap: space.xs }}>
-        {projects.map(item => <Row key={item.id} theme={theme} selected={item.id === projectId} label={item.name} note={item.path} onPress={() => setProjectId(item.id)} />)}
+      <View accessibilityRole="radiogroup" style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
+        {projects.map(item => <Chip key={item.id} theme={theme} selected={item.id === projectId} label={item.name} note={item.path} onPress={() => setProjectId(item.id)} />)}
       </View>
     </View>
     {projectId ? <View style={{ gap: space.sm }}>
       <PaneLabel theme={theme} icon="Boxes" tone="violet">{t("coreQuickChat.whichWorkspace")}</PaneLabel>
-      <View accessibilityRole="radiogroup" style={{ gap: space.xs }}>
-        {workspaces.map(item => <Row key={item.id} theme={theme} selected={!newWorktree && item.id === workspaceId} label={item.name}
-          note={item.directory} badge={item.worktree ? null : t("coreQuickChat.localDir")}
+      <View accessibilityRole="radiogroup" style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
+        {workspaces.map(item => <Chip key={item.id} theme={theme} selected={!newWorktree && item.id === workspaceId} label={item.name} note={item.directory}
           onPress={() => { setNewWorktree(false); setWorkspaceId(item.id); }} />)}
-        {project?.git ? <Row theme={theme} selected={newWorktree} label={t("coreQuickChat.newWorktree")} note={t("coreQuickChat.newWorktreeHint")}
+        {project?.git ? <Chip theme={theme} selected={newWorktree} label={t("coreQuickChat.newWorktree")} note={t("coreQuickChat.newWorktreeHint")}
           onPress={() => { setNewWorktree(true); setWorkspaceId(null); }} /> : null}
       </View>
     </View> : null}
     {projectId && newWorktree && project?.git ? <View style={{ gap: space.sm }}>
       <PaneLabel theme={theme} icon="GitBranch" tone="violet">{t("coreQuickChat.whichBranch")}</PaneLabel>
       {branches.isPending ? <Skeleton theme={theme} rows={2} /> : null}
-      <View accessibilityRole="radiogroup" style={{ gap: space.xs }}>
-        {(branches.data?.branches ?? []).slice(0, 30).map(name => <Row key={name} theme={theme} selected={!branchOff && name === checkoutBranch} label={name}
+      <View accessibilityRole="radiogroup" style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
+        {(branches.data?.branches ?? []).slice(0, 30).map(name => <Chip key={name} theme={theme} selected={!branchOff && name === checkoutBranch} label={name}
           onPress={() => { setBranchOff(false); setCheckoutBranch(name); }} />)}
-        <Row theme={theme} selected={branchOff} label={t("coreQuickChat.branchOff")} onPress={() => setBranchOff(true)} />
+        <Chip theme={theme} selected={branchOff} label={t("coreQuickChat.branchOff")} onPress={() => setBranchOff(true)} />
       </View>
       {branchOff ? <TextField theme={theme} label={t("coreQuickChat.newBranchName")} value={newBranch} onChangeText={setNewBranch}
         placeholder={t("coreQuickChat.newBranchPlaceholder")} /> : null}
     </View> : null}
   </View>;
-  return <WideSheet theme={theme} title={t("coreQuickChat.sheetTitle")} open={open} onClose={onClose} width={880} scrollable={false}>
+  return <WideSheet theme={theme} title={t("coreQuickChat.sheetTitle")} open={open} onClose={onClose} width={1100} scrollable={false}>
     <View style={{ flex: 1, minHeight: 0 }}>
       <View style={{ flex: 1, minHeight: 0, flexDirection: "row", gap: space.xl }}>
-        <ScrollView style={{ flex: 6, minWidth: 0, minHeight: 0 }} contentContainerStyle={{ gap: space.md, paddingBottom: space.sm }}>{picks}</ScrollView>
-        <View style={{ flex: 4, minWidth: 0, minHeight: 0, paddingLeft: space.xl, borderLeftWidth: hairline, borderLeftColor: theme.colors.border, gap: space.sm }}>
+        <ScrollView style={{ flex: 7, minWidth: 0, minHeight: 0 }} contentContainerStyle={{ gap: space.md, paddingBottom: space.sm }}>{picks}</ScrollView>
+        <View style={{ flex: 5, minWidth: 0, minHeight: 0, paddingLeft: space.xl, borderLeftWidth: hairline, borderLeftColor: theme.colors.border, gap: space.sm }}>
           <PaneLabel theme={theme} icon="MessageSquareText" tone="violet">{t("coreQuickChat.firstMessage")}</PaneLabel>
           <TextField theme={theme} label="" value={prompt} onChangeText={setPrompt} multiline minHeight={260}
             placeholder={t("coreQuickChat.firstMessagePlaceholder")} />
