@@ -13,10 +13,12 @@ const hostModules = [
   "@tanstack/react-query", "react", "react/jsx-runtime", "react-native", "zod",
 ];
 const chunks = JSON.parse(await readFile(join(root, "client-chunks.json"), "utf8"));
-for (const { name, entry, manifest, api } of chunks) {
+// 两遍：chunk 之间有兄弟依赖（ui 里的懒加载门卫烘着 terminal 的 manifest），
+// 第一遍写盘后第二遍才能烘进同代 hash，否则 ui 永远带着上一代 terminal hash。
+for (const round of [1, 2]) for (const { name, entry, manifest, api } of chunks) {
   const result = await build({
     absWorkingDir: root, entryPoints: [entry], bundle: true, write: false, platform: "neutral", format: "cjs",
-    target: "es2020", jsx: "automatic", external: hostModules, mainFields: ["module", "main"], loader: { ".svg": "text" },
+    target: "es2020", jsx: "automatic", external: hostModules, mainFields: ["module", "main"], loader: { ".svg": "text", ".css": "text" },
     supported: { "async-await": false }, treeShaking: true,
     legalComments: "none", logLevel: "warning",
     plugins: [{ name: "client-boundary", setup(builder) {

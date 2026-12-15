@@ -260,8 +260,8 @@
     "terminalErrorTitle": "终端接不上",
     "terminalErrorHint": "终端可能已退出或被关闭；重新接入会复用已有的，没有就新建。",
     "terminalRetry": "重新接入",
-    "terminalEmpty": "终端就绪，等待输出…",
-    "terminalTapHint": "点这里开始输入 · Enter 执行 · Ctrl+C 中断"
+    "terminalDesktopOnlyTitle": "终端仅在桌面端可用",
+    "terminalDesktopOnlyHint": "面板内终端需要桌面浏览器；手机端暂不支持。"
   },
   "coreAgentDigest": {
     "modelTimeShare": "{fraction} 的时间模型在思考和写回复。",

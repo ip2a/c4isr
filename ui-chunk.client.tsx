@@ -12,6 +12,7 @@ import { AttentionPopover } from "./client/attention-popover";
 import { AttentionStoresContext } from "./client/attention-context";
 import { CacheClockProvider } from "./client/cache-clock";
 import { setChimePlayer } from "./client/alert-settings";
+import { setTerminalChunkHost } from "./client/terminal-view";
 
 // RN-web 的 JS 动画回退（TimingAnimation.stop）裸引 Node 的 `global`，web 宿主没定义它，
 // 任何 Animated 的 stop() 都会 ReferenceError。宿主 bundle 改不了，在 chunk 求值时补一次全救。
@@ -22,6 +23,8 @@ export default function chunk() { return { api: 1, createSurfaces }; }
 
 function createSurfaces(client: PluginClientContext, extras?: ChunkExtras): Record<string, ComponentType<any>> {
   followText(extras?.text);
+  // 终端 tab 懒加载 terminal chunk：client 与文本源只有这里拿得到，注入给门卫（client/terminal-view.tsx）。
+  setTerminalChunkHost(client, extras?.text);
   // The settings' 试听 plays through the host, as the resident chime does.
   setChimePlayer(typeof client.playAudio === "function" ? source => client.playAudio(source) : null);
   const screens = typeof client.addScreen === "function";

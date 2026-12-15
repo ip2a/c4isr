@@ -1,1 +1,4 @@
-[{"name":"ui","entry":"ui-chunk.client.tsx","manifest":"UI_CHUNK","api":1}]
+[
+  { "name": "ui", "entry": "ui-chunk.client.tsx", "manifest": "UI_CHUNK", "api": 1 },
+  { "name": "terminal", "entry": "terminal-chunk.client.tsx", "manifest": "TERMINAL_CHUNK", "api": 1 }
+]

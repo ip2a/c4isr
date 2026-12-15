@@ -4,7 +4,9 @@
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "lib": [
-      "ES2023"
+      "ES2023",
+      "DOM",
+      "DOM.Iterable"
     ],
     "types": [
       "react",
@@ -24,7 +26,7 @@
   "exclude": [
     "node_modules",
     "local/ref",
-    "参考项目",
+    "\u53c2\u8003\u9879\u76ee",
     "preview",
     "preview-dist",
     "tests/*.spec.ts",
