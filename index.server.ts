@@ -46,6 +46,7 @@ import { hookTimeline } from "./server/turn-timeline";
 import { DeviceZone } from "./server/device-zone";
 import { scheduleInsightSweeps } from "./server/grok-runner";
 import { registerProfiles } from "./server/profiles";
+import { registerQuickChat } from "./server/quick-chat";
 import { registerClientChunks } from "./server/ui-chunk";
 import { alertSettings, defaultAlertSettings, type AlertSettings } from "./shared/alerts";
 import { HABITS_DEFAULTS, habitsSettings, type HabitsSettings } from "./shared/habits";
@@ -119,6 +120,8 @@ export default function contribute(host: PluginServerContext) {
   const analytics = createAnalyticsEnrichment(telemetry);
   registerProviderSubagents(server, bridge);
   registerProfiles(server);
+  // 快速对话 (2.25): 执行中列尾「+」卡——project/workspace/branch reads + one-shot session creation.
+  registerQuickChat(server);
   const removeInsights = registerInsights(server, { zone: () => zones.device() });
   // 每轮小结 and 建议回复, off unless the host setting `recap` turns them on: written from a top-level Agent's own turn-end hook
   // with the analysis runners. A recap names the turn it describes as the plugin saw it (the quick replies' round), and is

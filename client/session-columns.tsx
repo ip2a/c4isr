@@ -10,6 +10,7 @@ import type { CardFields } from "../shared/habits";
 import type { AgentRecord } from "../shared/model";
 import type { LineageAncestor } from "../shared/lineage";
 import { GroupHeader, SessionRowItem, groupTitles, mixHex, type SessionItem } from "./session-list";
+import { QuickChatCard } from "./quick-chat";
 import { boardLanePanel } from "./board-shell";
 import { aria, fontSize, hairline, isDarkTheme, radius, space, webTransition } from "./kit";
 import { Breathe, useReducedMotion } from "./motion";
@@ -261,7 +262,7 @@ function Column({ group, title, threads, rows, empty, footer, env, claim, extraD
  * 列尾（使用习惯 recentColumn 开启时升为第三条立柱，使用习惯 recentThreads 只约束折叠形态）。可用宽度容不下全部
  * 320 px 列时板区横向滚动，单列不缩。页面 surface0，各列为 Linear 式泳道面板（亮色 surface1↔surface2 中点、暗色 surface1）。
  */
-export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, columns, filtered, resetKey, boardWidth, laneWidth, foldedColumns, onToggleColumn, now, selectedId, expanded, forceExpanded, signals, rates, heartbeats, recaps, recapsRevision, ancestors, ancestorsRevision, marked, fields, serverId, navigation, recentLimit = RECENT_THREAD_LIMIT, recentColumn = false, undecided = 0, onMarkUndecided, onSnooze, onSnoozeCancel, onToggle, onSelect, onContext, ready = true }: {
+export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, columns, filtered, resetKey, boardWidth, laneWidth, foldedColumns, onToggleColumn, now, selectedId, expanded, forceExpanded, signals, rates, heartbeats, recaps, recapsRevision, ancestors, ancestorsRevision, marked, fields, serverId, navigation, recentLimit = RECENT_THREAD_LIMIT, recentColumn = false, undecided = 0, onMarkUndecided, onSnooze, onSnoozeCancel, onToggle, onSelect, onContext, onQuickChat, ready = true }: {
   theme: PluginTheme; columns: SessionColumnsData; filtered: boolean; resetKey: string; boardWidth?: number; now: number; selectedId: string | null; expanded: ReadonlySet<string>;
   forceExpanded?: boolean; signals: ReadonlyMap<string, string>; rates?: ReadonlyMap<string, number>; heartbeats?: ReadonlyMap<string, HeartbeatSummary[]>;
   recaps?: ReadonlyMap<string, RecapView>; recapsRevision?: string;
@@ -282,6 +283,8 @@ export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, c
   onToggle: (agentId: string) => void; onSelect: (agentId: string) => void;
   /** A right click on a card opens the board's context menu (web). */
   onContext?: (agentId: string, at: WindowPoint) => void;
+  /** 快速对话: opens the quick-chat sheet; present = the 执行中 lane keeps its permanent 「+」 ghost card. */
+  onQuickChat?: () => void;
   /** 首轮数据未就绪（dashboard 的 `!data.loading`）：各列画呼吸骨架卡而不是空文案。 */
   ready?: boolean;
 }, ref) {
@@ -330,6 +333,8 @@ export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, c
     ? <Column group="recent" title={groupTitles.recent} threads={columns.threads.recent} rows={columns.recent} empty={emptyOf("recent")} footer={undecided && onMarkUndecided ? <UndecidedHint theme={theme} count={undecided} onMark={onMarkUndecided} /> : null} collapsed={foldedColumns.has("recent")} onToggleCollapsed={() => onToggleColumn("recent")} width={lane} {...shared} />
     : null;
   const shared = { env, claim, extraData, ready };
+  // 快速对话占位卡（2.25）：执行中列尾常驻一张虚线「+」卡，点开快速对话 sheet。
+  const quickChatFooter = onQuickChat ? <QuickChatCard theme={theme} onPress={onQuickChat} /> : null;
   // 页面即 surface0，层次交给泳道面板（Linear 式）；亮色 surface1 与白卡几乎不可分，弃用。
   // 泳道动效：Provider 供列/卡读取 store；幽灵层垫在最后（绝对定位盖住列区，pointerEvents none），副本画在列上方。
   useEffect(() => { ensureLaneScrollStyles(); }, []);
@@ -337,12 +342,12 @@ export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, c
     <LaneMotionProvider value={motion}>
       {sideBySide
         ? <View testID="board-lanes" style={{ flex: 1, minHeight: 0, flexDirection: "row", gap: space.sm, paddingHorizontal: SESSION_COLUMN.inset, overflow: "hidden" }}>
-          <Column group="running" title={groupTitles.running} threads={columns.threads.running} rows={columns.running} empty={emptyOf("running")} collapsed={foldedColumns.has("running")} onToggleCollapsed={() => onToggleColumn("running")} width={lane} {...shared} />
+          <Column group="running" title={groupTitles.running} threads={columns.threads.running} rows={columns.running} empty={emptyOf("running")} footer={quickChatFooter} collapsed={foldedColumns.has("running")} onToggleCollapsed={() => onToggleColumn("running")} width={lane} {...shared} />
           <Column group="attention" title={groupTitles.attention} threads={columns.threads.attention} rows={columns.attention} empty={emptyOf("attention")} footer={recent} collapsed={foldedColumns.has("attention")} onToggleCollapsed={() => onToggleColumn("attention")} width={lane} {...shared} />
           {recentColumnView()}
         </View>
         : <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={{ flexDirection: "row", gap: space.sm, paddingHorizontal: SESSION_COLUMN.inset, minHeight: "100%" }}>
-          <Column group="running" title={groupTitles.running} threads={columns.threads.running} rows={columns.running} empty={emptyOf("running")} collapsed={foldedColumns.has("running")} onToggleCollapsed={() => onToggleColumn("running")} width={lane} {...shared} />
+          <Column group="running" title={groupTitles.running} threads={columns.threads.running} rows={columns.running} empty={emptyOf("running")} footer={quickChatFooter} collapsed={foldedColumns.has("running")} onToggleCollapsed={() => onToggleColumn("running")} width={lane} {...shared} />
           <Column group="attention" title={groupTitles.attention} threads={columns.threads.attention} rows={columns.attention} empty={emptyOf("attention")} footer={recent} collapsed={foldedColumns.has("attention")} onToggleCollapsed={() => onToggleColumn("attention")} width={lane} {...shared} />
           {recentColumnView()}
         </ScrollView>}

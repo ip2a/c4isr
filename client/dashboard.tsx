@@ -52,6 +52,7 @@ import { ViewTabs, type ViewTab } from "./view-tabs";
 import { Swimlane } from "./swimlane";
 import { SessionList, countRunningDescendants, groupTitles, type SessionItem } from "./session-list";
 import { SessionColumns, type SessionColumnsHandle, type SessionColumnsData } from "./session-columns";
+import { QuickChatSheet } from "./quick-chat";
 import { boardNav, locate, type NavDir, type NavPosition } from "./board-nav";
 import { isShortcutMac, readOpenAgentShortcut, shortcutFromEvent } from "./shortcut-model";
 
@@ -203,6 +204,8 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const [searchOpen, setSearchOpen] = useState(false);
   // ? 快捷键表（GitHub/Linear/Trello 惯例）：开着时键盘全归它（selectionRef.open）。
   const [helpOpen, setHelpOpen] = useState(false);
+  // 快速对话 (2.25): the 执行中 lane's 「+」 ghost card opens this sheet.
+  const [quickChatOpen, setQuickChatOpen] = useState(false);
   const [hubPushed, setHubPushed] = useState(false);
   // 看板 / Token / 明细 / 横评 share the toolbar's scope directly (24h/7d/30d/90d/all + project); "all" projects → no filter.
   const [dimension, setDimension] = useState<BreakdownDimension>("models");
@@ -533,7 +536,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const selectionRef = useRef<{ id: string | null; open: boolean; sessions: boolean }>({ id: null, open: false, sessions: true });
   // open 的 cardMenu 用 .at 判：菜单关掉后 cardMenu 故意残留（WorkflowCardMenu 注释：保住 tag 编辑器），
   // 但 point 已是 null——若按整个对象判真，右键一次之后 selectionRef.open 永远 true，键盘导航全死。
-  selectionRef.current = { id: selectedId, open: !!sheet || helpOpen || menuOpen || !!cardMenu?.at, sessions: (tab === "agents" || tab === "archives") && !compact };
+  selectionRef.current = { id: selectedId, open: !!sheet || helpOpen || quickChatOpen || menuOpen || !!cardMenu?.at, sessions: (tab === "agents" || tab === "archives") && !compact };
   const applyRef = useRef<(id: string) => void>(() => {});
   applyRef.current = (id: string) => {
     selectRow(id);
@@ -556,9 +559,13 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     catch (error) { toast.error(t("coreAgentDetail.couldNotOpenSession", { value1: error instanceof Error ? error.message : t("coreAgentDetail.tryAgainLater") })); }
   };
   const lastSpaceRef = useRef(0);
-  // 清除筛选（Alt/⌥+Shift+U）：handler 只挂一次（依赖 columnsMode），经 ref 现读最新 resetFilters。
+  // 清除筛选（Alt/⌥+Shift+C）：handler 只挂一次（依赖 columnsMode），经 ref 现读最新 resetFilters/resetScope。
   const resetFiltersRef = useRef(() => {});
   resetFiltersRef.current = resetFilters;
+  const resetScopeRef = useRef(() => {});
+  resetScopeRef.current = resetScope;
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
   useEffect(() => {
     if (Platform.OS !== "web") return;
     const doc = (globalThis as { document?: DomDocument }).document;
@@ -574,10 +581,19 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       const openChord = shortcutFromEvent(event, isShortcutMac(), false);
       const isOpen = openChord !== null && openChord === readOpenAgentShortcut();
       const clearChord = shortcutFromEvent(event, isShortcutMac());
-      if (!dir && !isOpen && clearChord !== "Alt+Shift+KeyU" && event.key !== "Escape" && event.key !== "Enter" && event.key !== "/" && event.key !== "?"
+      if (!dir && !isOpen && clearChord !== "Alt+Shift+KeyC" && event.key !== "Escape" && event.key !== "Enter" && event.key !== "/" && event.key !== "?"
         && event.key !== "r" && event.key !== "t") return;
       // Ctrl/⌘+Home/End 是全板首末跳转（APG grid）；Alt/⌥+Shift+U 清筛选；其余修饰键组合只归录制的会话键/系统。
-      if ((event.metaKey || event.ctrlKey || event.altKey) && !isOpen && !jumpAll && clearChord !== "Alt+Shift+KeyU") return;
+      if ((event.metaKey || event.ctrlKey || event.altKey) && !isOpen && !jumpAll && clearChord !== "Alt+Shift+KeyC") return;
+      // 清筛选是 BAB 手势合成的全局组合键，必须先于焦点/弹层守卫执行（⌥⇧C；别用 E/U/I/N——美式键盘的
+      // ⌥ 死键字母，合成事件进组合输入态会被下面的守卫吞，⌥⇧U 就这么死的）——手势是刻意动作，一律清。
+      if (clearChord === "Alt+Shift+KeyC") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        resetFiltersRef.current();
+        resetScopeRef.current();
+        return;
+      }
       if (event.defaultPrevented || event.isComposing) return;
       const step = jumpAll ? (event.key === "Home" ? "first" : "last") : dir;
       // 详情键盘操作面板开着：↑↓/Enter 全归面板（ContextMenu 的捕获监听后注册后执行，这里必须
@@ -638,14 +654,6 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       }
       // ? 弹快捷键表（同上三家惯例；Shift+/ 即问号，布局里就是 "?" 键值）。
       if (event.key === "?" && !inReply) { event.preventDefault(); event.stopImmediatePropagation(); setHelpOpen(true); return; }
-      // Alt/⌥+Shift+U 清除筛选：复位读态/搜索/状态/焦点/暂存/工作区/provider/检出，不碰顶栏项目与时间。
-      // 只在无筛选时也照常响应（幂等）；event.key 在 ⌥ 组合下不可靠（布局/dead key），按 event.code 归一化匹配。
-      if (clearChord === "Alt+Shift+KeyU") {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        resetFiltersRef.current();
-        return;
-      }
       // 打开焦点卡（裸键双击 350ms 窗口、组合键单击）：与方向键同一焦点域；回复框里有字时按键归光标。
       if (isOpen) {
         if (inReply && (active?.value ?? "") !== "") return;
@@ -919,7 +927,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const lane = laneWidth(surfaceWidth, columnCount);
   const boardWidth = columnsBoardWidth(surfaceWidth, columnCount, foldedColumns.size);
   const sessionColumns = columns ? <SessionColumns ref={columnsRef} theme={theme} columns={columns} filtered={filtered} resetKey={resetKey} boardWidth={surfaceWidth > 0 ? boardWidth : undefined} laneWidth={surfaceWidth > 0 ? lane : undefined} foldedColumns={foldedColumns} onToggleColumn={toggleColumn} now={rowNow} selectedId={selectedId} expanded={expanded} forceExpanded={revealing} signals={signals} rates={rates}
-    heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} ancestors={ancestorMap} ancestorsRevision={lineage?.revision} marked={archiveMarks ?? undefined} fields={habits.cardFields} serverId={host.id} navigation={navigation} recentLimit={habits.recentThreads} recentColumn={habits.recentColumn} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} undecided={undecided.length} onMarkUndecided={holdAllUndecided} onSnooze={snoozeCard} onSnoozeCancel={snoozeCancelCard} ready={!data.loading} /> : null;
+    heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} ancestors={ancestorMap} ancestorsRevision={lineage?.revision} marked={archiveMarks ?? undefined} fields={habits.cardFields} serverId={host.id} navigation={navigation} recentLimit={habits.recentThreads} recentColumn={habits.recentColumn} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} undecided={undecided.length} onMarkUndecided={holdAllUndecided} onSnooze={snoozeCard} onSnoozeCancel={snoozeCancelCard} onQuickChat={!archiveMode ? () => setQuickChatOpen(true) : undefined} ready={!data.loading} /> : null;
   const pushDetail = compact && !!selected && listTab;
   const chrome = !(compact && tab === "insights" && hubPushed);
   // 根 ref 给键盘域做「本实例可见」守卫：宿主把面板 Esc 藏起再快捷键重开时会同时挂两份 surface
@@ -1006,7 +1014,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
           ["Home / End", "coreDashboard.shortcutJumpColumn"],
           ["Ctrl/⌘ + Home / End", "coreDashboard.shortcutJumpBoard"],
           ["/", "coreDashboard.shortcutSearch"],
-          ["Alt/⌥ + Shift + U", "coreDashboard.shortcutClearFilters"],
+          ["Alt/⌥ + Shift + C", "coreDashboard.shortcutClearFilters"],
         ] as const).map(([keys, label]) => <View key={keys} style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
           <Chip theme={theme} label={keys} />
           <Text numberOfLines={2} style={{ flexShrink: 1, color: colors.foreground, fontSize: fontSize.small }}>{t(label)}</Text>
@@ -1046,6 +1054,8 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
         ]} />;
     })()}
     {rename.sheet(theme)}
+    {/* 快速对话 (2.25): 执行中列尾「+」卡的 sheet——选 Agent/项目/工作空间/分支 + 首条消息，一次发起。 */}
+    <QuickChatSheet theme={theme} open={quickChatOpen} onClose={() => setQuickChatOpen(false)} />
     <FilterSheet theme={theme} open={sheet === "filters"} onClose={() => setSheet(null)} archiveMode={archiveMode} compact={compact} state={filterState} projects={projects} checkouts={checkouts} workspaces={workspaces} providers={providers} moreWorkspaces={moreWorkspaces} moreCheckouts={moreCheckouts} moreProviders={moreProviders} showWorkspace={!workspaceId}
       onChange={changeFilters} onReset={() => { resetFilters(); resetScope(); }} savedViews={savedViews} canSave={preferences.ready} loadStatusCounts={loadStatusCounts}
       onSaveView={name => preferences.mutate({ saveView: { name, view: withScroll(currentView) } }).then(() => { toast.show(t("coreDashboard.viewSaved"), { variant: "success" }); })}

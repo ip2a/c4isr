@@ -691,6 +691,35 @@
     "lastRunningActivity": "最近执行 {value1}",
     "moreChoices": "还有 {value1} 项未显示"
   },
+  "coreQuickChat": {
+    "sheetTitle": "快速对话",
+    "whichAgent": "用哪个 Agent",
+    "whichProject": "在哪个项目",
+    "whichWorkspace": "在哪个工作空间",
+    "localDir": "项目目录",
+    "newWorktree": "新建工作空间",
+    "newWorktreeHint": "新开一个 worktree，不碰现有目录",
+    "whichBranch": "新工作空间用哪个分支",
+    "branchOff": "迁出新分支",
+    "newBranchName": "新分支名",
+    "newBranchPlaceholder": "例如 feat/quick-chat",
+    "firstMessage": "首条消息",
+    "firstMessagePlaceholder": "想让这个会话做什么？",
+    "start": "发起对话",
+    "cancel": "取消",
+    "started": "已发起，会话出现在执行中列",
+    "failed": "发起失败，请重试",
+    "loadFailed": "加载失败：{value1}",
+    "noProfiles": "这个主机还没有配置档案，请先在宿主里配置 Agent。",
+    "noProjects": "这个主机还没有项目，请先在宿主里添加。",
+    "noWorkspaces": "该项目还没有工作空间，选「新建工作空间」开一个。"
+  },
+  "serverQuickChat": {
+    "m001": "这个配置档案不存在，可能已被删除。",
+    "m002": "找不到这个工作空间，可能已被归档。",
+    "m003": "找不到这个项目。",
+    "m004": "没有说要检出到哪个分支。"
+  },
   "coreHandoverSheet": {
     "providerDisabled": "Provider 已停用",
     "providerTemporarilyUnavailable": "Provider 暂时不可用",

@@ -742,6 +742,35 @@
     "lastRunningActivity": "Last active {value1}",
     "moreChoices": "+{value1} more"
   },
+  "coreQuickChat": {
+    "sheetTitle": "Quick chat",
+    "whichAgent": "Which agent",
+    "whichProject": "Which project",
+    "whichWorkspace": "Which workspace",
+    "localDir": "project directory",
+    "newWorktree": "New workspace",
+    "newWorktreeHint": "A fresh worktree; existing directories stay untouched",
+    "whichBranch": "Branch for the new workspace",
+    "branchOff": "Branch off a new one",
+    "newBranchName": "New branch name",
+    "newBranchPlaceholder": "e.g. feat/quick-chat",
+    "firstMessage": "First message",
+    "firstMessagePlaceholder": "What should this session do?",
+    "start": "Start chat",
+    "cancel": "Cancel",
+    "started": "Started; the session shows up in the running lane",
+    "failed": "Could not start. Try again",
+    "loadFailed": "Could not load: {value1}",
+    "noProfiles": "No agent profiles on this host yet. Configure one in the host first.",
+    "noProjects": "No projects on this host yet. Add one in the host first.",
+    "noWorkspaces": "No workspaces in this project yet. Pick \"New workspace\" to open one."
+  },
+  "serverQuickChat": {
+    "m001": "That profile no longer exists. It may have been deleted.",
+    "m002": "Workspace not found. It may have been archived.",
+    "m003": "Project not found.",
+    "m004": "No branch given to check out."
+  },
   "coreHandoverSheet": {
     "providerDisabled": "Provider disabled",
     "providerTemporarilyUnavailable": "Provider temporarily unavailable",
