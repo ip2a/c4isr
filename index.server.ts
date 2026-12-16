@@ -48,6 +48,7 @@ import { scheduleInsightSweeps } from "./server/grok-runner";
 import { registerProfiles } from "./server/profiles";
 import { registerQuickChat } from "./server/quick-chat";
 import { registerClientChunks } from "./server/ui-chunk";
+import { registerTerminalStream } from "./server/terminal-stream";
 import { alertSettings, defaultAlertSettings, type AlertSettings } from "./shared/alerts";
 import { HABITS_DEFAULTS, habitsSettings, type HabitsSettings } from "./shared/habits";
 import { bridgeLabelHost, registerSidebarLabels, SidebarLabels } from "./server/sidebar-labels";
@@ -64,14 +65,16 @@ async function closedTurnEnd(paseo: PaseoApi, agentId: string): Promise<{ at: st
 }
 
 export default function contribute(host: PluginServerContext) {
-  // 启动性能观测（2.24）：每个 RPC 超过 200ms 记一条（daemon 日志 [c4isr-perf]），定位面板打开慢的元凶；无开销路径直接放行。
+  // 启动性能观测（2.24）：每个 RPC/订阅超过 200ms 记一条（daemon 日志 [c4isr-perf]），定位面板打开慢的元凶；无开销路径直接放行。
   const perfT0 = Date.now();
-  const rawHandle = host.handle.bind(host);
-  (host as { handle: typeof host.handle }).handle = (contract, handler) => rawHandle(contract, async (input, context) => {
-    const start = Date.now();
-    try { return await handler(input, context); }
-    finally { const ms = Date.now() - start; if (ms > 200) console.warn(`[c4isr-perf] rpc ${contract.name} ${ms}ms`); }
-  });
+  type AnyHandle = (contract: never, handler: (input: any, context: any) => unknown) => void;
+  const rawHandle = host.handle.bind(host) as AnyHandle;
+  (host as { handle: AnyHandle }).handle = ((contract: never, handler: (input: any, context: any) => unknown) =>
+    rawHandle(contract, async (input, context) => {
+      const start = Date.now();
+      try { return await handler(input, context); }
+      finally { const ms = Date.now() - start; if (ms > 200) console.warn(`[c4isr-perf] rpc ${String((contract as { name: string }).name)} ${ms}ms`); }
+    })) as typeof host.handle;
   const locales = createLocaleService(host, { pluginId: "c4isr", builtins: BUILTIN_CATALOGS });
   const telemetry = new TelemetryStore();
   // The ledger every message to an Agent goes through (server/send-ledger.ts); every RPC below hands it the daemon API. A quick
@@ -123,6 +126,8 @@ export default function contribute(host: PluginServerContext) {
   // 快速对话 (2.25): 执行中列尾「+」卡——project/workspace/branch reads + one-shot session creation.
   registerQuickChat(server);
   const removeInsights = registerInsights(server, { zone: () => zones.device() });
+  // 终端字节流 (2.25): 官方 DaemonClient 的 observeTerminal → defineSubscription 推原始 PTY 字节给桌面端 xterm。
+  const closeTerminalStream = registerTerminalStream(server);
   // 每轮小结 and 建议回复, off unless the host setting `recap` turns them on: written from a top-level Agent's own turn-end hook
   // with the analysis runners. A recap names the turn it describes as the plugin saw it (the quick replies' round), and is
   // forgotten once the Agent is archived or gone from the directory.
@@ -285,6 +290,7 @@ export default function contribute(host: PluginServerContext) {
     removeHistory();
     stopInsightSweeps();
     await Promise.all([removeInsights(), removeTitleGeneration(), recaps.close(), readState.close(), preferences.close(), Promise.resolve(removeResults()), telemetry.close(), stats.close(), tokens.close(), closeLineage(), removeDigest(), schedules.close(), background.close(), removeQuota(), resume.close(), zones.close(), labels.close(), todos.close(), Promise.resolve(removeTodoPolish())]);
+    closeTerminalStream();
     bridge.dispose();
   };
 }
