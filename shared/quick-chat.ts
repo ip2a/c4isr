@@ -11,7 +11,7 @@ import { z } from "zod";
 
 export const quickChatProjectSchema = z.object({ id: z.string(), name: z.string(), path: z.string(), git: z.boolean() });
 export type QuickChatProject = z.infer<typeof quickChatProjectSchema>;
-export const quickChatWorkspaceSchema = z.object({ id: z.string(), projectId: z.string(), name: z.string(), directory: z.string().nullable(), worktree: z.boolean() });
+export const quickChatWorkspaceSchema = z.object({ id: z.string(), projectId: z.string(), name: z.string(), directory: z.string().nullable(), worktree: z.boolean(), branch: z.string().nullable().optional() });
 export type QuickChatWorkspace = z.infer<typeof quickChatWorkspaceSchema>;
 
 /** Projects and their workspaces in one read: both lists come straight from the host registry. */

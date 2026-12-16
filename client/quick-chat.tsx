@@ -1,6 +1,6 @@
 import { t } from "../shared/text";
-import { useEffect, useMemo, useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Pressable, ScrollView, Text, TextInput, View, type NativeSyntheticEvent, type TextInputKeyPressEventData } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc } from "@getpaseo/plugin/client";
 import { Icon, useToast } from "@getpaseo/plugin/client/react-native";
@@ -32,6 +32,44 @@ function Chip({ theme, selected, label, note, onPress }: {
 /** Muted path shown at a section label's right edge for the currently picked row. */
 function TrailPath({ theme, value }: { theme: PluginTheme; value?: string | null }) {
   return value ? <Text numberOfLines={1} style={{ maxWidth: 340, color: theme.colors.foregroundMuted, fontSize: fontSize.meta }}>{value}</Text> : null;
+}
+
+/**
+ * 首条消息输入框：Enter 创建，Shift+Enter 换行。kit 的 TextField 不暴露按键处理（标准件不单改），照 inline-reply 的
+ * 既有模式（blurOnSubmit=false + IME 守卫）在业务层实现：中文输入法选词的回车（isComposing / keyCode 229 /
+ * compositionend 后一帧）不触发创建。ready 为假时回车落在文本里换行，不拦。
+ */
+function PromptField({ theme, value, onChangeText, ready, onSubmit }: {
+  theme: PluginTheme; value: string; onChangeText: (value: string) => void; ready: boolean; onSubmit: () => void;
+}) {
+  const { colors } = theme;
+  const input = useRef<TextInput>(null), imeLock = useRef(false), imeEpoch = useRef(0);
+  useEffect(() => {
+    const node = input.current as unknown as { addEventListener?: (type: string, listener: () => void) => void; removeEventListener?: (type: string, listener: () => void) => void } | null;
+    if (!node?.addEventListener || !node.removeEventListener) return;
+    const start = () => { imeLock.current = true; imeEpoch.current += 1; };
+    const end = () => {
+      const epoch = imeEpoch.current;
+      requestAnimationFrame(() => { if (imeEpoch.current === epoch) imeLock.current = false; });
+    };
+    node.addEventListener("compositionstart", start);
+    node.addEventListener("compositionend", end);
+    return () => { node.removeEventListener!("compositionstart", start); node.removeEventListener!("compositionend", end); };
+  }, []);
+  const onKeyPress = (event: NativeSyntheticEvent<TextInputKeyPressEventData> & { shiftKey?: boolean; key?: string; isComposing?: boolean; preventDefault: () => void }) => {
+    const native = event.nativeEvent as TextInputKeyPressEventData & { isComposing?: boolean; keyCode?: number };
+    if (imeLock.current || event.isComposing || native.isComposing || native.keyCode === 229) return;
+    if ((native.key || event.key) !== "Enter" || event.shiftKey || !ready) return;
+    event.preventDefault();
+    onSubmit();
+  };
+  return <View style={{ gap: space.xs }}>
+    <TextInput ref={input} accessibilityLabel={t("coreQuickChat.firstMessage")} value={value} onChangeText={onChangeText}
+      placeholder={t("coreQuickChat.firstMessagePlaceholder")} placeholderTextColor={colors.foregroundMuted}
+      multiline textAlignVertical="top" blurOnSubmit={false} onKeyPress={onKeyPress}
+      style={{ color: colors.foreground, backgroundColor: colors.surface2, borderRadius: radius.md, minHeight: 260, paddingHorizontal: space.md, paddingVertical: space.sm, fontSize: fontSize.body, lineHeight: 20 }} />
+    <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta }}>{t("coreQuickChat.enterHint")}</Text>
+  </View>;
 }
 
 /** 执行中列尾的常驻「+」占位卡: dashed border, centered Plus + label, opens the quick-chat sheet. */
@@ -109,19 +147,23 @@ export function QuickChatSheet({ theme, open, onClose, preset, onCreated }: { th
       setError(reason instanceof Error ? reason.message : String(reason ?? "") || t("coreQuickChat.failed"));
     } finally { setBusy(false); }
   };
+  // Get the currently selected profile for displaying provider/model info
+  const selectedProfile = profiles.data?.find(item => item.id === profileId);
+  const profileInfo = selectedProfile ? [selectedProfile.provider, selectedProfile.model].filter(Boolean).join(" · ") : null;
+
   const picks = <View style={{ gap: space.md }}>
     <View style={{ gap: space.sm }}>
-      <PaneLabel theme={theme} icon="UserRoundCog" tone="violet">{t("coreQuickChat.whichAgent")}</PaneLabel>
+      <PaneLabel theme={theme} tone="violet" trailing={<TrailPath theme={theme} value={profileInfo} />}>{t("coreQuickChat.whichAgent")}</PaneLabel>
       {profiles.isPending ? <Skeleton theme={theme} rows={2} /> : null}
       {profiles.error ? <Banner theme={theme} tone="danger" message={t("coreQuickChat.loadFailed", { value1: profiles.error.message })} /> : null}
       {profiles.data && !profiles.data.length ? <Banner theme={theme} tone="warning" message={t("coreQuickChat.noProfiles")} /> : null}
       <View accessibilityRole="radiogroup" style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
         {(profiles.data ?? []).map(item => <Chip key={item.id} theme={theme} selected={item.id === profileId} label={item.name}
-          note={[item.provider, item.model].filter(Boolean).join(" · ")} onPress={() => setProfileId(item.id)} />)}
+          onPress={() => setProfileId(item.id)} />)}
       </View>
     </View>
     <View style={{ gap: space.sm }}>
-      <PaneLabel theme={theme} icon="FolderOpen" tone="violet" trailing={<TrailPath theme={theme} value={project?.path} />}>{t("coreQuickChat.whichProject")}</PaneLabel>
+      <PaneLabel theme={theme} tone="violet" trailing={<TrailPath theme={theme} value={project?.path} />}>{t("coreQuickChat.whichProject")}</PaneLabel>
       {options.isPending ? <Skeleton theme={theme} rows={2} /> : null}
       {options.error ? <Banner theme={theme} tone="danger" message={t("coreQuickChat.loadFailed", { value1: options.error.message })} /> : null}
       {options.data && !projects.length ? <Banner theme={theme} tone="warning" message={t("coreQuickChat.noProjects")} /> : null}
@@ -130,8 +172,15 @@ export function QuickChatSheet({ theme, open, onClose, preset, onCreated }: { th
       </View>
     </View>
     {projectId ? <View style={{ gap: space.sm }}>
-      <PaneLabel theme={theme} icon="Boxes" tone="violet"
-        trailing={<TrailPath theme={theme} value={newWorktree ? null : workspaces.find(item => item.id === workspaceId)?.directory} />}>{t("coreQuickChat.whichWorkspace")}</PaneLabel>
+      <PaneLabel theme={theme} tone="violet"
+        trailing={<TrailPath theme={theme} value={newWorktree ? null : (() => {
+          const workspace = workspaces.find(item => item.id === workspaceId);
+          if (!workspace) return null;
+          const parts = [];
+          if (workspace.directory) parts.push(workspace.directory);
+          if (workspace.branch) parts.push(workspace.branch);
+          return parts.length > 0 ? parts.join(" · ") : null;
+        })()} />}>{t("coreQuickChat.whichWorkspace")}</PaneLabel>
       <View accessibilityRole="radiogroup" style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
         {workspaces.map(item => <Chip key={item.id} theme={theme} selected={!newWorktree && item.id === workspaceId} label={item.name}
           onPress={() => { setNewWorktree(false); setWorkspaceId(item.id); }} />)}
@@ -156,9 +205,8 @@ export function QuickChatSheet({ theme, open, onClose, preset, onCreated }: { th
       <View style={{ flex: 1, minHeight: 0, flexDirection: "row", gap: space.xl }}>
         <ScrollView style={{ flex: 7, minWidth: 0, minHeight: 0 }} contentContainerStyle={{ gap: space.md, paddingBottom: space.sm }}>{picks}</ScrollView>
         <View style={{ flex: 5, minWidth: 0, minHeight: 0, paddingLeft: space.xl, borderLeftWidth: hairline, borderLeftColor: theme.colors.border, gap: space.sm }}>
-          <PaneLabel theme={theme} icon="MessageSquareText" tone="violet">{t("coreQuickChat.firstMessage")}</PaneLabel>
-          <TextField theme={theme} label="" value={prompt} onChangeText={setPrompt} multiline minHeight={260}
-            placeholder={t("coreQuickChat.firstMessagePlaceholder")} />
+          <PaneLabel theme={theme} tone="violet">{t("coreQuickChat.firstMessage")}</PaneLabel>
+          <PromptField theme={theme} value={prompt} onChangeText={setPrompt} ready={ready && !busy} onSubmit={() => void start()} />
           <View style={{ flex: 1 }}>{error ? <Banner theme={theme} tone="danger" message={error} /> : null}</View>
         </View>
       </View>

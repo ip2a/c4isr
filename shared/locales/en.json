@@ -763,7 +763,8 @@
     "loadFailed": "Could not load: {value1}",
     "noProfiles": "No agent profiles on this host yet. Configure one in the host first.",
     "noProjects": "No projects on this host yet. Add one in the host first.",
-    "noWorkspaces": "No workspaces in this project yet. Pick \"New workspace\" to open one."
+    "noWorkspaces": "No workspaces in this project yet. Pick \"New workspace\" to open one.",
+    "enterHint": "Enter to create, Shift+Enter for a new line"
   },
   "serverQuickChat": {
     "m001": "That profile no longer exists. It may have been deleted.",

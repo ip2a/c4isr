@@ -712,7 +712,8 @@
     "loadFailed": "加载失败：{value1}",
     "noProfiles": "这个主机还没有配置档案，请先在宿主里配置 Agent。",
     "noProjects": "这个主机还没有项目，请先在宿主里添加。",
-    "noWorkspaces": "该项目还没有工作空间，选「新建工作空间」开一个。"
+    "noWorkspaces": "该项目还没有工作空间，选「新建工作空间」开一个。",
+    "enterHint": "回车创建，Shift+回车换行"
   },
   "serverQuickChat": {
     "m001": "这个配置档案不存在，可能已被删除。",
