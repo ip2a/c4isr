@@ -9,12 +9,14 @@ import { quickChatBranchesRpc, quickChatCreateRpc, quickChatOptionsRpc, type Qui
 import { useQuery } from "@tanstack/react-query";
 import { aria, Banner, Button, Skeleton, TextField, WideSheet, fontSize, hairline, hue, radius, space, withAlpha } from "./kit";
 import { PaneLabel } from "./ui";
-import { newTodoId } from "../shared/todo";
-import { useSaveTodo } from "./use-todos";
+import { newTodoId, type Todo } from "../shared/todo";
+import { useDispatchTodo, useSaveTodo } from "./use-todos";
 
 interface ProfileEntry { id: string; name: string; provider: string; model?: string }
 /** 打开时吃当前看板筛选做默认：项目按 id 或路径匹配（dashboard 的 projectKey 兜底是根路径），工作空间按 id，分支按名。 */
 export interface QuickChatPreset { project?: string; workspace?: string; branch?: string }
+
+const todoPrompt = (todo: Todo) => todo.brief?.trim() || [todo.title, todo.note].filter(Boolean).join("\n\n");
 
 /** One pickable chip: only as wide as its text, wrapping inline with siblings. Violet ring + Check when selected. */
 function Chip({ theme, selected, label, note, onPress }: {
@@ -87,13 +89,12 @@ export function QuickChatCard({ theme, onPress }: { theme: PluginTheme; onPress:
 }
 
 /**
- * 快速想法 (2.25): agent profile → project → workspace (existing, or a new worktree on an existing branch / branched
- * off) → first message. 左右布局：左边四段选择，右边首条消息，底部按钮。An existing workspace keeps its own branch
- * (Paseo isolation); the branch picker only arms a NEW worktree, and only for git projects. 当前看板的项目/工作空间/
- * 分支筛选经 `preset` 变成默认选中（对得上才吃，对不上落回第一项）。Creation runs server-side
- * (`observatory.quickchat.create`).
+ * 快速想法 (2.25): agent profile → project → workspace → first message.
+ * 驻留卡的「派发 / 打开」也走这张表：传入 `todo` 时预填并换成「保存 / 确认派发」。
  */
-export function QuickChatSheet({ theme, open, onClose, preset, onCreated }: { theme: PluginTheme; open: boolean; onClose: () => void; preset?: QuickChatPreset; onCreated?: (agentId: string) => void }) {
+export function QuickChatSheet({ theme, open, onClose, preset, todo = null, onCreated }: {
+  theme: PluginTheme; open: boolean; onClose: () => void; preset?: QuickChatPreset; todo?: Todo | null; onCreated?: (agentId: string) => void;
+}) {
   const toast = useToast(), create = useRpc(quickChatCreateRpc), profileList = useRpc(listProfiles);
   const optionsRpc = useRpc(quickChatOptionsRpc), branchList = useRpc(quickChatBranchesRpc);
   const profiles = useQuery({ queryKey: ["c4isr", "quick-chat", "profiles"], enabled: open, staleTime: 60_000, refetchOnWindowFocus: false, retry: 1,
@@ -106,45 +107,94 @@ export function QuickChatSheet({ theme, open, onClose, preset, onCreated }: { th
   const [workspaceId, setWorkspaceId] = useState<string | null>(null), [newWorktree, setNewWorktree] = useState(false);
   const [checkoutBranch, setCheckoutBranch] = useState<string | null>(null), [branchOff, setBranchOff] = useState(false), [newBranch, setNewBranch] = useState("");
   const [prompt, setPrompt] = useState(""), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
-  const save = useSaveTodo();
+  const save = useSaveTodo(), dispatch = useDispatchTodo();
+  // 编辑待办时：指派快照优先于看板筛选预设。
+  const effectivePreset = useMemo<QuickChatPreset | undefined>(() => {
+    if (!todo?.assign) return preset;
+    return {
+      workspace: todo.assign.workspaceId ?? undefined,
+      project: todo.assign.projectName ?? todo.assign.cwd ?? preset?.project,
+      branch: todo.assign.branch ?? preset?.branch,
+    };
+  }, [todo, preset]);
   const projects = options.data?.projects ?? [], workspaces = useMemo(() => (options.data?.workspaces ?? []).filter(entry => entry.projectId === projectId), [options.data, projectId]);
   const project = projects.find(entry => entry.id === projectId) ?? null;
-  // 分支段在「新建工作空间」才出现；有分支筛选预设时提前把分支列表读来，等它到了再切预设。
   const branches = useQuery({ queryKey: ["c4isr", "quick-chat", "branches", projectId], enabled: open && !!projectId && project?.git === true,
     staleTime: 30_000, refetchOnWindowFocus: false, retry: 1, queryFn: () => branchList({ projectId: projectId! }) });
-  // 暂不选择 is a real choice: once the user makes it, the auto-picks below must not put a value back.
   const touched = useRef({ agent: false, project: false });
   const pickAgent = (value: string | null) => { touched.current.agent = true; setProfileId(value); };
   const pickProject = (value: string | null) => { touched.current.project = true; setProjectId(value); };
-  // Defaults on open: clear the draft and the picks (sheet stays mounted, so preset re-applies fresh each open).
-  useEffect(() => { if (!open) return; setError(null); setPrompt(""); setNewBranch(""); setProjectId(null); setProfileId(null);
-    touched.current = { agent: false, project: false }; }, [open]);
+  // Defaults on open: sheet stays mounted, so each open re-seeds (todo 预填 / 空表清空).
+  useEffect(() => {
+    if (!open) return;
+    setError(null); setNewBranch(""); setProjectId(null); setWorkspaceId(null); setNewWorktree(false); setBranchOff(false); setCheckoutBranch(null);
+    if (todo) {
+      setPrompt(todoPrompt(todo));
+      setProfileId(todo.assign?.profileId ?? null);
+      touched.current = { agent: true, project: false };
+    } else {
+      setPrompt(""); setProfileId(null);
+      touched.current = { agent: false, project: false };
+    }
+  }, [open, todo]);
   useEffect(() => { if (!open || touched.current.agent || profileId || !profiles.data?.length) return; setProfileId(profiles.data[0].id); }, [open, profiles.data, profileId]);
-  // 项目默认：工作空间筛选最具体（它定了项目），项目筛选按 id/根路径匹配，都没有落第一项。
   useEffect(() => {
     if (!open || touched.current.project || projectId || !options.data?.projects.length) return;
     const { projects: picks, workspaces: all } = options.data;
-    const presetWorkspace = preset?.workspace ? all.find(entry => entry.id === preset.workspace) : undefined;
-    const byFilter = preset?.project ? picks.find(entry => entry.id === preset.project || entry.path === preset.project) : undefined;
+    const presetWorkspace = effectivePreset?.workspace ? all.find(entry => entry.id === effectivePreset.workspace) : undefined;
+    const byFilter = effectivePreset?.project ? picks.find(entry => entry.id === effectivePreset.project || entry.path === effectivePreset.project || entry.name === effectivePreset.project) : undefined;
     const pick = presetWorkspace ? picks.find(entry => entry.id === presetWorkspace.projectId) ?? byFilter ?? picks[0] : byFilter ?? picks[0];
     setProjectId(pick.id);
-  }, [open, options.data, projectId, preset]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Changing the project resets the workspace half: the preset's workspace (same project) wins, else its first.
+  }, [open, options.data, projectId, effectivePreset]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!projectId || !options.data) return; setWorkspaceId(null); setNewWorktree(false); setBranchOff(false); setCheckoutBranch(null);
     const list = options.data.workspaces.filter(entry => entry.projectId === projectId);
-    const presetWorkspace = preset?.workspace && (!preset.project || preset.project === projectId) ? list.find(entry => entry.id === preset.workspace) : undefined;
+    const presetWorkspace = effectivePreset?.workspace ? list.find(entry => entry.id === effectivePreset.workspace) : undefined;
     if (presetWorkspace) setWorkspaceId(presetWorkspace.id); else if (list.length) setWorkspaceId(list[0].id); }, [projectId, options.data]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!newWorktree || branchOff || checkoutBranch || !branches.data) return; const first = branches.data.branches[0]; if (first) setCheckoutBranch(first); }, [newWorktree, branchOff, checkoutBranch, branches.data]);
-  // 分支筛选预设：只在没钉工作空间时吃——筛了工作空间以它为准；分支在 git 列表里对上才切「新建工作空间」。
   useEffect(() => {
-    if (!preset?.branch || preset.workspace || !branches.data || branchOff || checkoutBranch) return;
-    if (!branches.data.branches.includes(preset.branch)) return;
-    setNewWorktree(true); setWorkspaceId(null); setBranchOff(false); setCheckoutBranch(preset.branch);
-  }, [preset, branches.data, branchOff, checkoutBranch]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!effectivePreset?.branch || effectivePreset.workspace || !branches.data || branchOff || checkoutBranch) return;
+    if (!branches.data.branches.includes(effectivePreset.branch)) return;
+    setNewWorktree(true); setWorkspaceId(null); setBranchOff(false); setCheckoutBranch(effectivePreset.branch);
+  }, [effectivePreset, branches.data, branchOff, checkoutBranch]); // eslint-disable-line react-hooks/exhaustive-deps
   const pickedProfile = profiles.data?.find(item => item.id === profileId) ?? null;
   const profileInfo = pickedProfile ? [pickedProfile.provider, pickedProfile.model].filter(Boolean).join(" · ") : t("coreQuickChat.skipAgentHint");
-  // 发起 only needs a place; every level above it may stay 暂不选择 (project root, host default model).
   const canStart = !!prompt.trim() && !!projectId && (newWorktree ? branchOff ? !!newBranch.trim() : !!checkoutBranch : true);
+  // 确认派发：Agent / 项目 / 工作空间 / 分支都不能是「暂不选择」。
+  const workspaceBranch = workspaceId ? workspaces.find(entry => entry.id === workspaceId)?.branch : null;
+  const canDispatch = !!prompt.trim() && !!profileId && !!projectId && (
+    newWorktree
+      ? (branchOff ? !!newBranch.trim() : !!checkoutBranch)
+      : !!workspaceId && !!workspaceBranch
+  );
+  const buildAssign = (): Todo["assign"] => {
+    const workspace = !newWorktree ? workspaces.find(entry => entry.id === workspaceId) : undefined;
+    const branch = newWorktree
+      ? (branchOff ? newBranch.trim() || null : checkoutBranch)
+      : workspace?.branch ?? todo?.assign?.branch ?? null;
+    // 卡片 Agent 行跟会话卡一样吃 provider · model，不写档案显示名（档案名可能是「实现 · 长程…」这类业务标题）。
+    const providerModel = pickedProfile
+      ? [pickedProfile.provider, pickedProfile.model].filter(Boolean).join(" · ") || null
+      : null;
+    const agent = { profileId: profileId || null, profileName: pickedProfile?.name ?? null, projectName: project?.name ?? null, branch, providerModel };
+    if (projectId && workspace) return { workspaceId: workspace.id, workspaceName: workspace.name || workspace.directory, cwd: null, ...agent };
+    if (projectId && project) return { workspaceId: null, workspaceName: null, cwd: project.path, ...agent };
+    return null;
+  };
+  const buildTodo = (base: Todo | null): Todo => {
+    const text = prompt.trim(), [first = "", ...rest] = text.split("\n");
+    const assign = buildAssign();
+    const now = new Date().toISOString();
+    return {
+      id: base?.id ?? newTodoId(),
+      title: first.trim().slice(0, 200) || text.slice(0, 200),
+      note: rest.join("\n").trim() || null,
+      brief: text || null,
+      skills: base?.skills ?? [],
+      // 存想法一律驻留；派发由 dispatch RPC 改成 dispatched。旧 ready 保存时收回 backlog。
+      status: base && base.status !== "backlog" && base.status !== "ready" ? base.status : "backlog",
+      createdAt: base?.createdAt ?? now, updatedAt: now, assign, run: base?.run ?? null,
+    };
+  };
   const start = async () => {
     if (!canStart) return;
     setBusy(true); setError(null);
@@ -160,23 +210,29 @@ export function QuickChatSheet({ theme, open, onClose, preset, onCreated }: { th
       setError(reason instanceof Error ? reason.message : String(reason ?? "") || t("coreQuickChat.failed"));
     } finally { setBusy(false); }
   };
-  /** 暂不选择 a project: park the text in the backlog as an idea, assigned to whatever was picked so far. */
   const saveIdea = () => {
-    const text = prompt.trim(), [first = "", ...rest] = text.split("\n");
-    const workspace = !newWorktree ? workspaces.find(entry => entry.id === workspaceId) : undefined;
-    const branch = newWorktree
-      ? (branchOff ? newBranch.trim() || null : checkoutBranch)
-      : workspace?.branch ?? null;
-    const agent = { profileId: profileId || null, profileName: pickedProfile?.name ?? null, projectName: project?.name ?? null, branch };
-    const assign = projectId && workspace
-      ? { workspaceId: workspace.id, workspaceName: workspace.name || workspace.directory, cwd: null, providerModel: null, ...agent }
-      : projectId && project
-        ? { workspaceId: null, workspaceName: null, cwd: project.path, providerModel: null, ...agent }
-        : null;
-    const now = new Date().toISOString();
-    save.mutate({ id: newTodoId(), title: first.trim().slice(0, 200) || text.slice(0, 200), note: rest.join("\n").trim() || null, brief: text || null,
-      skills: [], status: assign ? "ready" : "backlog", createdAt: now, updatedAt: now, assign, run: null }, {
+    save.mutate(buildTodo(null), {
       onSuccess: result => { if (result.error) { setError(result.error); return; } toast.show(t("coreQuickChat.savedIdea"), { variant: "success" }); onClose(); },
+      onError: reason => setError(reason instanceof Error ? reason.message : t("coreQuickChat.saveFailed")),
+    });
+  };
+  const persistTodo = (thenDispatch: boolean) => {
+    if (!todo || !prompt.trim()) return;
+    if (thenDispatch && !canDispatch) { setError(t("todo.assignFirst")); return; }
+    const next = buildTodo(todo);
+    save.mutate(next, {
+      onSuccess: result => {
+        if (result.error) { setError(result.error); return; }
+        if (!thenDispatch) { toast.show(t("todo.save"), { variant: "success" }); onClose(); return; }
+        dispatch.mutate(next.id, {
+          onSuccess: dispatched => {
+            if (dispatched.error) { setError(dispatched.error); return; }
+            toast.show(t("todo.dispatched"), { variant: "success" });
+            onClose();
+          },
+          onError: reason => setError(reason instanceof Error ? reason.message : t("coreQuickChat.saveFailed")),
+        });
+      },
       onError: reason => setError(reason instanceof Error ? reason.message : t("coreQuickChat.saveFailed")),
     });
   };
@@ -224,7 +280,9 @@ export function QuickChatSheet({ theme, open, onClose, preset, onCreated }: { th
       <PaneLabel theme={theme} tone="violet"
         trailing={<TrailPath theme={theme} value={(() => {
           if (newWorktree) return branchOff ? (newBranch.trim() || null) : checkoutBranch;
-          return workspaces.find(item => item.id === workspaceId)?.branch ?? null;
+          return workspaces.find(item => item.id === workspaceId)?.branch
+            ?? todo?.assign?.branch
+            ?? null;
         })()} />}>{t("coreQuickChat.whichBranch")}</PaneLabel>
       {newWorktree ? <>
         {branches.isPending ? <Skeleton theme={theme} rows={2} /> : null}
@@ -238,28 +296,42 @@ export function QuickChatSheet({ theme, open, onClose, preset, onCreated }: { th
         {branchOff ? <TextField theme={theme} label={t("coreQuickChat.newBranchName")} value={newBranch} onChangeText={setNewBranch}
           placeholder={t("coreQuickChat.newBranchPlaceholder")} /> : null}
       </> : (() => {
+        // 现有工作空间：分支随工作空间走；读不到时回退到待办快照，再不行显示「暂不选择」。
         const ws = workspaces.find(item => item.id === workspaceId);
-        return ws?.branch ? <View accessibilityRole="radiogroup" style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
-          <Chip theme={theme} selected label={ws.branch} onPress={() => {}} />
-        </View> : null;
+        const name = ws?.branch || (!workspaceId ? null : todo?.assign?.branch) || null;
+        return <View accessibilityRole="radiogroup" style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
+          {name
+            ? <Chip theme={theme} selected label={name} onPress={() => {}} />
+            : <Chip theme={theme} selected label={t("coreQuickChat.skip")} onPress={() => {}} />}
+        </View>;
       })()}
     </View> : null}
   </View>;
-  return <WideSheet theme={theme} title={t("coreQuickChat.sheetTitle")} open={open} onClose={onClose} width={1100} scrollable={false}>
+  const editing = !!todo;
+  const pending = busy || save.isPending || dispatch.isPending;
+  return <WideSheet theme={theme} title={editing ? t("todo.assignTitle") : t("coreQuickChat.sheetTitle")} open={open} onClose={onClose} width={1100} scrollable={false}>
     <View style={{ flex: 1, minHeight: 0 }}>
       <View style={{ flex: 1, minHeight: 0, flexDirection: "row", gap: space.xl }}>
         <ScrollView style={{ flex: 7, minWidth: 0, minHeight: 0 }} contentContainerStyle={{ gap: space.md, paddingBottom: space.sm }}>{picks}</ScrollView>
         <View style={{ flex: 5, minWidth: 0, minHeight: 0, paddingLeft: space.xl, borderLeftWidth: hairline, borderLeftColor: theme.colors.border, gap: space.sm }}>
           <PaneLabel theme={theme} tone="violet">{t("coreQuickChat.firstMessage")}</PaneLabel>
-          <PromptField theme={theme} value={prompt} onChangeText={setPrompt} ready={canStart && !busy} onSubmit={() => void start()} />
+          <PromptField theme={theme} value={prompt} onChangeText={setPrompt} ready={(editing ? canDispatch : canStart) && !pending}
+            onSubmit={() => editing ? persistTodo(true) : void start()} />
           <View style={{ flex: 1 }}>{error ? <Banner theme={theme} tone="danger" message={error} /> : null}</View>
         </View>
       </View>
       <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: space.sm, paddingTop: space.md, marginTop: space.sm, borderTopWidth: hairline, borderTopColor: theme.colors.border }}>
         <Button theme={theme} label={t("coreQuickChat.cancel")} variant="ghost" onPress={onClose} />
-        <Button theme={theme} label={t("coreQuickChat.saveIdea")} icon="Inbox" variant={canStart ? "secondary" : "primary"} busy={save.isPending}
-          disabled={busy || save.isPending || !prompt.trim()} onPress={saveIdea} />
-        <Button theme={theme} variant={canStart ? "primary" : "secondary"} icon="Plus" label={t("coreQuickChat.start")} busy={busy} disabled={busy || !canStart} onPress={() => void start()} />
+        {editing ? <>
+          <Button theme={theme} label={t("todo.save")} variant="secondary" busy={save.isPending && !dispatch.isPending}
+            disabled={pending || !prompt.trim()} onPress={() => persistTodo(false)} />
+          <Button theme={theme} label={t("todo.confirmDispatch")} icon="Send" variant="primary" busy={dispatch.isPending}
+            disabled={pending || !canDispatch} onPress={() => persistTodo(true)} />
+        </> : <>
+          <Button theme={theme} label={t("coreQuickChat.saveIdea")} icon="Inbox" variant={canStart ? "secondary" : "primary"} busy={save.isPending}
+            disabled={pending || !prompt.trim()} onPress={saveIdea} />
+          <Button theme={theme} variant={canStart ? "primary" : "secondary"} icon="Plus" label={t("coreQuickChat.start")} busy={busy} disabled={pending || !canStart} onPress={() => void start()} />
+        </>}
       </View>
     </View>
   </WideSheet>;

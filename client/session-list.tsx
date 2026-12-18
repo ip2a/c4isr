@@ -33,7 +33,9 @@ import { HeartbeatBadge } from "./heartbeat-card";
 import { openExternalUrl } from "./open-url";
 import { CacheChip } from "./cache-clock";
 import { useHostLabels } from "./hosts";
+import type { Todo } from "../shared/todo";
 import { BoardCard, BoardCardAction, BoardLaneHeader, boardCardPalette } from "./board-shell";
+import { BoardTodoStatus } from "./todo-board";
 
 export const groupTitles: Record<DashboardGroup, string> = { get attention() { return t("secondarySessionList.needsYou"); }, get running() { return t("secondarySessionList.running"); }, get recent() { return t("secondarySessionList.recent"); } };
 export type SessionItem =
@@ -112,7 +114,7 @@ function rowReason(agent: AgentRecord, phase: Phase, now: number): ReasonLine | 
 export { mixHex } from "./kit";
 
 /** Memoized: a clock tick re-renders only rows whose time label or signal changed; running timers tick on their own. */
-export const SessionRow = memo(function SessionRow({ item, theme, compact, selected, expanded, signal, rate, heartbeats, recap, ancestors, day, now, marked = false, delegatedFrom = null, fields, navigation, serverId, onSnooze, onSnoozeCancel, onToggle, onSelect, onContext, pressRef, registerRow }: {
+export const SessionRow = memo(function SessionRow({ item, theme, compact, selected, expanded, signal, rate, heartbeats, recap, ancestors, day, now, marked = false, delegatedFrom = null, boardTodo = null, fields, navigation, serverId, onSnooze, onSnoozeCancel, onToggle, onSelect, onContext, pressRef, registerRow }: {
   item: Extract<SessionItem, { kind: "row" }>; theme: PluginTheme; compact: boolean; selected: boolean; expanded: boolean; signal?: string;
   /** Output tokens per second of a running agent (from the local provider logs), when it is writing. */
   rate?: number;
@@ -132,6 +134,8 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
   marked?: boolean;
   /** Delegated by an Agent on another host (Paseo 0.13): that host's name, "" when this app has not added it. */
   delegatedFrom?: string | null;
+  /** 从驻留派发出来的待办：会话卡上挂 lightbulb 状态行（不再单独成待办卡）。 */
+  boardTodo?: Todo | null;
   /** The surface's navigation: the hover 打开 button opens the conversation tab with it (falls back to the drawer). */
   navigation?: PluginSurfaceProps["navigation"];
   /** This host's server id: marking read here refreshes this host's badge and 待办 at once. */
@@ -322,6 +326,7 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
               <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontVariant: ["tabular-nums"] }}>{since}</Text>
             </> : null}
           </View>
+          {boardTodo ? <BoardTodoStatus theme={theme} todo={boardTodo} now={now} /> : null}
           {/* 每轮小结: the second line, the goal, progress and next step in a few words. */}
           {fields?.recap !== false && look ? <RecapLine theme={theme} look={look} /> : null}
           {/* Chips / branch / provider / reason are siblings under the card's single gap (space.xxs + 1).
@@ -496,7 +501,7 @@ export function GroupHeader({ theme, group, title, count }: { theme: PluginTheme
     hue={group === "attention" ? "warn" : group === "running" ? "run" : "muted"} />;
 }
 
-export function SessionList({ items, theme, compact, selectedId, expanded, forceExpanded = false, now, signals, rates, heartbeats, recaps, recapsRevision = "", ancestors, ancestorsRevision = "", marked, fields, serverId, navigation, empty, listRef, onScrollEnd, onToggle, onSelect, onContext, onSnooze, onSnoozeCancel }: {
+export function SessionList({ items, theme, compact, selectedId, expanded, forceExpanded = false, now, signals, rates, heartbeats, recaps, recapsRevision = "", ancestors, ancestorsRevision = "", marked, fields, serverId, navigation, boardTodos, empty, listRef, onScrollEnd, onToggle, onSelect, onContext, onSnooze, onSnoozeCancel }: {
   items: readonly SessionItem[]; theme: PluginTheme; compact: boolean; selectedId: string | null; expanded: ReadonlySet<string>; forceExpanded?: boolean; now: number; signals: ReadonlyMap<string, string>;
   rates?: ReadonlyMap<string, number>;
   heartbeats?: ReadonlyMap<string, HeartbeatSummary[]>;
@@ -512,6 +517,7 @@ export function SessionList({ items, theme, compact, selectedId, expanded, force
   serverId?: string;
   /** Opens the hover footer's 打开 in the conversation tab (`openAgent`). */
   navigation?: PluginSurfaceProps["navigation"];
+  boardTodos?: ReadonlyMap<string, Todo>;
   empty: ReactNode; listRef?: Ref<NativeFlatList<SessionItem>>; onScrollEnd?: (offset: number) => void;
   onToggle: (agentId: string) => void; onSelect: (agentId: string) => void;
   /** A right click on a card opens the board's context menu (web). */
@@ -532,19 +538,21 @@ export function SessionList({ items, theme, compact, selectedId, expanded, force
     ListEmptyComponent={<View>{empty}</View>}
     renderItem={({ item }) => {
       if (item.kind === "section") return <GroupHeader theme={theme} group={item.group} title={item.title} count={item.count} />;
-      return <SessionRowItem item={item} theme={theme} compact={compact} selectedId={selectedId} expanded={expanded} forceExpanded={forceExpanded} now={now} signals={signals} rates={rates} heartbeats={heartbeats} recaps={recaps} ancestors={ancestors} marked={marked} fields={fields} serverId={serverId} navigation={navigation} onSnooze={onSnooze} onSnoozeCancel={onSnoozeCancel} onToggle={onToggle} onSelect={onSelect} onContext={onContext} />;
+      return <SessionRowItem item={item} theme={theme} compact={compact} selectedId={selectedId} expanded={expanded} forceExpanded={forceExpanded} now={now} signals={signals} rates={rates} heartbeats={heartbeats} recaps={recaps} ancestors={ancestors} marked={marked} fields={fields} serverId={serverId} navigation={navigation} boardTodos={boardTodos} onSnooze={onSnooze} onSnoozeCancel={onSnoozeCancel} onToggle={onToggle} onSelect={onSelect} onContext={onContext} />;
     }} />;
 }
 /** Midnight of the device's day: rows without a live clock re-render once a day for 明天 / 今天. */
 const dayOf = (now: number) => { const date = new Date(now); return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime(); };
 
 /** One row with its per-item lookups (heartbeats, delegated-from label), shared by the single column and the two-column board. */
-export function SessionRowItem({ item, theme, compact, selectedId, expanded, forceExpanded = false, now, signals, rates, heartbeats, recaps, ancestors, marked, fields, serverId, navigation, copy = false, onSnooze, onSnoozeCancel, onToggle, onSelect, onContext, pressRef, registerRow }: {
+export function SessionRowItem({ item, theme, compact, selectedId, expanded, forceExpanded = false, now, signals, rates, heartbeats, recaps, ancestors, marked, fields, serverId, navigation, boardTodos, copy = false, onSnooze, onSnoozeCancel, onToggle, onSelect, onContext, pressRef, registerRow }: {
   item: Extract<SessionItem, { kind: "row" }>; theme: PluginTheme; compact: boolean; selectedId: string | null; expanded: ReadonlySet<string>; forceExpanded?: boolean; now: number;
   signals: ReadonlyMap<string, string>; rates?: ReadonlyMap<string, number>; heartbeats?: ReadonlyMap<string, HeartbeatSummary[]>;
   recaps?: ReadonlyMap<string, RecapView>; marked?: ReadonlySet<string>; fields?: CardFields; serverId?: string; navigation?: PluginSurfaceProps["navigation"];
   /** 卡片血脉行: per-card direct-ancestor chains (shared/lineage ancestorsOf); absent or empty = the row stays off. */
   ancestors?: ReadonlyMap<string, LineageAncestor[]>;
+  /** 派发待办索引（agentId → todo），会话卡挂 lightbulb 状态行。 */
+  boardTodos?: ReadonlyMap<string, Todo>;
   /** 泳道动效的副本卡（better-paseo copy）：不向板的 store 注册自己。 */
   copy?: boolean;
   onSnooze?: (agent: AgentRecord) => void;
@@ -567,7 +575,7 @@ export function SessionRowItem({ item, theme, compact, selectedId, expanded, for
     <Animated.View style={motion ? { opacity: motion.opacity, transform: [{ translateX: motion.x }, { translateY: motion.y }] } : undefined}>
       <SessionRow item={item} theme={theme} compact={compact} selected={id === selectedId} expanded={forceExpanded || expanded.has(id)} now={minute}
         signal={signals.get(id)} rate={rates?.get(id)} heartbeats={heartbeats?.get(id)} recap={recaps?.get(id) ?? null} day={item.row.node.agent.stop ? minute : dayOf(minute)}
-        ancestors={ancestors?.get(id)}
+        ancestors={ancestors?.get(id)} boardTodo={boardTodos?.get(id) ?? null}
         marked={marked?.has(id) ?? false} delegatedFrom={from ? hostLabels.get(from) ?? "" : null} fields={fields} navigation={navigation} serverId={serverId} onSnooze={onSnooze} onSnoozeCancel={onSnoozeCancel} onToggle={onToggle} onSelect={onSelect} onContext={onContext} pressRef={pressRef} registerRow={copy ? undefined : registerRow} />
     </Animated.View>
   </View>;

@@ -29,10 +29,17 @@ export function registerQuickChat(server: PluginServerContext): void {  // 项�
     const [projectList, workspaceList] = await Promise.all([paseo.projects.list(), paseo.workspaces.list()]);
     const projects = (projectList.projects ?? []).slice(0, 200).map(project => ({
       id: project.projectId, name: project.projectCustomName || project.projectDisplayName, path: project.projectRootPath, git: project.projectKind === "git" }));
-    const workspaces = workspaceList.entries.filter(entry => !entry.archivingAt).slice(0, 500).map(entry => ({
-      id: entry.id, projectId: entry.projectId, name: entry.title || entry.name,
-      directory: entry.workspaceDirectory ?? null, worktree: entry.workspaceKind === "worktree",
-      branch: (entry as Record<string, unknown>).workspaceBranch as string | null | undefined ?? null }));
+    const workspaces = workspaceList.entries.filter(entry => !entry.archivingAt).slice(0, 500).map(entry => {
+      const raw = entry as Record<string, unknown>;
+      const gitRuntime = raw.gitRuntime as { currentBranch?: string | null } | undefined;
+      // 宿主字段是 branch / gitRuntime.currentBranch（没有 workspaceBranch）。
+      const branch = (typeof raw.branch === "string" && raw.branch) || gitRuntime?.currentBranch || null;
+      return {
+        id: entry.id, projectId: entry.projectId, name: entry.title || entry.name,
+        directory: entry.workspaceDirectory ?? null, worktree: entry.workspaceKind === "worktree",
+        branch,
+      };
+    });
     return { projects, workspaces };
   });
   // 分支: `git for-each-ref refs/heads`, newest commit first; a non-git or missing project comes back empty.

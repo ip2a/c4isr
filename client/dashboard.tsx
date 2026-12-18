@@ -39,7 +39,8 @@ import { AgentDetail, type AgentDetailHandle } from "./agent-detail";
 import { AnalyticsDashboard } from "./analytics-dashboard";
 import { InsightsHub } from "./insights";
 import { SettingsPage } from "./settings-page";
-import { TodoBoard } from "./todo-board";
+import { TodoBoard, todosByAgentId } from "./todo-board";
+import { readFoldedColumns, writeFoldedColumns, type FoldedColumn } from "./folded-columns";
 import { LineageBoard } from "./lineage-board";
 import { useTodos } from "./use-todos";
 import { ActivityFeed } from "./activity-feed";
@@ -71,7 +72,7 @@ interface DomDocument {
 }
 import { ContextMenu } from "./context-menu";
 import { useWorkflowAction, withWorkflow } from "./use-workflow-action";
-import { toggleHostSidebar, openAgentInNewTab, visibleDialog, type WindowPoint } from "./web";
+import { openAgentInNewTab, visibleDialog, type WindowPoint } from "./web";
 import { useRenameAgent } from "./use-rename";
 import { onTitleEvent, useTitleUpdate } from "./title-update";
 import { stopAgentRpc } from "../shared/stop";
@@ -235,7 +236,8 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const recaps = useRecaps(host.id, !archiveMode && tab === "agents"), recapMap = recaps.data?.enabled ? recaps.data.byAgent : undefined;
   // 代办 tab (2.21): the open count (未完结) feeds the tab chip; the query shares the board's cache and revision short-circuit.
   const todos = useTodos();
-  const todoOpenCount = useMemo(() => todos.data?.mode === "full" ? todos.data.todos.filter(entry => entry.status !== "done" && entry.status !== "dropped").length : 0, [todos.data]);
+  const todoOpenCount = useMemo(() => todos.data?.mode === "full" ? todos.data.todos.filter(entry => entry.status === "backlog" || entry.status === "ready").length : 0, [todos.data]);
+  const boardTodos = useMemo(() => todos.data?.mode === "full" ? todosByAgentId(todos.data.todos) : new Map(), [todos.data]);
   // Running rows show their live output speed; read only while the session list shows something running.
   const runningCount = useMemo(() => data.agents.filter(agent => agent.status === "running" && !agent.archivedAt).length + (background?.agents.length ?? 0), [data.agents, background]);
   const rowLive = useTokenLive(host.id, !archiveMode && tab === "agents" && runningCount > 0, "agents");
@@ -499,10 +501,12 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
      上下在列内移动、左右跨列（空列不进 lane 列表；折叠列排除）。
      列表模式单列可见行：左右不动，上下跟着列表滚（scrollToIndex 自带）。 ---- */
   // 泳道折叠的 source of truth：同时驱动板宽（折叠列收缩、邻列定宽、腾出的宽给详情半区）、导航跳过和 SessionColumns。
-  const [foldedColumns, setFoldedColumns] = useState<ReadonlySet<"running" | "attention" | "recent">>(() => new Set());
-  const toggleColumn = useCallback((group: "running" | "attention" | "recent") => setFoldedColumns(current => {
+  // 设备级 localStorage（client/folded-columns）——刷新后仍按上次折叠。
+  const [foldedColumns, setFoldedColumns] = useState<ReadonlySet<FoldedColumn>>(readFoldedColumns);
+  const toggleColumn = useCallback((group: FoldedColumn) => setFoldedColumns(current => {
     const next = new Set(current);
     if (next.has(group)) next.delete(group); else next.add(group);
+    writeFoldedColumns(next);
     return next;
   }), []);
   const navigable = useMemo(() => {
@@ -923,13 +927,13 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     : <View style={{ width: 240, flexShrink: 1 }}><SearchField theme={theme} testID="board-search-input" value={query} onChangeText={setQuery} placeholder={t("coreDashboard.searchTasksProjectsOrBranches")} accessibilityLabel={t("coreDashboard.searchSessions")} /></View>) : null;
   const tabsRow = <ViewTabs theme={theme} value={tab} onChange={changeTab} tabs={tabs} accessibilityLabel={t("coreDashboard.view")} />;
   const sessionList = <SessionList items={items} theme={theme} compact={compact} selectedId={selectedId} expanded={expanded} forceExpanded={revealing} now={rowNow} signals={signals} rates={rates}
-    heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} ancestors={ancestorMap} ancestorsRevision={lineage?.revision} marked={archiveMarks ?? undefined} fields={habits.cardFields} serverId={host.id} navigation={navigation} empty={empty} listRef={list} onScrollEnd={onScrollEnd} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} onSnooze={snoozeCard} onSnoozeCancel={snoozeCancelCard} />;
+    heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} ancestors={ancestorMap} ancestorsRevision={lineage?.revision} marked={archiveMarks ?? undefined} fields={habits.cardFields} serverId={host.id} navigation={navigation} boardTodos={boardTodos} empty={empty} listRef={list} onScrollEnd={onScrollEnd} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} onSnooze={snoozeCard} onSnoozeCancel={snoozeCancelCard} />;
   const columnCount = (habits.recentColumn ? 3 : 2) + 1; // +1 驻留待办列
   // 折叠一条泳道：邻列保持 laneWidth 不动，折叠列缩成 40px 竖条，板宽收缩——腾出的宽由 SplitView 右侧详情半区吃掉。
   const lane = laneWidth(surfaceWidth, columnCount);
   const boardWidth = columnsBoardWidth(surfaceWidth, columnCount, foldedColumns.size);
   const sessionColumns = columns ? <SessionColumns ref={columnsRef} theme={theme} columns={columns} filtered={filtered} resetKey={resetKey} boardWidth={surfaceWidth > 0 ? boardWidth : undefined} laneWidth={surfaceWidth > 0 ? lane : undefined} foldedColumns={foldedColumns} onToggleColumn={toggleColumn} now={rowNow} selectedId={selectedId} expanded={expanded} forceExpanded={revealing} signals={signals} rates={rates}
-    heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} ancestors={ancestorMap} ancestorsRevision={lineage?.revision} marked={archiveMarks ?? undefined} fields={habits.cardFields} serverId={host.id} navigation={navigation} recentLimit={habits.recentThreads} recentColumn={habits.recentColumn} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} undecided={undecided.length} onMarkUndecided={holdAllUndecided} onSnooze={snoozeCard} onSnoozeCancel={snoozeCancelCard} onQuickChat={!archiveMode ? () => setQuickChatOpen(true) : undefined} ready={!data.loading} /> : null;
+    heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} ancestors={ancestorMap} ancestorsRevision={lineage?.revision} marked={archiveMarks ?? undefined} fields={habits.cardFields} serverId={host.id} navigation={navigation} boardTodos={boardTodos} recentLimit={habits.recentThreads} recentColumn={habits.recentColumn} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} undecided={undecided.length} onMarkUndecided={holdAllUndecided} onSnooze={snoozeCard} onSnoozeCancel={snoozeCancelCard} onQuickChat={!archiveMode ? () => setQuickChatOpen(true) : undefined} ready={!data.loading} /> : null;
   const pushDetail = compact && !!selected && listTab;
   const chrome = !(compact && tab === "insights" && hubPushed);
   // 根 ref 给键盘域做「本实例可见」守卫：宿主把面板 Esc 藏起再快捷键重开时会同时挂两份 surface
@@ -949,7 +953,6 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       {chrome ? veryNarrow ? <>
         <Toolbar theme={theme} border={false}>{tabsRow}</Toolbar>
         <Toolbar theme={theme}><Spacer />{searchControls}{syncBadge}
-          <IconButton theme={theme} icon="PanelLeft" label={t("coreDashboard.toggleSidebar")} onPress={toggleHostSidebar} />
           <IconButton theme={theme} icon="Ellipsis" label={t("coreDashboard.moreActions")} onPress={() => setMenuOpen(true)} />
         </Toolbar>
       </> : <Toolbar theme={theme}>
@@ -957,7 +960,6 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
         <Spacer />
         {searchControls}
         {syncBadge}
-        <IconButton theme={theme} icon="PanelLeft" label={t("coreDashboard.toggleSidebar")} onPress={toggleHostSidebar} />
         <IconButton theme={theme} icon="Ellipsis" label={t("coreDashboard.moreActions")} onPress={() => setMenuOpen(true)} />
       </Toolbar> : null}
       {searching ? <View style={{ paddingHorizontal: space.md, paddingTop: space.sm }}><SearchField theme={theme} testID="board-search-input" value={query} onChangeText={setQuery} placeholder={t("coreDashboard.searchTasksProjectsOrBranches")} accessibilityLabel={t("coreDashboard.searchSessions")} autoFocus={!query} grow={false} /></View> : null}

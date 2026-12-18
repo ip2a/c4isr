@@ -63,8 +63,8 @@ export function BoardPreview({ theme }: { theme: PluginTheme }) {
     return { items, columns, ancestors };
   }, [now, habits.defaultViewMode]);
   const noop = () => {};
-  const [previewFolded, setPreviewFolded] = useState<ReadonlySet<"running" | "attention" | "recent">>(() => new Set());
-  const togglePreviewFolded = (group: "running" | "attention" | "recent") => setPreviewFolded(current => {
+  const [previewFolded, setPreviewFolded] = useState<ReadonlySet<"running" | "attention" | "recent" | "backlog">>(() => new Set());
+  const togglePreviewFolded = (group: "running" | "attention" | "recent" | "backlog") => setPreviewFolded(current => {
     const next = new Set(current);
     if (next.has(group)) next.delete(group); else next.add(group);
     return next;

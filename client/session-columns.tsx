@@ -263,17 +263,19 @@ function Column({ group, title, threads, rows, empty, footer, env, claim, extraD
  * 列尾（使用习惯 recentColumn 开启时升为第三条立柱，使用习惯 recentThreads 只约束折叠形态）。可用宽度容不下全部
  * 320 px 列时板区横向滚动，单列不缩。页面 surface0，各列为 Linear 式泳道面板（亮色 surface1↔surface2 中点、暗色 surface1）。
  */
-export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, columns, filtered, resetKey, boardWidth, laneWidth, foldedColumns, onToggleColumn, now, selectedId, expanded, forceExpanded, signals, rates, heartbeats, recaps, recapsRevision, ancestors, ancestorsRevision, marked, fields, serverId, navigation, recentLimit = RECENT_THREAD_LIMIT, recentColumn = false, undecided = 0, onMarkUndecided, onSnooze, onSnoozeCancel, onToggle, onSelect, onContext, onQuickChat, ready = true }: {
+export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, columns, filtered, resetKey, boardWidth, laneWidth, foldedColumns, onToggleColumn, now, selectedId, expanded, forceExpanded, signals, rates, heartbeats, recaps, recapsRevision, ancestors, ancestorsRevision, marked, fields, serverId, navigation, boardTodos, recentLimit = RECENT_THREAD_LIMIT, recentColumn = false, undecided = 0, onMarkUndecided, onSnooze, onSnoozeCancel, onToggle, onSelect, onContext, onQuickChat, ready = true }: {
   theme: PluginTheme; columns: SessionColumnsData; filtered: boolean; resetKey: string; boardWidth?: number; now: number; selectedId: string | null; expanded: ReadonlySet<string>;
   forceExpanded?: boolean; signals: ReadonlyMap<string, string>; rates?: ReadonlyMap<string, number>; heartbeats?: ReadonlyMap<string, HeartbeatSummary[]>;
   recaps?: ReadonlyMap<string, RecapView>; recapsRevision?: string;
   /** 卡片血脉行: per-card direct-ancestor chains (shared/lineage ancestorsOf), and the scan revision that produced them. */
   ancestors?: ReadonlyMap<string, LineageAncestor[]>; ancestorsRevision?: string; marked?: ReadonlySet<string>; fields?: CardFields; serverId?: string; navigation?: PluginSurfaceProps["navigation"];
+  /** 派发待办索引（agentId → todo），会话卡挂 lightbulb 状态行。 */
+  boardTodos?: ReadonlyMap<string, import("../shared/todo").Todo>;
   /** 展开列的定宽（dashboard 按 surfaceWidth 算出，折叠无关——折叠列只让详情半区变宽，邻列不动）。 */
   laneWidth?: number;
   /** 泳道折叠集合（dashboard 持有：既是这里的高矮，也是板宽与方向键导航的输入）。 */
-  foldedColumns: ReadonlySet<"running" | "attention" | "recent">;
-  onToggleColumn: (group: "running" | "attention" | "recent") => void;
+  foldedColumns: ReadonlySet<"running" | "attention" | "recent" | "backlog">;
+  onToggleColumn: (group: "running" | "attention" | "recent" | "backlog") => void;
   /** 使用习惯 「暂存箱」折叠条数 (shared/habits.ts); the default stands until the host setting is read. */
   recentLimit?: number;
   /** 使用习惯 「暂存箱」单独一列: render the recent rows as a third standing column instead of the fold. */
@@ -303,7 +305,7 @@ export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, c
   const extraData = `${now}:${selectedId}:${expanded.size}:${forceExpanded}:${signals.size}:${ratesKey}:${heartbeats?.size ?? 0}:${marked?.size ?? 0}:${recapsRevision}:${ancestorsRevision}:${hostLabels.size}:${fields ? JSON.stringify(fields) : ""}`;
   const topIds = useMemo(() => [...columns.attention, ...columns.running].filter(item => item.row.depth === 0).map(item => item.row.node.agent.id), [columns]);
   const claim = useArrivals(resetKey, topIds);
-  const env: RowEnv = { theme, compact: false, selectedId, expanded, forceExpanded, now, signals, rates, heartbeats, recaps, ancestors, marked, fields, serverId, navigation, onSnooze, onSnoozeCancel, onToggle, onSelect, onContext,
+  const env: RowEnv = { theme, compact: false, selectedId, expanded, forceExpanded, now, signals, rates, heartbeats, recaps, ancestors, marked, fields, serverId, navigation, boardTodos, onSnooze, onSnoozeCancel, onToggle, onSelect, onContext,
     // 行注册：focusRow（方向键滚动跟随/抽屉关闭焦点归还）按 id 找回卡片的 Pressable。
     registerRow: useCallback((agentId: string, node: ComponentRef<typeof Pressable> | null) => { if (node) rows.current.set(agentId, node); else rows.current.delete(agentId); }, []) };
   // 泳道动效（better-paseo useLaneMotion 移植）：卡换列时旧列合拢、新列让位、卡本身飞过去。
@@ -336,7 +338,8 @@ export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, c
   const shared = { env, claim, extraData, ready };
   // 快速想法占位卡（2.25）：执行中列尾常驻一张虚线「+」卡，点开快速想法 sheet。
   const quickChatFooter = onQuickChat ? <QuickChatCard theme={theme} onPress={onQuickChat} /> : null;
-  const backlog = <BacklogLane theme={theme} width={lane} navigation={navigation} />;
+  const backlog = <BacklogLane theme={theme} width={lane} navigation={navigation}
+    collapsed={foldedColumns.has("backlog")} onToggleCollapsed={() => onToggleColumn("backlog")} />;
   // 页面即 surface0，层次交给泳道面板（Linear 式）；亮色 surface1 与白卡几乎不可分，弃用。
   // 泳道动效：Provider 供列/卡读取 store；幽灵层垫在最后（绝对定位盖住列区，pointerEvents none），副本画在列上方。
   useEffect(() => { ensureLaneScrollStyles(); }, []);

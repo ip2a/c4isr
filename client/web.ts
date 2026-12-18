@@ -74,20 +74,6 @@ export function openPointLayer(node: unknown, point: WindowPoint, close: () => v
   };
 }
 
-type SyntheticKeyboardEvent = { key: string; code: string; bubbles: boolean; cancelable: boolean; altKey: boolean; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean };
-type KeyboardEventCtor = new (type: "keydown", init: SyntheticKeyboardEvent) => object;
-type DispatchingWindow = { dispatchEvent(event: object): boolean };
-
-/** 折叠/展开宿主侧边栏:SDK 没有切换 API,派发宿主自己的侧边栏快捷键(Mac=Cmd+B,其余=Ctrl+B),宿主 window 捕获监听接手——合成事件与真实按键走同一条管线(实测翻动一致)。非 web 或缺构造器的环境直接跳过。 */
-export function toggleHostSidebar(): void {
-  if (Platform.OS !== "web") return;
-  const ctor = (globalThis as { KeyboardEvent?: KeyboardEventCtor }).KeyboardEvent;
-  const win = (globalThis as { window?: DispatchingWindow }).window;
-  if (!ctor || !win) return;
-  const mac = /Mac|iPhone|iPad/.test((globalThis as { navigator?: { platform?: string } }).navigator?.platform ?? "");
-  win.dispatchEvent(new ctor("keydown", { key: "b", code: "KeyB", bubbles: true, cancelable: true, altKey: false, shiftKey: false, metaKey: mac, ctrlKey: !mac }));
-}
-
 /** 新标签页打开会话: 拼宿主自己的会话深链 (/h/{serverId}/agent/{agentId},宿主桌面通知同款路由) window.open;
  *  serverId 从当前路由解析 (看板本身就在 /h/{serverId}/ 下),与 host.id 无关。调用必须发生在用户手势内,
  *  否则会被弹窗拦截——被拦 (open 返回 null) 或非 web、路由解析不到时返回 false,调用方落回 navigation.openAgent。 */

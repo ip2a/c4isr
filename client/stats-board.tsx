@@ -14,8 +14,6 @@ import { HeroChips } from "./hero-chips";
 export type { LiveCounts, SessionScopeTarget } from "./hero-chips";
 const dayLabel = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`;
 const longDay = (day: string) => t("secondaryStatsBoard.message", { value1: Number(day.slice(5, 7)), value2: Number(day.slice(8, 10)), value3: weekdayNames[(new Date(`${day}T00:00:00.000Z`).getUTCDay() + 6) % 7] });
-const greeting = (hour: number) => hour < 5 ? t("secondaryStatsBoard.itSLate") : hour < 11 ? t("secondaryStatsBoard.goodMorning") : hour < 13 ? t("secondaryStatsBoard.goodAfternoon") : hour < 18 ? t("secondaryStatsBoard.goodAfternoon2") : t("secondaryStatsBoard.goodEvening");
-
 export interface Tile { key: string; label: string; icon: string; colors: readonly [Hue, Hue]; value: string; sub?: string; current: number; previous: number; invert?: boolean; spark: number[]; ring?: number | null }
 export function tiles(stats: StatsSnapshot): Tile[] {
   const { totals, previous: p, daily } = stats;
@@ -57,11 +55,9 @@ export function KpiTile({ theme, tile, width }: { theme: PluginTheme; tile: Tile
 export interface TokenShortcut { today: number; onOpen: () => void }
 function Hero({ theme, stats, onOpenScope, tokens, live: counted, quota }: { theme: PluginTheme; stats: StatsSnapshot; onOpenScope?: (scope: SessionScopeTarget) => void; tokens?: TokenShortcut; live?: LiveCounts; quota?: ReactNode }) {
   const { colors } = theme, today = stats.daily.at(-1);
-  const hour = new Date().getHours();
   return <View style={{ borderRadius: radius.md, padding: space.lg, gap: space.md, backgroundColor: isDarkTheme(theme) ? colors.surface1 : colors.surface0, borderWidth: hairline, borderColor: colors.border }}>
     <View style={{ flexDirection: "row", alignItems: "flex-start", gap: space.md }}>
       <View style={{ flex: 1, gap: 4 }}>
-        <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.small, fontWeight: "600" }}>{t("secondaryStatsBoard.youVeSentOutAgentsToday", { value1: greeting(hour), value2: today?.sessions ?? 0 })}</Text>
         <Text style={{ color: colors.foreground, fontSize: fontSize.heading, lineHeight: 24, fontWeight: "600" }}>{t("secondaryStatsBoard.conversationTurns2", { value1: bigNumber(today?.turns ?? 0), value2: today?.runMs ? ` · ${shortHours(today.runMs)}` : "" })}</Text>
         <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta }}>{t("secondaryStatsBoard.sessionsTurnsInTheLastDays", { value1: stats.daily.length, value2: bigNumber(stats.totals.sessions), value3: bigNumber(stats.totals.turns) })}</Text>
       </View>
@@ -70,7 +66,7 @@ function Hero({ theme, stats, onOpenScope, tokens, live: counted, quota }: { the
   </View>;
 }
 
-/** Greeting + live pills from 看板; reused on the empty session detail until a home-panel preference exists. */
+/** Live pills from 看板; reused on the empty session detail until a home-panel preference exists. */
 export function StatsHero({ theme, stats, onOpenScope, tokens, live, quota }: {
   theme: PluginTheme; stats: StatsSnapshot; onOpenScope?: (scope: SessionScopeTarget) => void; tokens?: TokenShortcut; live?: LiveCounts; quota?: ReactNode;
 }) {

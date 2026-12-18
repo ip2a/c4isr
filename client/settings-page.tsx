@@ -67,7 +67,7 @@ export function SettingsPage({ theme, childCompletions, backgroundWorkspaces, re
 
 /**
  * 一键恢复默认（设置页底部）：host 设置五份（习惯/提醒/标题生成/小结/语言）逐份 `settings.reset()`（SDK 原生），
- * 设备级项（两个快捷键组合、本机静音）清 localStorage，然后整页重载——语言与设备态在挂载时读，重载保证全部显示真实值。
+ * 设备级项（两个快捷键组合、本机静音、泳道折叠）清 localStorage，然后整页重载——语言与设备态在挂载时读，重载保证全部显示真实值。
  * 观测台两个开关走 preferences 快照，重载后随快照回落。确认框明说语言也会回到跟随系统。
  */
 function ResetAllSection({ theme }: { theme: PluginTheme }) {
@@ -83,7 +83,7 @@ function ResetAllSection({ theme }: { theme: PluginTheme }) {
         if (!answers.every(Boolean)) throw new Error("reset failed");
         setDeviceMuted(false);
         const storage = (globalThis as { localStorage?: { removeItem(name: string): void } }).localStorage;
-        for (const key of ["c4isr.open-shortcut", "c4isr.open-agent-shortcut"]) { try { storage?.removeItem(key); } catch { /* storage refused */ } }
+        for (const key of ["c4isr.open-shortcut", "c4isr.open-agent-shortcut", "c4isr.folded-columns"]) { try { storage?.removeItem(key); } catch { /* storage refused */ } }
         (globalThis as { location?: { reload(): void } }).location?.reload();
       })
       .catch(() => setBusy(false));
