@@ -2,7 +2,7 @@ import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
 
 /**
- * 快速对话 (2.25): the board's 执行中 lane keeps a permanent 「+」 ghost card; it opens one sheet that starts a fresh
+ * 快速想法 (2.25): the board's 执行中 lane keeps a permanent 「+」 ghost card; it opens one sheet that starts a fresh
  * session — pick an agent profile (no model fiddling), a host project, then a workspace (an existing one, or a new
  * worktree on an existing branch or branched off), type the first message, send. Creation semantics follow the daemon:
  * an existing workspace just joins it (the branch is the workspace's), a new worktree goes through `agents.create`'s
@@ -31,11 +31,12 @@ export const quickChatBranchesRpc = defineRpc({
 export const quickChatResultSchema = z.object({ agentId: z.string().nullable(), error: z.string().nullable() });
 export type QuickChatResult = z.infer<typeof quickChatResultSchema>;
 
-/** Exactly one of `workspaceId` / `checkoutBranch` / `branchOff` says where the session lands. */
+/** Exactly one of `workspaceId` / `checkoutBranch` / `branchOff` says where the session lands; all omitted keeps it in
+ *  the project root. `profileId` omitted starts on the host's default provider/model. */
 export const quickChatCreateRpc = defineRpc({
   name: "observatory.quickchat.create",
   input: z.object({
-    profileId: z.string().min(1).max(512),
+    profileId: z.string().min(1).max(512).optional(),
     prompt: z.string().trim().min(1).max(100_000),
     workspaceId: z.string().min(1).max(512).optional(),
     projectId: z.string().min(1).max(512).optional(),

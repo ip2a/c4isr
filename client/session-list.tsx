@@ -24,7 +24,7 @@ import type { DashboardGroup, DashboardRow } from "../shared/dashboard-model";
 import { workflowLane } from "../shared/workflow";
 import { reasonLine, type AttentionPhase, type ReasonLine } from "../shared/attention";
 import type { HeartbeatSummary } from "../shared/schedules";
-import { MetaLine, aria, fontSize, hairline, isDarkTheme, mixHex, radius, relativeTime, space } from "./kit";
+import { aria, fontSize, hairline, isDarkTheme, mixHex, radius, relativeTime, space } from "./kit";
 import { providerLine, readLabel, shortDuration, stateName } from "./ui";
 import { Pop, useChangeCount, useReducedMotion } from "./motion";
 import { LiveTimer, PhasePill, PhaseTag, SnoozeCountdown, Spinner, StatusGlyph, activePhases, clock, hueColor, phaseOf, phases, tint, tintAlpha, type Hue, type Phase } from "./status";
@@ -250,6 +250,39 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
     finally { setBusy(null); }
   };
   const pressedHot = (state: { pressed?: boolean; hovered?: boolean }) => !!state.pressed;
+  
+  // 复制辅助函数：阻止事件冒泡并复制到剪贴板
+  const handleCopy = useCallback(async (text: string, e: { stopPropagation: () => void }) => {
+    e.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.show(t("coreAgentDetail.copiedToClipboard"), { variant: "success" });
+    } catch (err) {
+      console.error("复制失败", err);
+      toast.error(t("coreAgentDetail.couldNotCopy"));
+    }
+  }, [toast]);
+  
+  // 复制项目路径（点击面包屑第一段）
+  const handleCopyProjectPath = useCallback((e: { stopPropagation: () => void }) => {
+    e.stopPropagation();
+    const projectName = agent.projectName;
+    const projectPath = agent.projectRootPath || agent.cwd;
+    if (projectName && projectPath) {
+      void handleCopy(`${projectName}@${projectPath}`, e as any);
+    }
+  }, [agent, handleCopy]);
+  
+  // 复制工作区路径（点击面包屑后续段）
+  const handleCopyWorkspacePath = useCallback((e: { stopPropagation: () => void }) => {
+    e.stopPropagation();
+    const workspaceName = agent.workspaceName;
+    const worktreePath = agent.worktreePath || agent.cwd;
+    if (workspaceName && worktreePath) {
+      void handleCopy(`${workspaceName}@${worktreePath}`, e as any);
+    }
+  }, [agent, handleCopy]);
+  
   return <View ref={bindCard} style={{ marginBottom: space.sm, ...(depth ? { marginLeft: 16 + (depth - 1) * 22, paddingLeft: 6, borderLeftWidth: hairline, borderLeftColor: colors.border } : undefined) }}>
     {/* One card shell wraps the row, the 子 Agent toggle and the hover actions (sibling buttons — web must not nest them).
         The shell owns the hover state: crossing between children keeps the footer out (no per-child flicker). */}
@@ -257,9 +290,16 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
       accessibilityLabel={t("secondarySessionList.view", { value1: sessionTitle, value2: stateName(agent), value3: marked ? t("secondarySessionList.awaitingArchive") : "" })}
       pressRef={node => { if (typeof pressRef === "function") pressRef(node); else if (pressRef) pressRef.current = node; registerRow?.(agent.id, node); }}
       tightBody={children > 0 || workflow.tags.length > 0}
-      body={<View style={{ gap: space.xxs + 1 }}>
+        body={<View style={{ gap: space.xxs + 1 }}>
           {fields?.path !== false && pathParts.length ? <Text numberOfLines={1} style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, lineHeight: 17, fontWeight: "400" }}>
-            {pathParts.map((part, index) => <Text key={`${part}:${index}`} style={index === 0 ? { color: hueColor(theme, "blue", "text") } : { color: hueColor(theme, "orange", "text") }}>{index ? " > " : ""}{part}</Text>)}
+            {pathParts.map((part, index) => <Text 
+              key={`${part}:${index}`} 
+              style={index === 0 ? { color: hueColor(theme, "blue", "text"), cursor: "pointer", textDecorationLine: "none" } : { color: hueColor(theme, "orange", "text"), cursor: "pointer", textDecorationLine: "none" }}
+              onClick={index === 0 ? handleCopyProjectPath : handleCopyWorkspacePath}
+              onMouseEnter={(e: any) => { e.currentTarget.style.textDecorationLine = "underline"; }}
+              onMouseLeave={(e: any) => { e.currentTarget.style.textDecorationLine = "none"; }}
+              title={index === 0 ? "点击复制 项目名@项目路径" : "点击复制 工作区名@工作区路径"}
+            >{index ? " > " : ""}{part}</Text>)}
           </Text> : null}
           <View style={{ position: "relative" }}>
             <Text ref={titleRef} numberOfLines={2} style={{ color: settled ? colors.foregroundMuted : colors.foreground, fontSize: fontSize.body, lineHeight: 20, fontWeight: active ? "600" : "500" }}>{sessionTitle}</Text>
@@ -303,11 +343,24 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
           </View> : null}
           {showMeta && depth === 0 && checkout ? <View accessibilityLabel={agent.branch ? t("secondaryUi.branch", { value1: checkout }) : checkout} style={{ flexDirection: "row", alignItems: "center", gap: space.xs + 1, minWidth: 0, paddingRight: link && !reason ? reserve : 0 }}>
             <Icon name={agent.branch ? "GitBranch" : "GitFork"} size={11} color={hueColor(theme, "amber")} />
-            <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: hueColor(theme, "amber", "text"), fontSize: fontSize.meta, lineHeight: 17, fontWeight: "500" }}>{checkout}</Text>
+            {/* flex 占位给截断，复制只绑在文字宽度上（空白点到卡片选中） */}
+            <View style={{ flex: 1, minWidth: 0, flexDirection: "row" }}>
+              <Text numberOfLines={1} onClick={(e: any) => handleCopy(checkout, e)}
+                style={{ maxWidth: "100%", color: hueColor(theme, "amber", "text"), fontSize: fontSize.meta, lineHeight: 17, fontWeight: "500", cursor: "pointer" }}
+                onMouseEnter={(e: any) => { e.currentTarget.style.textDecorationLine = "underline"; }}
+                onMouseLeave={(e: any) => { e.currentTarget.style.textDecorationLine = "none"; }}
+                title="点击复制">{checkout}</Text>
+            </View>
           </View> : null}
           {showMeta ? <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs + 1, minWidth: 0, paddingRight: link && !reason ? reserve : 0 }}>
             <Icon name="RobotArm" size={11} color={colors.foregroundMuted} />
-            <View style={{ flex: 1, minWidth: 0 }}><MetaLine theme={theme} parts={[provider, row.node.cycleBroken ? t("secondarySessionList.aCycleInTheParentRelationship") : null]} /></View>
+            <View style={{ flex: 1, minWidth: 0, flexDirection: "row" }}>
+              <Text numberOfLines={1} onClick={(e: any) => handleCopy(provider, e)}
+                style={{ maxWidth: "100%", color: colors.foregroundMuted, fontSize: fontSize.meta, lineHeight: 17, cursor: "pointer" }}
+                onMouseEnter={(e: any) => { e.currentTarget.style.textDecorationLine = "underline"; }}
+                onMouseLeave={(e: any) => { e.currentTarget.style.textDecorationLine = "none"; }}
+                title="点击复制">{[provider, row.node.cycleBroken ? t("secondarySessionList.aCycleInTheParentRelationship") : null].filter(Boolean).join(t("kitUi.metaSeparator"))}</Text>
+            </View>
           </View> : null}
           {/* 血脉行 (direct ancestors): 顶层卡缺上下文时补回「从哪来」；嵌套卡 (depth>0) 父卡就在头顶，缩进已表达血缘，不重复。 */}
           {fields?.lineage !== false && depth === 0 && ancestors?.length ? <LineageRow theme={theme} chain={ancestors} onOpen={onSelect} /> : null}

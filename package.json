@@ -1,7 +1,6 @@
 {
   "name": "c4isr",
-  "private": true,
-  "version": "2.20.0",
+  "version": "1.0.0",
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build:client-chunks": "node scripts/build-client-chunks.mjs",
@@ -9,6 +8,27 @@
     "preview:build": "node scripts/build-preview.mjs",
     "test:ui": "playwright test --config tests/playwright.config.mjs"
   },
+  "description": "A native, mobile-ready observability dashboard for Paseo agents and subagents",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ip2a/c4isr.git"
+  },
+  "files": [
+    "paseo-plugin.json",
+    "index.client.tsx",
+    "index.server.ts",
+    "client/",
+    "server/",
+    "shared/",
+    "client-chunks.json",
+    "ui-chunk.client.tsx",
+    "terminal-chunk.client.tsx",
+    "scripts/build-client-chunks.mjs",
+    "assets/",
+    "OVERVIEW.md",
+    "OVERVIEW.zh-CN.md"
+  ],
   "devDependencies": {
     "@getpaseo/client": "^0.17.3",
     "@getpaseo/plugin": "^0.17.3",
@@ -17,8 +37,11 @@
     "@tanstack/react-query": "^5.90.11",
     "@types/node": "^22.20.3",
     "@types/react": "~19.2.0",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
     "esbuild": "^0.28.2",
     "lucide-react": "1.47.0",
+    "markdown-to-jsx": "^9.11.0",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "react-native": "0.81.5",
@@ -26,12 +49,5 @@
     "tsx": "^4.23.13",
     "typescript": "^5.9.3",
     "zod": "^4.4.3"
-  },
-  "description": "A native, mobile-ready observability dashboard for Paseo agents and subagents",
-  "license": "MIT",
-  "dependencies": {
-    "@xterm/addon-fit": "^0.11.0",
-    "@xterm/xterm": "^6.0.0",
-    "markdown-to-jsx": "^9.11.0"
   }
 }

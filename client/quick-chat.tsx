@@ -9,6 +9,8 @@ import { quickChatBranchesRpc, quickChatCreateRpc, quickChatOptionsRpc, type Qui
 import { useQuery } from "@tanstack/react-query";
 import { aria, Banner, Button, Skeleton, TextField, WideSheet, fontSize, hairline, hue, radius, space, withAlpha } from "./kit";
 import { PaneLabel } from "./ui";
+import { newTodoId } from "../shared/todo";
+import { useSaveTodo } from "./use-todos";
 
 interface ProfileEntry { id: string; name: string; provider: string; model?: string }
 /** 打开时吃当前看板筛选做默认：项目按 id 或路径匹配（dashboard 的 projectKey 兜底是根路径），工作空间按 id，分支按名。 */
@@ -85,7 +87,7 @@ export function QuickChatCard({ theme, onPress }: { theme: PluginTheme; onPress:
 }
 
 /**
- * 快速对话 (2.25): agent profile → project → workspace (existing, or a new worktree on an existing branch / branched
+ * 快速想法 (2.25): agent profile → project → workspace (existing, or a new worktree on an existing branch / branched
  * off) → first message. 左右布局：左边四段选择，右边首条消息，底部按钮。An existing workspace keeps its own branch
  * (Paseo isolation); the branch picker only arms a NEW worktree, and only for git projects. 当前看板的项目/工作空间/
  * 分支筛选经 `preset` 变成默认选中（对得上才吃，对不上落回第一项）。Creation runs server-side
@@ -99,22 +101,28 @@ export function QuickChatSheet({ theme, open, onClose, preset, onCreated }: { th
   const options = useQuery({ queryKey: ["c4isr", "quick-chat", "options"], enabled: open, staleTime: 15_000, refetchOnWindowFocus: false, retry: 1,
     queryFn: async () => (await optionsRpc({})) as { projects: QuickChatProject[]; workspaces: QuickChatWorkspace[] } });
   const [profileId, setProfileId] = useState<string | null>(null), [projectId, setProjectId] = useState<string | null>(null);
-  // 落点: an existing workspace id, or the new-worktree mode with a branch pick (existing name / branch-off).
+  // 落点: an existing workspace id, or the new-worktree mode with a branch pick (existing name / branch-off). Both may
+  // stay unset (暂不选择): no workspace means the session lands in the project root, no project means an idea for later.
   const [workspaceId, setWorkspaceId] = useState<string | null>(null), [newWorktree, setNewWorktree] = useState(false);
   const [checkoutBranch, setCheckoutBranch] = useState<string | null>(null), [branchOff, setBranchOff] = useState(false), [newBranch, setNewBranch] = useState("");
   const [prompt, setPrompt] = useState(""), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
+  const save = useSaveTodo();
   const projects = options.data?.projects ?? [], workspaces = useMemo(() => (options.data?.workspaces ?? []).filter(entry => entry.projectId === projectId), [options.data, projectId]);
   const project = projects.find(entry => entry.id === projectId) ?? null;
   // 分支段在「新建工作空间」才出现；有分支筛选预设时提前把分支列表读来，等它到了再切预设。
-  const branches = useQuery({ queryKey: ["c4isr", "quick-chat", "branches", projectId], enabled: open && !!projectId && project?.git === true && (newWorktree || !!preset?.branch),
+  const branches = useQuery({ queryKey: ["c4isr", "quick-chat", "branches", projectId], enabled: open && !!projectId && project?.git === true,
     staleTime: 30_000, refetchOnWindowFocus: false, retry: 1, queryFn: () => branchList({ projectId: projectId! }) });
-  // Defaults on open: clear the draft and the project pick (sheet stays mounted, so preset re-applies fresh each open;
-  // the workspace half resets via the project-change effect below).
-  useEffect(() => { if (!open) return; setError(null); setPrompt(""); setNewBranch(""); setProjectId(null); }, [open]);
-  useEffect(() => { if (open && !profileId && profiles.data?.length) setProfileId(profiles.data[0].id); }, [open, profiles.data, profileId]);
+  // 暂不选择 is a real choice: once the user makes it, the auto-picks below must not put a value back.
+  const touched = useRef({ agent: false, project: false });
+  const pickAgent = (value: string | null) => { touched.current.agent = true; setProfileId(value); };
+  const pickProject = (value: string | null) => { touched.current.project = true; setProjectId(value); };
+  // Defaults on open: clear the draft and the picks (sheet stays mounted, so preset re-applies fresh each open).
+  useEffect(() => { if (!open) return; setError(null); setPrompt(""); setNewBranch(""); setProjectId(null); setProfileId(null);
+    touched.current = { agent: false, project: false }; }, [open]);
+  useEffect(() => { if (!open || touched.current.agent || profileId || !profiles.data?.length) return; setProfileId(profiles.data[0].id); }, [open, profiles.data, profileId]);
   // 项目默认：工作空间筛选最具体（它定了项目），项目筛选按 id/根路径匹配，都没有落第一项。
   useEffect(() => {
-    if (!open || projectId || !options.data?.projects.length) return;
+    if (!open || touched.current.project || projectId || !options.data?.projects.length) return;
     const { projects: picks, workspaces: all } = options.data;
     const presetWorkspace = preset?.workspace ? all.find(entry => entry.id === preset.workspace) : undefined;
     const byFilter = preset?.project ? picks.find(entry => entry.id === preset.project || entry.path === preset.project) : undefined;
@@ -133,13 +141,18 @@ export function QuickChatSheet({ theme, open, onClose, preset, onCreated }: { th
     if (!branches.data.branches.includes(preset.branch)) return;
     setNewWorktree(true); setWorkspaceId(null); setBranchOff(false); setCheckoutBranch(preset.branch);
   }, [preset, branches.data, branchOff, checkoutBranch]); // eslint-disable-line react-hooks/exhaustive-deps
-  const ready = !!profileId && !!prompt.trim() && (newWorktree ? branchOff ? !!newBranch.trim() : !!checkoutBranch : !!workspaceId);
+  const pickedProfile = profiles.data?.find(item => item.id === profileId) ?? null;
+  const profileInfo = pickedProfile ? [pickedProfile.provider, pickedProfile.model].filter(Boolean).join(" · ") : t("coreQuickChat.skipAgentHint");
+  // 发起 only needs a place; every level above it may stay 暂不选择 (project root, host default model).
+  const canStart = !!prompt.trim() && !!projectId && (newWorktree ? branchOff ? !!newBranch.trim() : !!checkoutBranch : true);
   const start = async () => {
-    if (!profileId || !ready) return;
+    if (!canStart) return;
     setBusy(true); setError(null);
     try {
-      const place = newWorktree ? branchOff ? { projectId: projectId!, branchOff: { newBranch: newBranch.trim() } } : { projectId: projectId!, checkoutBranch: checkoutBranch! } : { workspaceId: workspaceId! };
-      const result = await create({ profileId, prompt: prompt.trim(), ...place });
+      const place = newWorktree
+        ? branchOff ? { projectId: projectId!, branchOff: { newBranch: newBranch.trim() } } : { projectId: projectId!, checkoutBranch: checkoutBranch! }
+        : workspaceId ? { workspaceId } : { projectId: projectId! };
+      const result = await create({ ...(profileId ? { profileId } : {}), prompt: prompt.trim(), ...place });
       if (result.error || !result.agentId) throw new Error(result.error || t("coreQuickChat.failed"));
       toast.show(t("coreQuickChat.started"), { variant: "success" });
       onCreated?.(result.agentId); onClose();
@@ -147,9 +160,26 @@ export function QuickChatSheet({ theme, open, onClose, preset, onCreated }: { th
       setError(reason instanceof Error ? reason.message : String(reason ?? "") || t("coreQuickChat.failed"));
     } finally { setBusy(false); }
   };
-  // Get the currently selected profile for displaying provider/model info
-  const selectedProfile = profiles.data?.find(item => item.id === profileId);
-  const profileInfo = selectedProfile ? [selectedProfile.provider, selectedProfile.model].filter(Boolean).join(" · ") : null;
+  /** 暂不选择 a project: park the text in the backlog as an idea, assigned to whatever was picked so far. */
+  const saveIdea = () => {
+    const text = prompt.trim(), [first = "", ...rest] = text.split("\n");
+    const workspace = !newWorktree ? workspaces.find(entry => entry.id === workspaceId) : undefined;
+    const branch = newWorktree
+      ? (branchOff ? newBranch.trim() || null : checkoutBranch)
+      : workspace?.branch ?? null;
+    const agent = { profileId: profileId || null, profileName: pickedProfile?.name ?? null, projectName: project?.name ?? null, branch };
+    const assign = projectId && workspace
+      ? { workspaceId: workspace.id, workspaceName: workspace.name || workspace.directory, cwd: null, providerModel: null, ...agent }
+      : projectId && project
+        ? { workspaceId: null, workspaceName: null, cwd: project.path, providerModel: null, ...agent }
+        : null;
+    const now = new Date().toISOString();
+    save.mutate({ id: newTodoId(), title: first.trim().slice(0, 200) || text.slice(0, 200), note: rest.join("\n").trim() || null, brief: text || null,
+      skills: [], status: assign ? "ready" : "backlog", createdAt: now, updatedAt: now, assign, run: null }, {
+      onSuccess: result => { if (result.error) { setError(result.error); return; } toast.show(t("coreQuickChat.savedIdea"), { variant: "success" }); onClose(); },
+      onError: reason => setError(reason instanceof Error ? reason.message : t("coreQuickChat.saveFailed")),
+    });
+  };
 
   const picks = <View style={{ gap: space.md }}>
     <View style={{ gap: space.sm }}>
@@ -158,8 +188,9 @@ export function QuickChatSheet({ theme, open, onClose, preset, onCreated }: { th
       {profiles.error ? <Banner theme={theme} tone="danger" message={t("coreQuickChat.loadFailed", { value1: profiles.error.message })} /> : null}
       {profiles.data && !profiles.data.length ? <Banner theme={theme} tone="warning" message={t("coreQuickChat.noProfiles")} /> : null}
       <View accessibilityRole="radiogroup" style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
+        <Chip theme={theme} selected={!profileId} label={t("coreQuickChat.skip")} onPress={() => pickAgent(null)} />
         {(profiles.data ?? []).map(item => <Chip key={item.id} theme={theme} selected={item.id === profileId} label={item.name}
-          onPress={() => setProfileId(item.id)} />)}
+          onPress={() => pickAgent(item.id)} />)}
       </View>
     </View>
     <View style={{ gap: space.sm }}>
@@ -168,36 +199,50 @@ export function QuickChatSheet({ theme, open, onClose, preset, onCreated }: { th
       {options.error ? <Banner theme={theme} tone="danger" message={t("coreQuickChat.loadFailed", { value1: options.error.message })} /> : null}
       {options.data && !projects.length ? <Banner theme={theme} tone="warning" message={t("coreQuickChat.noProjects")} /> : null}
       <View accessibilityRole="radiogroup" style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
-        {projects.map(item => <Chip key={item.id} theme={theme} selected={item.id === projectId} label={item.name} onPress={() => setProjectId(item.id)} />)}
+        <Chip theme={theme} selected={!projectId} label={t("coreQuickChat.skip")} onPress={() => pickProject(null)} />
+        {projects.map(item => <Chip key={item.id} theme={theme} selected={item.id === projectId} label={item.name} onPress={() => pickProject(item.id)} />)}
       </View>
+      {!projectId ? <Banner theme={theme} tone="neutral" message={t("coreQuickChat.skipProjectHint")} /> : null}
     </View>
     {projectId ? <View style={{ gap: space.sm }}>
       <PaneLabel theme={theme} tone="violet"
         trailing={<TrailPath theme={theme} value={newWorktree ? null : (() => {
           const workspace = workspaces.find(item => item.id === workspaceId);
-          if (!workspace) return null;
-          const parts = [];
-          if (workspace.directory) parts.push(workspace.directory);
-          if (workspace.branch) parts.push(workspace.branch);
-          return parts.length > 0 ? parts.join(" · ") : null;
+          if (!workspace) return project?.path ?? null;
+          return workspace.directory ?? null;
         })()} />}>{t("coreQuickChat.whichWorkspace")}</PaneLabel>
       <View accessibilityRole="radiogroup" style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
+        <Chip theme={theme} selected={!newWorktree && !workspaceId} label={t("coreQuickChat.skip")}
+          onPress={() => { setNewWorktree(false); setWorkspaceId(null); }} />
         {workspaces.map(item => <Chip key={item.id} theme={theme} selected={!newWorktree && item.id === workspaceId} label={item.name}
           onPress={() => { setNewWorktree(false); setWorkspaceId(item.id); }} />)}
-        {project?.git ? <Chip theme={theme} selected={newWorktree} label={t("coreQuickChat.newWorktree")} note={t("coreQuickChat.newWorktreeHint")}
+        {project?.git ? <Chip theme={theme} selected={newWorktree} label={t("coreQuickChat.newWorktree")}
           onPress={() => { setNewWorktree(true); setWorkspaceId(null); }} /> : null}
       </View>
     </View> : null}
-    {projectId && newWorktree && project?.git ? <View style={{ gap: space.sm }}>
-      <PaneLabel theme={theme} icon="GitBranch" tone="violet">{t("coreQuickChat.whichBranch")}</PaneLabel>
-      {branches.isPending ? <Skeleton theme={theme} rows={2} /> : null}
-      <View accessibilityRole="radiogroup" style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
-        {(branches.data?.branches ?? []).slice(0, 30).map(name => <Chip key={name} theme={theme} selected={!branchOff && name === checkoutBranch} label={name}
-          onPress={() => { setBranchOff(false); setCheckoutBranch(name); }} />)}
-        <Chip theme={theme} selected={branchOff} label={t("coreQuickChat.branchOff")} onPress={() => setBranchOff(true)} />
-      </View>
-      {branchOff ? <TextField theme={theme} label={t("coreQuickChat.newBranchName")} value={newBranch} onChangeText={setNewBranch}
-        placeholder={t("coreQuickChat.newBranchPlaceholder")} /> : null}
+    {projectId && project?.git ? <View style={{ gap: space.sm }}>
+      <PaneLabel theme={theme} tone="violet"
+        trailing={<TrailPath theme={theme} value={(() => {
+          if (newWorktree) return branchOff ? (newBranch.trim() || null) : checkoutBranch;
+          return workspaces.find(item => item.id === workspaceId)?.branch ?? null;
+        })()} />}>{t("coreQuickChat.whichBranch")}</PaneLabel>
+      {newWorktree ? <>
+        {branches.isPending ? <Skeleton theme={theme} rows={2} /> : null}
+        <View accessibilityRole="radiogroup" style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
+          <Chip theme={theme} selected={!checkoutBranch && !branchOff} label={t("coreQuickChat.skip")}
+            onPress={() => { setCheckoutBranch(null); setBranchOff(false); }} />
+          {(branches.data?.branches ?? []).slice(0, 30).map(name => <Chip key={name} theme={theme} selected={!branchOff && name === checkoutBranch} label={name}
+            onPress={() => { setBranchOff(false); setCheckoutBranch(name); }} />)}
+          <Chip theme={theme} selected={branchOff} label={t("coreQuickChat.branchOff")} onPress={() => setBranchOff(true)} />
+        </View>
+        {branchOff ? <TextField theme={theme} label={t("coreQuickChat.newBranchName")} value={newBranch} onChangeText={setNewBranch}
+          placeholder={t("coreQuickChat.newBranchPlaceholder")} /> : null}
+      </> : (() => {
+        const ws = workspaces.find(item => item.id === workspaceId);
+        return ws?.branch ? <View accessibilityRole="radiogroup" style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
+          <Chip theme={theme} selected label={ws.branch} onPress={() => {}} />
+        </View> : null;
+      })()}
     </View> : null}
   </View>;
   return <WideSheet theme={theme} title={t("coreQuickChat.sheetTitle")} open={open} onClose={onClose} width={1100} scrollable={false}>
@@ -206,13 +251,15 @@ export function QuickChatSheet({ theme, open, onClose, preset, onCreated }: { th
         <ScrollView style={{ flex: 7, minWidth: 0, minHeight: 0 }} contentContainerStyle={{ gap: space.md, paddingBottom: space.sm }}>{picks}</ScrollView>
         <View style={{ flex: 5, minWidth: 0, minHeight: 0, paddingLeft: space.xl, borderLeftWidth: hairline, borderLeftColor: theme.colors.border, gap: space.sm }}>
           <PaneLabel theme={theme} tone="violet">{t("coreQuickChat.firstMessage")}</PaneLabel>
-          <PromptField theme={theme} value={prompt} onChangeText={setPrompt} ready={ready && !busy} onSubmit={() => void start()} />
+          <PromptField theme={theme} value={prompt} onChangeText={setPrompt} ready={canStart && !busy} onSubmit={() => void start()} />
           <View style={{ flex: 1 }}>{error ? <Banner theme={theme} tone="danger" message={error} /> : null}</View>
         </View>
       </View>
       <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: space.sm, paddingTop: space.md, marginTop: space.sm, borderTopWidth: hairline, borderTopColor: theme.colors.border }}>
-        <Button theme={theme} label={t("coreQuickChat.cancel")} onPress={onClose} />
-        <Button theme={theme} variant="primary" icon="Plus" label={t("coreQuickChat.start")} busy={busy} disabled={busy || !ready} onPress={() => void start()} />
+        <Button theme={theme} label={t("coreQuickChat.cancel")} variant="ghost" onPress={onClose} />
+        <Button theme={theme} label={t("coreQuickChat.saveIdea")} icon="Inbox" variant={canStart ? "secondary" : "primary"} busy={save.isPending}
+          disabled={busy || save.isPending || !prompt.trim()} onPress={saveIdea} />
+        <Button theme={theme} variant={canStart ? "primary" : "secondary"} icon="Plus" label={t("coreQuickChat.start")} busy={busy} disabled={busy || !canStart} onPress={() => void start()} />
       </View>
     </View>
   </WideSheet>;

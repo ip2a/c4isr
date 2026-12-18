@@ -8,9 +8,18 @@ import { t } from "./text";
  * server strips nothing and a fresh install behaves as before. The server reads only the view defaults
  * (shared/preferences.ts `defaultViewPreferences`); everything else is client-side.
  */
-export const workflowTagSchema = z.object({ name: z.string().min(1).max(24), pinned: z.boolean() });
-export type WorkflowTag = z.infer<typeof workflowTagSchema>;
-export const habitsSettingsSchema = z.object({
+/** 标签展示区域: sheet=「编辑标签」快捷 chips, header=会话操作热区(详情头部按钮), menu=会话折叠区(三个点/右键菜单)。 */
+export const workflowTagZones = ["sheet", "header", "menu"] as const;
+export type WorkflowTagZone = (typeof workflowTagZones)[number];
+export const workflowTagSchema = z.object({
+  name: z.string().min(1).max(24),
+  show: z.array(z.enum(workflowTagZones)).max(3).default([]),
+});
+export type WorkflowTag = z.output<typeof workflowTagSchema>;
+/** 某区域里的标签名列表（保持配置顺序）。 */
+export const tagsInZone = (tags: readonly WorkflowTag[], zone: WorkflowTagZone): string[] =>
+  tags.filter(tag => tag.show.includes(zone)).map(tag => tag.name);
+const habitsShape = {
   /** 稍后处理时长: how long a snoozed result waits before it returns to 需要处理. */
   snoozeMinutes: z.number().int().min(1).max(43_200).default(60),
   /** 默认时间范围: a fresh page's time window (重置项目与时间 uses it too). */
@@ -42,15 +51,30 @@ export const habitsSettingsSchema = z.object({
     delegated: z.boolean().default(true),
     lineage: z.boolean().default(true),
   }).prefault({}),
-  /** 工作流标签词汇表 (标签管理): user-managed tags; name doubles as the display text, pinned ones are quick chips in 编辑标签. */
-  workflowTags: z.array(workflowTagSchema).max(16)
-    .default([{ name: "搁置", pinned: true }, { name: "阻塞", pinned: true }, { name: "保留", pinned: true }]),
-  /** 默认工作流标签: 暂存并搁置 files this one; the settings UI keeps it a member of workflowTags. */
-  workflowDefaultTag: z.string().min(1).max(24).default("搁置"),
+  /** 工作流标签词汇表 (标签管理): user-managed tags; name doubles as the display text, `show` picks the zones. */
+  workflowTags: z.array(workflowTagSchema).max(16).default([
+    { name: "搁置", show: ["sheet", "header", "menu"] }, { name: "阻塞", show: ["sheet", "menu"] }, { name: "保留", show: [] },
+  ]),
   /** 首页组件 (client/home-widgets 注册表): the ids the home detail panel shows, registry order; ids the current
    * build does not know are skipped, so an older client renders the subset it has. */
   homeWidgets: z.array(z.string().min(1).max(64)).max(32).default(["stats.hero", "tokens.live"]),
-});
+  /** 看板顶部标签 (client/hero-chips 注册表): the chips row under 使用概览 shows these ids, registry order; ids the
+   * current build does not know are skipped, so an older client renders the subset it has. */
+  heroChips: z.array(z.string().min(1).max(64)).max(32).default(["live.running", "live.approvals", "live.unread", "live.idle", "tokens.today", "quota"]),
+};
+/**
+ * 旧版标签 {name, pinned} 在读取期换成 {name, show}：常驻 = [sheet, menu]，旧 workflowDefaultTag 那个标签额外进
+ * header（热区按钮原来只给默认标签）。新版落盘只写 show，workflowDefaultTag 字段退役。
+ */
+export const habitsSettingsSchema = z.preprocess((raw) => {
+  const data = raw as { workflowTags?: unknown; workflowDefaultTag?: unknown };
+  if (!data || typeof data !== "object" || !Array.isArray(data.workflowTags)) return raw;
+  const migrated = (data.workflowTags as Array<Record<string, unknown>>).map(tag =>
+    tag && typeof tag === "object" && !("show" in tag)
+      ? { name: tag.name, show: tag.pinned ? (tag.name === data.workflowDefaultTag ? ["sheet", "header", "menu"] : ["sheet", "menu"]) : [] }
+      : tag);
+  return { ...data, workflowTags: migrated };
+}, z.object(habitsShape));
 export const habitsSettings = defineSettings({ id: "habits", scope: "host", version: 1, schema: habitsSettingsSchema });
 export type HabitsSettings = z.output<typeof habitsSettingsSchema>;
 export type CardFields = HabitsSettings["cardFields"];

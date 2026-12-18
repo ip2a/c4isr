@@ -5,10 +5,9 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { useSettings } from "@getpaseo/plugin/client";
 import { SettingsCard, SettingsSection, SettingsSwitch } from "@getpaseo/plugin/client/ui";
 import { HABITS_DEFAULTS, habitsSettings, type HabitsSettings } from "../shared/habits";
-import { achievements } from "../shared/stats-view";
 import { tokenTotal, type TokenLive, type TokenSnapshot } from "../shared/tokens";
 import type { StatsSnapshot } from "../shared/stats";
-import { KpiTile, ModelMixCard, StatsHero, CalendarCard, GrowthCard, HighlightsCard, RhythmCard, TrendCard, tiles, type LiveCounts, type SessionScopeTarget, type TokenShortcut } from "./stats-board";
+import { KpiTile, ModelMixCard, StatsHero, CalendarCard, HighlightsCard, RhythmCard, TrendCard, tiles, type LiveCounts, type SessionScopeTarget, type TokenShortcut } from "./stats-board";
 import { CompositionCard, ProviderCard, RhythmCard as TokenRhythmCard, SessionsCard, TrendCard as TokenTrendCard } from "./token-board";
 import { LiveRateCard } from "./live-rate";
 import { space } from "./kit";
@@ -41,7 +40,6 @@ export const HOME_WIDGETS: readonly HomeWidget[] = [
   { id: "stats.kpis", title: () => t("homeWidgets.statsKpis"), needs: { stats: true }, render: kpiGrid },
   { id: "stats.trend", title: () => t("secondaryStatsBoard.trend"), needs: { stats: true }, render: ctx => ctx.stats ? <TrendCard key="trend" theme={ctx.theme} stats={ctx.stats} /> : null },
   { id: "stats.calendar", title: () => t("secondaryStatsBoard.yearlyActivity"), needs: { stats: true }, render: ctx => ctx.stats ? <CalendarCard key="calendar" theme={ctx.theme} stats={ctx.stats} /> : null },
-  { id: "stats.growth", title: () => t("secondaryStatsBoard.growthProfile"), needs: { stats: true }, render: ctx => ctx.stats ? <GrowthCard key="growth" theme={ctx.theme} badges={achievements(ctx.stats)} /> : null },
   { id: "stats.highlights", title: () => t("secondaryStatsBoard.highlights"), needs: { stats: true }, render: ctx => ctx.stats ? <HighlightsCard key="highlights" theme={ctx.theme} stats={ctx.stats} onOpenAgent={ctx.onOpenAgent} /> : null },
   { id: "stats.rhythm", title: () => t("secondaryStatsBoard.activeHours"), needs: { stats: true }, render: ctx => ctx.stats ? <RhythmCard key="rhythm" theme={ctx.theme} stats={ctx.stats} /> : null },
   { id: "stats.modelMix", title: () => t("secondaryStatsBoard.modelLineup"), needs: { stats: true }, render: ctx => ctx.stats ? <ModelMixCard key="mix" theme={ctx.theme} stats={ctx.stats} onOpenBreakdown={ctx.onOpenBreakdown} /> : null },

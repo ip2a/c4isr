@@ -123,7 +123,7 @@ export default function contribute(host: PluginServerContext) {
   const analytics = createAnalyticsEnrichment(telemetry);
   registerProviderSubagents(server, bridge);
   registerProfiles(server);
-  // 快速对话 (2.25): 执行中列尾「+」卡——project/workspace/branch reads + one-shot session creation.
+  // 快速想法 (2.25): 执行中列尾「+」卡——project/workspace/branch reads + one-shot session creation.
   registerQuickChat(server);
   const removeInsights = registerInsights(server, { zone: () => zones.device() });
   // 终端字节流 (2.25): 官方 DaemonClient 的 observeTerminal → defineSubscription 推原始 PTY 字节给桌面端 xterm。

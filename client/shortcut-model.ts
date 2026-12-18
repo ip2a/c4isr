@@ -4,8 +4,8 @@
  * window 绑定与录制在 `open-shortcut.ts`。
  */
 
-/** 默认组合键：⌘⇧Y（mac）/ Ctrl+Shift+Y（其他）。 */
-export const DEFAULT_OPEN_SHORTCUT = "Mod+Shift+KeyY";
+/** 默认组合键：Option+Shift+Y（mac）/ Alt+Shift+Y（其他），左右 Alt 均可（DOM 不分左右）。 */
+export const DEFAULT_OPEN_SHORTCUT = "Alt+Shift+KeyY";
 /** 只认这些物理键（event.code）：字母/数字/F1-12/方向键/常用符号。布局无关——法语键盘的 Y 位置不同也照样响应。 */
 const KEY = /^(Key[A-Z]|Digit[0-9]|F(?:[1-9]|1[0-2])|Arrow(?:Up|Down|Left|Right)|Home|End|PageUp|PageDown|Space|Enter|Backspace|Delete|Backquote|BracketLeft|BracketRight|Comma|Period|Slash|Semicolon|Quote|Backslash|Minus|Equal)$/;
 

@@ -97,7 +97,7 @@ export function BoardCard({ theme, onPress, accessibilityLabel, selected = false
         requestAnimationFrame(() => { if (focusSeq.current === seq) setFocused(!!el.matches?.(":focus-visible")); });
       }}
       onBlur={() => { focusSeq.current++; setFocused(false); }}
-      style={state => ({ paddingTop: space.sm + 2, paddingBottom: tightBody ? space.xs : space.sm + 2, paddingLeft: space.md, paddingRight: space.md,
+      style={state => ({ paddingTop: space.sm + 2, paddingBottom: tightBody ? space.xs : space.sm, paddingLeft: space.md, paddingRight: space.md,
         // 宿主全局 :focus-visible 绿环和外壳自绘环叠成双框：卡片焦点指示只有外壳环这一份。
         outlineWidth: 0,
         backgroundColor: state.pressed ? cardHot : "transparent", ...webTransition })}>

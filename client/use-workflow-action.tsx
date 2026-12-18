@@ -10,7 +10,8 @@ import { canFileWorkflow, workflowLane, workflowToken, type WorkflowEntry, type 
 import { useInvalidateAttention } from "./attention-context";
 import { readReceiptQueryKey } from "./use-read-receipts";
 import { WorkflowTagSheet } from "./workflow-tags";
-import { HABITS_DEFAULTS, habitsSettings } from "../shared/habits";
+import { workflowTagLabel } from "../shared/workflow-tags";
+import { HABITS_DEFAULTS, habitsSettings, tagsInZone } from "../shared/habits";
 import type { MenuAction } from "./kit";
 
 /** The row's agent with the workflow decision joined (parents feed agent.workflow; this only normalizes). */
@@ -43,12 +44,14 @@ export interface WorkflowActionApi {
   tagsOpen: boolean;
   /** Files the decision alone — the first half of 移入暂存箱; explicit manual ops (标记已读/已读并看下一个) call this before their native receipt. */
   file(): Promise<boolean>;
-  moveToHolding(): void; holdAndShelve(): void; backToPending(): Promise<void>;
+  moveToHolding(): void; holdAndShelve(tag: string): void; backToPending(): Promise<void>;
+  /** 每个展示区一个「暂存并 #标签」：header=热区按钮（详情头部），menu=折叠区菜单项；sheet 在 tagSheet 的快捷 chips。 */
+  headerTags: readonly string[];
   addTag(tag: string): void; removeTag(tag: string): void;
   openTags(): void; closeTags(): void;
   /** The tag editor sheet — render once per surface. */
   tagSheet(theme: PluginTheme): ReactNode;
-  /** Ready menu entries (移入暂存箱/暂存并搁置 or 移回待我处理, 编辑标签) for ContextMenu/ActionMenu. */
+  /** Ready menu entries (移入暂存箱 + 每个常驻标签的 暂存并#标签, or 移回待我处理, 编辑标签) for ContextMenu/ActionMenu. */
   menu(): MenuAction[];
 }
 type Decision = { readToken?: string | null; addTag?: string; removeTag?: string };
@@ -61,10 +64,12 @@ type Decision = { readToken?: string | null; addTag?: string; removeTag?: string
  */
 export function useWorkflowAction(agent: AgentRecord, options: WorkflowActionOptions = {}): WorkflowActionApi {
   const toast = useToast(), cache = useQueryClient(), decide = useRpc(setWorkflowDecision);
-  // 标签管理 (habits): 暂存并搁置 files the configured default tag; pinned tags are the sheet's quick chips.
+  // 标签管理 (habits)：标签按 `show` 区域分流——编辑标签快捷 chips / 会话操作热区按钮 / 会话折叠区菜单项。
   const habitStore = useSettings(habitsSettings);
   const habits = habitStore.status === "ready" ? habitStore.values : HABITS_DEFAULTS;
-  const pinnedTags = habits.workflowTags.filter(tag => tag.pinned).map(tag => tag.name);
+  const sheetTags = tagsInZone(habits.workflowTags, "sheet");
+  const headerTags = tagsInZone(habits.workflowTags, "header");
+  const menuTags = tagsInZone(habits.workflowTags, "menu");
   const invalidateAttention = useInvalidateAttention();
   const entry = agent.workflow ?? null;
   const merged = withWorkflow(agent, entry), lane = workflowLane(merged);
@@ -94,24 +99,25 @@ export function useWorkflowAction(agent: AgentRecord, options: WorkflowActionOpt
     void ref.current.nativeRead?.().catch(() => { toast.error(t("coreAgentDetail.couldNotSyncReadStatus")); });
   }, [toast]);
   const moveToHolding = useCallback(() => { void file().then(afterDecision); }, [afterDecision, file]);
-  const holdAndShelve = useCallback(() => { void run("shelve", { readToken: workflowToken(agent), addTag: habits.workflowDefaultTag }).then(afterDecision); }, [agent, afterDecision, run, habits.workflowDefaultTag]);
+  const holdAndShelve = useCallback((tag: string) => { void run("shelve", { readToken: workflowToken(agent), addTag: tag }).then(afterDecision); }, [agent, afterDecision, run]);
   // 移回待我处理 undoes the decision only — it must not manufacture a 标为未读 (native 未查看) signal; the two concepts are independent.
   const backToPending = useCallback(async () => { await run("pending", { readToken: null }); }, [run]);
   const addTag = useCallback((tag: string) => { void run("tag", { addTag: tag }); }, [run]);
   const removeTag = useCallback((tag: string) => { void run("tag", { removeTag: tag }); }, [run]);
   const openTags = useCallback(() => setTagsOpen(true), []);
   const closeTags = useCallback(() => setTagsOpen(false), []);
-  const tagSheet = useCallback((theme: PluginTheme): ReactNode => tagsOpen ? <WorkflowTagSheet theme={theme} tags={entry?.tags ?? []} pinned={pinnedTags} busy={busy === "tag"} onClose={closeTags} onAdd={addTag} onRemove={removeTag} /> : null,
-    [addTag, busy, closeTags, entry, pinnedTags, removeTag, tagsOpen]);
+  const tagSheet = useCallback((theme: PluginTheme): ReactNode => tagsOpen ? <WorkflowTagSheet theme={theme} tags={entry?.tags ?? []} pinned={sheetTags} busy={busy === "tag"} onClose={closeTags} onAdd={addTag} onRemove={removeTag} /> : null,
+    [addTag, busy, closeTags, entry, sheetTags, removeTag, tagsOpen]);
   // 泳道规则：待我处理/执行中都可移入暂存箱（canFileWorkflow 只拦归档了），暂存箱里是移回。
   const canFile = !workflowHoldingBlocked(agent) && lane !== "holding", canUnfile = lane === "holding" && !workflowHoldingBlocked(agent);
   const menu = useCallback((): MenuAction[] => [
     ...(canFile ? [
       { key: "workflow-hold", label: t("workflowActions.moveToHolding"), icon: "CheckCheck", disabled: busy !== null, onPress: moveToHolding },
-      { key: "workflow-shelve", label: t("workflowActions.holdAndShelve"), icon: "Pause", disabled: busy !== null, onPress: holdAndShelve },
+      // 暂存并 #标签（折叠区）：菜单跟着标签管理里勾了「会话折叠区」的标签走，不写死。
+      ...menuTags.map(tag => ({ key: `workflow-shelve:${tag}`, label: t("workflowActions.holdAndTag", { value1: workflowTagLabel(tag) }), icon: "Pause", disabled: busy !== null, onPress: () => holdAndShelve(tag) })),
     ] : []),
     ...(canUnfile ? [{ key: "workflow-pending", label: t("workflowActions.backToPending"), icon: "RotateCcw", disabled: busy !== null, onPress: () => void backToPending() }] : []),
     ...(!agent.archivedAt ? [{ key: "workflow-tags", label: t("workflowActions.editTags"), icon: "Tags", onPress: openTags }] : []),
-  ], [agent.archivedAt, backToPending, busy, canFile, canUnfile, moveToHolding, openTags, holdAndShelve]);
-  return { entry, lane, tags: entry?.tags ?? [], busy, canFile, canUnfile, tagsOpen, file, moveToHolding, holdAndShelve, backToPending, addTag, removeTag, openTags, closeTags, tagSheet, menu };
+  ], [agent.archivedAt, backToPending, busy, canFile, canUnfile, moveToHolding, openTags, holdAndShelve, menuTags]);
+  return { entry, lane, tags: entry?.tags ?? [], busy, canFile, canUnfile, tagsOpen, file, moveToHolding, holdAndShelve, backToPending, addTag, removeTag, openTags, closeTags, tagSheet, menu, headerTags };
 }

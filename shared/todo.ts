@@ -22,6 +22,9 @@ export const todoSchema = z.object({
     providerModel: z.string().max(120).nullable(),
     /** 哪个 Agent 干: 宿主的 agent profile（含 provider/model/mode/思考档），优先于 providerModel。 */
     profileId: z.string().max(200).nullable().default(null), profileName: z.string().max(240).nullable().default(null),
+    /** 卡片展示用：项目名 / 分支（快速想法与指派表写入；存量缺省 null）。 */
+    projectName: z.string().max(240).nullable().default(null),
+    branch: z.string().max(400).nullable().default(null),
   }).nullable(),
   /** 派发产物指针: 只落 agentId 与最后已知状态，不拷贝内容（运行态推导，不落库）。 */
   run: z.object({ agentId: z.string().max(256), dispatchedAt: z.string(), lastStatus: z.string().max(40).nullable(), lastUpdatedAt: z.string().nullable() }).nullable(),
@@ -54,6 +57,9 @@ export const dispatchPrompt = (todo: Todo) => {
   const skills = todo.skills.length ? `涉及技能: ${todo.skills.join(", ")}` : "";
   return [todo.title, todo.brief?.trim() || todo.note || "", skills].map(part => part.trim()).filter(Boolean).join("\n\n");
 };
+
+/** A fresh client-side id for a todo the client creates (capture card, quick idea): time-ordered, collision-safe enough. */
+export const newTodoId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
 /**
  * AI 完善工单 (2.22, autogpt BrainDump 的「后台 job 提炼」+ claude-task-master 的「AI 只在显式动作」):

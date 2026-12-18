@@ -4,12 +4,14 @@ import { Pressable, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/react-native";
 import type { StatsDay, StatsMetrics, StatsSnapshot } from "../shared/stats";
-import { achievements, averageTurnMs, bigNumber, dayPart, hasContent, level, observedParallelism, peakOf, percent, shortHours, successRate, weekdayForecast, weekdayNames, type Achievement } from "../shared/stats-view";
-import { Chip, Segmented, Sheet, fontSize, gradient, hairline, hue, isDarkTheme, radius, relativeTime, space, withAlpha, type Hue } from "./kit";
+import { averageTurnMs, bigNumber, dayPart, hasContent, observedParallelism, peakOf, percent, shortHours, successRate, weekdayForecast, weekdayNames } from "../shared/stats-view";
+import { Segmented, fontSize, hairline, hue, isDarkTheme, radius, relativeTime, space, type Hue } from "./kit";
 import { CalendarHeatmap, Card, DeltaChip, Donut, HeatLegend, Punchcard, Ring, Sparkline, TrendChart } from "./charts";
 import { IconDisk, StatsGate, StatsHeader, rowHues, trackFor, type StatsViewProps } from "./stats-common";
+import type { LiveCounts, SessionScopeTarget } from "./hero-chips";
+import { HeroChips } from "./hero-chips";
 
-export type SessionScopeTarget = "running" | "approval" | "unread" | "idle";
+export type { LiveCounts, SessionScopeTarget } from "./hero-chips";
 const dayLabel = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`;
 const longDay = (day: string) => t("secondaryStatsBoard.message", { value1: Number(day.slice(5, 7)), value2: Number(day.slice(8, 10)), value3: weekdayNames[(new Date(`${day}T00:00:00.000Z`).getUTCDay() + 6) % 7] });
 const greeting = (hour: number) => hour < 5 ? t("secondaryStatsBoard.itSLate") : hour < 11 ? t("secondaryStatsBoard.goodMorning") : hour < 13 ? t("secondaryStatsBoard.goodAfternoon") : hour < 18 ? t("secondaryStatsBoard.goodAfternoon2") : t("secondaryStatsBoard.goodEvening");
@@ -53,10 +55,8 @@ export function KpiTile({ theme, tile, width }: { theme: PluginTheme; tile: Tile
 
 /** Today's token total from the Token view, shown as a shortcut to it. */
 export interface TokenShortcut { today: number; onOpen: () => void }
-/** The page's own live counts (its directory, the list's rules, 稍后处理 excluded): what a tapped pill then shows (opus-F14). */
-export interface LiveCounts { running: number; approvals: number; unread: number; idle: number }
-function Hero({ theme, stats, badges, onOpenScope, tokens, live: counted, quota }: { theme: PluginTheme; stats: StatsSnapshot; badges: Achievement[]; onOpenScope?: (scope: SessionScopeTarget) => void; tokens?: TokenShortcut; live?: LiveCounts; quota?: ReactNode }) {
-  const { colors } = theme, today = stats.daily.at(-1), { streak } = stats, live = counted ?? stats.live, lv = level(badges);
+function Hero({ theme, stats, onOpenScope, tokens, live: counted, quota }: { theme: PluginTheme; stats: StatsSnapshot; onOpenScope?: (scope: SessionScopeTarget) => void; tokens?: TokenShortcut; live?: LiveCounts; quota?: ReactNode }) {
+  const { colors } = theme, today = stats.daily.at(-1);
   const hour = new Date().getHours();
   return <View style={{ borderRadius: radius.md, padding: space.lg, gap: space.md, backgroundColor: isDarkTheme(theme) ? colors.surface1 : colors.surface0, borderWidth: hairline, borderColor: colors.border }}>
     <View style={{ flexDirection: "row", alignItems: "flex-start", gap: space.md }}>
@@ -65,20 +65,8 @@ function Hero({ theme, stats, badges, onOpenScope, tokens, live: counted, quota 
         <Text style={{ color: colors.foreground, fontSize: fontSize.heading, lineHeight: 24, fontWeight: "600" }}>{t("secondaryStatsBoard.conversationTurns2", { value1: bigNumber(today?.turns ?? 0), value2: today?.runMs ? ` · ${shortHours(today.runMs)}` : "" })}</Text>
         <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta }}>{t("secondaryStatsBoard.sessionsTurnsInTheLastDays", { value1: stats.daily.length, value2: bigNumber(stats.totals.sessions), value3: bigNumber(stats.totals.turns) })}</Text>
       </View>
-      <View style={{ alignItems: "center", gap: 2, minWidth: 64 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}><Icon name="Flame" size={16} color={hue(theme, "orange")} /><Text style={{ color: colors.foreground, fontSize: fontSize.heading, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{streak.current}</Text></View>
-        <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{t("secondaryStatsBoard.dayStreak")}</Text>
-        <View style={{ marginTop: 4, paddingHorizontal: space.sm, height: 20, borderRadius: radius.sm, justifyContent: "center", backgroundColor: colors.surface2 }}><Text style={{ color: colors.foreground, fontSize: fontSize.meta, fontWeight: "500" }}>{t("secondaryStatsBoard.lv")}{lv.level} · {lv.unlocked}/{lv.total}</Text></View>
-      </View>
     </View>
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm, alignItems: "center" }}>
-      <Chip theme={theme} label={t("secondaryStatsBoard.running")} count={live.running} icon="LoaderCircle" onPress={onOpenScope ? () => onOpenScope("running") : undefined} />
-      <Chip theme={theme} label={t("secondaryStatsBoard.waitingForApproval")} count={live.approvals} icon="Hand" onPress={onOpenScope ? () => onOpenScope("approval") : undefined} />
-      <Chip theme={theme} label={t("secondaryStatsBoard.unread")} count={live.unread} icon="Mail" onPress={onOpenScope ? () => onOpenScope("unread") : undefined} />
-      <Chip theme={theme} label={t("secondaryStatsBoard.waitingForReply")} count={live.idle} icon="MessageCircleMore" onPress={onOpenScope ? () => onOpenScope("idle") : undefined} />
-      {tokens ? <Chip theme={theme} label={`${t("secondaryStatsBoard.todaySTokens")} ${bigNumber(tokens.today)}`} icon="Coins" onPress={tokens.onOpen} /> : null}
-      {quota}
-    </View>
+    <HeroChips ctx={{ theme, live: counted ?? stats.live, tokens, quota, onOpenScope }} />
   </View>;
 }
 
@@ -86,41 +74,7 @@ function Hero({ theme, stats, badges, onOpenScope, tokens, live: counted, quota 
 export function StatsHero({ theme, stats, onOpenScope, tokens, live, quota }: {
   theme: PluginTheme; stats: StatsSnapshot; onOpenScope?: (scope: SessionScopeTarget) => void; tokens?: TokenShortcut; live?: LiveCounts; quota?: ReactNode;
 }) {
-  const badges = useMemo(() => achievements(stats), [stats]);
-  return <Hero theme={theme} stats={stats} badges={badges} onOpenScope={onOpenScope} tokens={tokens} live={live} quota={quota} />;
-}
-
-function BadgeView({ theme, badge, wide = false }: { theme: PluginTheme; badge: Achievement; wide?: boolean }) {
-  const { colors } = theme, mark = badge.colors[0];
-  if (badge.unlocked) return <View style={[{ flexDirection: "row", alignItems: "center", gap: 6, minHeight: 32, paddingLeft: 6, paddingRight: 11, borderRadius: radius.sm, borderWidth: hairline, borderColor: colors.border }, wide ? { alignSelf: "stretch" } : null]}>
-    <Icon name={badge.icon} size={13} color={mark} />
-    <Text numberOfLines={1} style={{ color: colors.foreground, fontSize: fontSize.small, fontWeight: "500" }}>{badge.title}</Text>
-    {wide ? <Text numberOfLines={1} style={{ flex: 1, color: colors.foregroundMuted, fontSize: fontSize.meta, textAlign: "right" }}>{badge.description}</Text> : null}
-  </View>;
-  return <View style={[{ flexDirection: "row", alignItems: "center", gap: 6, minHeight: 32, paddingLeft: 6, paddingRight: 11, borderRadius: radius.sm, borderWidth: 1, borderStyle: "dashed", borderColor: colors.border }, wide ? { alignSelf: "stretch" } : null]}>
-    <View style={{ width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: colors.surface2 }}><Icon name={badge.icon} size={13} color={colors.foregroundMuted} /></View>
-    <Text numberOfLines={1} style={{ color: colors.foregroundMuted, fontSize: fontSize.small, fontWeight: "600" }}>{badge.title}</Text>
-    <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontVariant: ["tabular-nums"] }}>{bigNumber(badge.current)}/{bigNumber(badge.target)}</Text>
-    {wide ? <Text numberOfLines={1} style={{ flex: 1, color: colors.foregroundMuted, fontSize: fontSize.meta, textAlign: "right" }}>{badge.description}</Text> : null}
-  </View>;
-}
-export function GrowthCard({ theme, badges }: { theme: PluginTheme; badges: Achievement[] }) {
-  const [open, setOpen] = useState(false), lv = level(badges);
-  const shown = [...badges.filter(badge => badge.unlocked), ...badges.filter(badge => !badge.unlocked).sort((a, b) => b.current / b.target - a.current / a.target)].slice(0, 7);
-  return <Card theme={theme} title={t("secondaryStatsBoard.growthProfile")} icon="Trophy" color="amber" trailing={<Pressable accessibilityRole="button" accessibilityLabel={t("secondaryStatsBoard.viewAllBadges")} onPress={() => setOpen(true)} hitSlop={8} style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
-    <Text style={{ color: hue(theme, "amber", "text"), fontSize: fontSize.small, fontWeight: "500" }}>{t("secondaryStatsBoard.allBadges")}</Text><Icon name="ChevronRight" size={14} color={hue(theme, "amber")} /></Pressable>}>
-    <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
-      <View style={{ paddingHorizontal: space.md, height: 30, borderRadius: radius.sm, justifyContent: "center", backgroundColor: theme.colors.surface2 }}><Text style={{ color: theme.colors.foreground, fontSize: fontSize.title, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{t("secondaryStatsBoard.lv")}{lv.level}</Text></View>
-      <View style={{ flex: 1, gap: 4 }}>
-        <View style={{ height: 8, borderRadius: 2, backgroundColor: trackFor(theme), overflow: "hidden" }}><View style={{ height: 8, width: `${Math.max(4, lv.progress * 100)}%`, borderRadius: 2, backgroundColor: hue(theme, "amber") }} /></View>
-        <Text style={{ color: theme.colors.foregroundMuted, fontSize: fontSize.meta }}>{t("secondaryStatsBoard.earnedOneLevelPerBadges", { value1: lv.unlocked, value2: lv.total })}</Text>
-      </View>
-    </View>
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>{shown.map(badge => <BadgeView key={badge.id} theme={theme} badge={badge} />)}</View>
-    <Sheet title={t("secondaryStatsBoard.allBadges")} open={open} onClose={() => setOpen(false)}>
-      <View style={{ gap: space.sm }}>{badges.map(badge => <BadgeView key={badge.id} theme={theme} badge={badge} wide />)}</View>
-    </Sheet>
-  </Card>;
+  return <Hero theme={theme} stats={stats} onOpenScope={onOpenScope} tokens={tokens} live={live} quota={quota} />;
 }
 
 type TrendMetric = "sessions" | "turns" | "runMs" | "toolCalls" | "linesAdded";
@@ -254,7 +208,6 @@ export function StatsBoard({ theme, compact, stats, loading, error, range, onRan
   </ScrollView>;
 }
 function BoardBody({ theme, stats, wide, width, onOpenScope, onOpenAgent, onOpenBreakdown, tokens, live, quota }: { theme: PluginTheme; stats: StatsSnapshot; wide: boolean; width: number; onOpenScope?: (scope: SessionScopeTarget) => void; onOpenAgent?: (agentId: string) => void; onOpenBreakdown?: () => void; live?: LiveCounts; quota?: ReactNode; tokens?: TokenShortcut }) {
-  const badges = useMemo(() => achievements(stats), [stats]);
   const columns = width >= 900 ? 4 : width >= 560 ? 3 : 2;
   // Memo wall against the page's clocks (30s dashboard tick, 10s live counts): the stats-derived cards only
   // depend on identity-stable inputs, so a zero-diff render rebuilds just StatsHero (which owns the live
@@ -263,11 +216,11 @@ function BoardBody({ theme, stats, wide, width, onOpenScope, onOpenAgent, onOpen
     const pair = (left: ReactNode, right: ReactNode, ratio = 1.6) => wide ? <View style={{ flexDirection: "row", gap: space.lg, alignItems: "stretch" }}><View style={{ flex: ratio, minWidth: 0 }}>{left}</View><View style={{ flex: 1, minWidth: 0 }}>{right}</View></View> : <>{left}{right}</>;
     return <>
       <View style={{ flexDirection: "row", flexWrap: "wrap", margin: -space.xs }}>{tiles(stats).map(tile => <KpiTile key={tile.key} theme={theme} tile={tile} width={`${100 / columns}%`} />)}</View>
-      {pair(<CalendarCard theme={theme} stats={stats} />, <GrowthCard theme={theme} badges={badges} />)}
+      <CalendarCard theme={theme} stats={stats} />
       {pair(<TrendCard theme={theme} stats={stats} />, <HighlightsCard theme={theme} stats={stats} onOpenAgent={onOpenAgent} />)}
       {pair(<RhythmCard theme={theme} stats={stats} />, <ModelMixCard theme={theme} stats={stats} onOpenBreakdown={onOpenBreakdown} />, 1.3)}
     </>;
-  }, [stats, theme, wide, columns, badges, onOpenAgent, onOpenBreakdown]);
+  }, [stats, theme, wide, columns, onOpenAgent, onOpenBreakdown]);
   return <>
     <StatsHero theme={theme} stats={stats} onOpenScope={onOpenScope} tokens={tokens} live={live} quota={quota} />
     {snapshotBody}

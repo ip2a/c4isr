@@ -165,6 +165,7 @@
     "viewParentAgent": "View parent agent",
     "copyAgentId": "Copy agent ID",
     "agentIdCopied": "Agent ID copied",
+    "copiedToClipboard": "Copied to clipboard",
     "couldNotCopy": "Could not copy",
     "stopTurn": "Stop turn",
     "confirmStopTurn": "Stopping “{value1}” interrupts its running turn; the session itself stays.",
@@ -743,14 +744,17 @@
     "moreChoices": "+{value1} more"
   },
   "coreQuickChat": {
-    "sheetTitle": "Quick chat",
+    "sheetTitle": "Quick idea",
     "whichAgent": "Which agent",
     "whichProject": "Which project",
     "whichWorkspace": "Which workspace",
+    "skip": "Not set",
+    "skipAgentHint": "Start on the host's default model",
+    "skipProjectHint": "Save as an idea and assign it later",
     "localDir": "project directory",
     "newWorktree": "New workspace",
     "newWorktreeHint": "A fresh worktree; existing directories stay untouched",
-    "whichBranch": "Branch for the new workspace",
+    "whichBranch": "Which branch",
     "branchOff": "Branch off a new one",
     "newBranchName": "New branch name",
     "newBranchPlaceholder": "e.g. feat/quick-chat",
@@ -758,6 +762,9 @@
     "firstMessagePlaceholder": "What should this session do?",
     "start": "Start chat",
     "cancel": "Cancel",
+    "saveIdea": "Save as idea",
+    "savedIdea": "Saved as an idea; assign it from the backlog",
+    "saveFailed": "Could not save. Try again",
     "started": "Started; the session shows up in the running lane",
     "failed": "Could not start. Try again",
     "loadFailed": "Could not load: {value1}",
@@ -770,7 +777,8 @@
     "m001": "That profile no longer exists. It may have been deleted.",
     "m002": "Workspace not found. It may have been archived.",
     "m003": "Project not found.",
-    "m004": "No branch given to check out."
+    "m004": "No branch given to check out.",
+    "m005": "No usable model provider."
   },
   "coreHandoverSheet": {
     "providerDisabled": "Provider disabled",
@@ -3676,5 +3684,10 @@
     "statsHero": "Usage overview",
     "statsKpis": "KPI tiles",
     "liveRate": "Live token rate"
+  },
+  "heroChips": {
+    "title": "Top chips",
+    "hint": "Choose which items the row under the usage overview shows. Saved as a host setting, shared by every device; turning one off only hides it, the count is still tracked.",
+    "quota": "Quota"
   }
 }

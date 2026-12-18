@@ -6,14 +6,13 @@ import { useRpc } from "@getpaseo/plugin/client";
 import { Icon, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/react-native";
 import { useQuery } from "@tanstack/react-query";
 import { columnGeometry, SESSION_COLUMN } from "../shared/dashboard-model";
-import { polishTodo, todoTargets, type Todo } from "../shared/todo";
+import { polishTodo, todoTargets, newTodoId, type Todo } from "../shared/todo";
 import { listProfiles } from "../shared/profiles";
 import { useDeleteTodo, useDispatchTodo, useSaveTodo, useTodos } from "./use-todos";
-import { Badge, Button, Chip, EmptyState, IconButton, MetaLine, Sheet, Skeleton, TextField, fontSize, hairline, radius, relativeTime, space, toneColor } from "./kit";
+import { Badge, Button, Chip, EmptyState, IconButton, MetaLine, Skeleton, TextField, WideSheet, fontSize, hairline, radius, relativeTime, space, toneColor } from "./kit";
 import { BoardCard, BoardCardAction, BoardLaneHeader, boardLanePanel } from "./board-shell";
 import type { Hue } from "./status";
 
-const newTodoId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 /** 三列就是会话板的三条泳道: 同宽（320–360）、同面板色、同列头；只是卡片槽位换成待办卡。 */
 const sections = [
   { key: "backlog", statuses: ["backlog", "ready"] as const, title: "todo.sectionBacklog" as const, icon: "Inbox", hue: "violet" as const },
@@ -141,66 +140,77 @@ function TodoSheet({ theme, todo, onClose, navigation }: {
     finally { if (alive.current) setPolishing(false); }
   };
   const openRun = () => { if (todo?.run && navigation) { Promise.resolve(navigation.openAgent({ agentId: todo.run.agentId })).catch(failed); onClose(); } };
-  return <Sheet title={todo ? t("todo.assignTitle") : t("todo.newTitle")} open onClose={onClose}>
-    <TextField theme={theme} label={t("todo.ideaLabel")} value={title} onChangeText={setTitle} placeholder={t("todo.ideaPlaceholder")} autoFocus={!todo} editable={!running} />
-    <TextField theme={theme} label={t("todo.notePlaceholder")} value={note} onChangeText={setNote} multiline minHeight={72} editable={!running} placeholder={t("todo.noteHint")} />
-    <View style={{ gap: space.xs + 2 }}>
-      <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{t("todo.targetProject")}</Text>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
-        <Chip theme={theme} label={t("todo.unassigned")} selected={!target} onPress={() => pickTarget("")} />
-        <Chip theme={theme} label={t("todo.customDirectory")} icon="FolderOpen" selected={target === "cwd"} onPress={() => pickTarget("cwd")} />
-        {projects.map(entry => <Chip key={entry.id} theme={theme} label={entry.name} icon="Layers" selected={activeProject === entry.id} onPress={() => pickProject(entry.id)} />)}
-      </View>
-      {activeProject ? <>
-        <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{t("todo.targetWorkspace")}</Text>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
-          {(workspaces ?? []).filter(entry => entry.projectId === activeProject).map(entry => <Chip key={entry.id} theme={theme} label={entry.name || entry.directory || entry.id} icon="FolderGit2" selected={target === entry.id} onPress={() => pickTarget(entry.id)} />)}
+  const actions = <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
+    {todo ? <IconButton theme={theme} icon="Trash2" label={t("todo.delete")} tone="danger" onPress={() => { remove.mutate(todo.id, { onSuccess: () => onClose(), onError: failed }); }} /> : null}
+    <View style={{ flex: 1 }} />
+    <Button theme={theme} label={t("todo.cancel")} variant="ghost" onPress={onClose} />
+    {running ? <>
+      {navigation && todo?.run ? <Button theme={theme} label={t("todo.openSession")} icon="ExternalLink" variant="primary" onPress={openRun} /> : null}
+    </> : <>
+      <Button theme={theme} label={t("todo.save")} variant="secondary" disabled={busy || !title.trim()} onPress={() => persist(false)} />
+      <Button theme={theme} label={t("todo.confirmDispatch")} icon="Send" variant="primary" busy={busy} disabled={busy || !title.trim() || !hasTarget} onPress={() => persist(true)} />
+    </>}
+  </View>;
+  return <WideSheet theme={theme} title={todo ? t("todo.assignTitle") : t("todo.newTitle")} open onClose={onClose} width={920} scrollable={false}>
+    <View style={{ flex: 1, minHeight: 0 }}>
+      <View style={{ flex: 1, minHeight: 0, flexDirection: "row", gap: space.lg }}>
+        <ScrollView style={{ flex: 1, minWidth: 0, minHeight: 0 }} contentContainerStyle={{ gap: space.md }} keyboardShouldPersistTaps="handled">
+          <TextField theme={theme} label={t("todo.ideaLabel")} value={title} onChangeText={setTitle} placeholder={t("todo.ideaPlaceholder")} autoFocus={!todo} editable={!running} />
+          <TextField theme={theme} label={t("todo.notePlaceholder")} value={note} onChangeText={setNote} multiline minHeight={72} editable={!running} placeholder={t("todo.noteHint")} />
+          <View style={{ gap: space.xs + 2 }}>
+            <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{t("todo.targetProject")}</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
+              <Chip theme={theme} label={t("todo.unassigned")} selected={!target} onPress={() => pickTarget("")} />
+              <Chip theme={theme} label={t("todo.customDirectory")} icon="FolderOpen" selected={target === "cwd"} onPress={() => pickTarget("cwd")} />
+              {projects.map(entry => <Chip key={entry.id} theme={theme} label={entry.name} icon="Layers" selected={activeProject === entry.id} onPress={() => pickProject(entry.id)} />)}
+            </View>
+            {activeProject ? <>
+              <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{t("todo.targetWorkspace")}</Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
+                {(workspaces ?? []).filter(entry => entry.projectId === activeProject).map(entry => <Chip key={entry.id} theme={theme} label={entry.name || entry.directory || entry.id} icon="FolderGit2" selected={target === entry.id} onPress={() => pickTarget(entry.id)} />)}
+              </View>
+            </> : null}
+            {targets.isPending ? <Skeleton theme={theme} rows={1} /> : null}
+          </View>
+          {target === "cwd" ? <TextField theme={theme} label={t("todo.cwdLabel")} value={cwd} onChangeText={setCwd} placeholder="/Volumes/..." /> : null}
+          <View style={{ gap: space.xs + 2 }}>
+            <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{t("todo.whichAgent")}</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
+              <Chip theme={theme} label={t("todo.defaultAgent")} icon="Bot" selected={!profileId} onPress={() => setProfileId("")} />
+              {(profiles.data ?? []).map(entry => <Chip key={entry.id} theme={theme} label={entry.name} selected={profileId === entry.id} onPress={() => setProfileId(entry.id)} />)}
+            </View>
+            {profile ? <MetaLine theme={theme} parts={[profile.provider, profile.model, profile.modeId, profile.thinkingOptionId]} /> : null}
+          </View>
+          <View style={{ gap: space.xs + 2 }}>
+            <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{t("todo.skillsLabel")}</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
+              {skillPresets.map(key => <Chip key={key} theme={theme} label={t(key)} selected={skills.includes(t(key))} onPress={() => toggleSkill(t(key))} />)}
+              {skills.filter(entry => !skillPresets.some(key => t(key) === entry)).map(entry => <Chip key={entry} theme={theme} label={entry} selected onRemove={() => toggleSkill(entry)} />)}
+            </View>
+            <TextInput value={skillDraft} onChangeText={setSkillDraft} onSubmitEditing={addSkill} onBlur={addSkill} placeholder={t("todo.skillAddPlaceholder")} placeholderTextColor={colors.foregroundMuted}
+              autoCapitalize="none" autoCorrect={false} accessibilityLabel={t("todo.skillsLabel")}
+              style={{ color: colors.foreground, backgroundColor: colors.surface2, borderRadius: radius.md, minHeight: 32, paddingHorizontal: space.md, fontSize: fontSize.small }} />
+          </View>
+        </ScrollView>
+        <View style={{ flex: 1, minWidth: 0, minHeight: 0, paddingLeft: space.lg, borderLeftWidth: hairline, borderLeftColor: colors.border, gap: space.md }}>
+          <View style={{ flex: 1, minHeight: 0, gap: space.xs + 2 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+              <Text style={{ flex: 1, color: colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{t("todo.briefLabel")}</Text>
+              {restoreBrief !== null ? <Button theme={theme} label={t("todo.restoreBrief")} variant="ghost" size="sm" icon="Undo2" onPress={() => { setBrief(restoreBrief); setRestoreBrief(null); }} /> : null}
+              <Button theme={theme} label={t("todo.polish")} variant="secondary" size="sm" icon="Sparkles" busy={polishing} disabled={polishing || running || !title.trim()} onPress={() => void polish()} />
+            </View>
+            <View style={{ flex: 1, minHeight: 0 }}>
+              <TextField theme={theme} label="" value={brief} onChangeText={setBrief} multiline minHeight={260} editable={!polishing && !running} placeholder={t("todo.briefPlaceholder")} hint={t("todo.briefHint")} />
+            </View>
+          </View>
+          {running ? <View style={{ borderRadius: radius.md, backgroundColor: toneColor(theme, "info", "soft"), padding: space.sm }}>
+            <Text style={{ color: colors.foreground, fontSize: fontSize.small }}>{t("todo.captionDispatched")}{todo?.run ? ` · ${relativeTime(todo.run.dispatchedAt)}` : ""}</Text>
+          </View> : null}
+          {actions}
         </View>
-      </> : null}
-      {targets.isPending ? <Skeleton theme={theme} rows={1} /> : null}
-    </View>
-    {target === "cwd" ? <TextField theme={theme} label={t("todo.cwdLabel")} value={cwd} onChangeText={setCwd} placeholder="/Volumes/..." /> : null}
-    <View style={{ gap: space.xs + 2 }}>
-      <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{t("todo.whichAgent")}</Text>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
-        <Chip theme={theme} label={t("todo.defaultAgent")} icon="Bot" selected={!profileId} onPress={() => setProfileId("")} />
-        {(profiles.data ?? []).map(entry => <Chip key={entry.id} theme={theme} label={entry.name} selected={profileId === entry.id} onPress={() => setProfileId(entry.id)} />)}
       </View>
-      {profile ? <MetaLine theme={theme} parts={[profile.provider, profile.model, profile.modeId, profile.thinkingOptionId]} /> : null}
     </View>
-    <View style={{ gap: space.xs + 2 }}>
-      <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{t("todo.skillsLabel")}</Text>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>
-        {skillPresets.map(key => <Chip key={key} theme={theme} label={t(key)} selected={skills.includes(t(key))} onPress={() => toggleSkill(t(key))} />)}
-        {skills.filter(entry => !skillPresets.some(key => t(key) === entry)).map(entry => <Chip key={entry} theme={theme} label={entry} selected onRemove={() => toggleSkill(entry)} />)}
-      </View>
-      <TextInput value={skillDraft} onChangeText={setSkillDraft} onSubmitEditing={addSkill} onBlur={addSkill} placeholder={t("todo.skillAddPlaceholder")} placeholderTextColor={colors.foregroundMuted}
-        autoCapitalize="none" autoCorrect={false} accessibilityLabel={t("todo.skillsLabel")}
-        style={{ color: colors.foreground, backgroundColor: colors.surface2, borderRadius: radius.md, minHeight: 32, paddingHorizontal: space.md, fontSize: fontSize.small }} />
-    </View>
-    <View style={{ gap: space.xs + 2 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
-        <Text style={{ flex: 1, color: colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{t("todo.briefLabel")}</Text>
-        {restoreBrief !== null ? <Button theme={theme} label={t("todo.restoreBrief")} variant="ghost" size="sm" icon="Undo2" onPress={() => { setBrief(restoreBrief); setRestoreBrief(null); }} /> : null}
-        <Button theme={theme} label={t("todo.polish")} variant="secondary" size="sm" icon="Sparkles" busy={polishing} disabled={polishing || running || !title.trim()} onPress={() => void polish()} />
-      </View>
-      <TextField theme={theme} label="" value={brief} onChangeText={setBrief} multiline minHeight={140} editable={!polishing && !running} placeholder={t("todo.briefPlaceholder")} hint={t("todo.briefHint")} />
-    </View>
-    {running ? <View style={{ borderRadius: radius.md, backgroundColor: toneColor(theme, "info", "soft"), padding: space.sm }}>
-      <Text style={{ color: colors.foreground, fontSize: fontSize.small }}>{t("todo.captionDispatched")}{todo?.run ? ` · ${relativeTime(todo.run.dispatchedAt)}` : ""}</Text>
-    </View> : null}
-    <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
-      {todo ? <IconButton theme={theme} icon="Trash2" label={t("todo.delete")} tone="danger" onPress={() => { remove.mutate(todo.id, { onSuccess: () => onClose(), onError: failed }); }} /> : null}
-      <View style={{ flex: 1 }} />
-      <Button theme={theme} label={t("todo.cancel")} variant="ghost" onPress={onClose} />
-      {running ? <>
-        {navigation && todo?.run ? <Button theme={theme} label={t("todo.openSession")} icon="ExternalLink" variant="primary" onPress={openRun} /> : null}
-      </> : <>
-        <Button theme={theme} label={t("todo.save")} variant="secondary" disabled={busy || !title.trim()} onPress={() => persist(false)} />
-        <Button theme={theme} label={t("todo.confirmDispatch")} icon="Send" variant="primary" busy={busy} disabled={busy || !title.trim() || !hasTarget} onPress={() => persist(true)} />
-      </>}
-    </View>
-  </Sheet>;
+  </WideSheet>;
 }
 
 /** 空卡片 + 加号: 驻留列的采集入口（会话板的空态同款位置），不是顶部横幅。 */
@@ -289,6 +299,30 @@ export function TodoBoard({ theme, compact = false, navigation }: { theme: Plugi
     <View style={{ flex: 1, minHeight: 0 }}>{board}</View>
     {sheet ? <TodoSheet theme={theme} todo={sheet === "new" ? null : sheet} navigation={navigation} onClose={() => setSheet(null)} /> : null}
   </View>;
+}
+
+/** 会话板左侧「驻留」泳道：只放 backlog/ready，外壳与执行中列同款。 */
+export function BacklogLane({ theme, width, navigation }: {
+  theme: PluginSurfaceProps["theme"]; width: number; navigation?: PluginSurfaceProps["navigation"];
+}) {
+  const toast = useToast();
+  const query = useTodos();
+  const todos = useMemo(() => query.data?.mode === "full"
+    ? query.data.todos.filter(todo => todo.status === "backlog" || todo.status === "ready") : [], [query.data]);
+  const now = Date.now();
+  const [sheet, setSheet] = useState<Todo | "new" | null>(null);
+  const save = useSaveTodo();
+  const report = (error: string | null) => { if (error) toast.error(error); };
+  const setStatus = (todo: Todo, status: Todo["status"]) =>
+    save.mutate({ ...todo, status }, { onSuccess: result => report(result.error), onError: error => toast.error(error instanceof Error ? error.message : String(error)) });
+  return <>
+    <TodoColumn theme={theme} title={t("todo.sectionBacklog")} icon="Inbox" hue="violet" count={todos.length} width={width}>
+      <AddCard theme={theme} onPress={() => setSheet("new")} />
+      {todos.map(row => <TodoCard key={row.id} theme={theme} todo={row} now={now} onOpen={() => setSheet(row)} onDispatch={() => setSheet(row)}
+        onStatus={setStatus} onOpenRun={() => { if (row.run && navigation) Promise.resolve(navigation.openAgent({ agentId: row.run.agentId })).catch(error => toast.error(error instanceof Error ? error.message : String(error))); }} />)}
+    </TodoColumn>
+    {sheet ? <TodoSheet theme={theme} todo={sheet === "new" ? null : sheet} navigation={navigation} onClose={() => setSheet(null)} /> : null}
+  </>;
 }
 
 /** The deep-link screen (command center): the same board, wrapped for a page of its own. */

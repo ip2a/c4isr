@@ -52,6 +52,8 @@ export function createClientChunkHandler(chunks: readonly ClientChunk[]) {
     if (!entry || !Number.isInteger(part) || part < 0 || part >= 4096) throw new Error("Unknown client chunk or part");
     entry.slices ??= splitChunk(entry.chunk);
     if (part >= entry.slices.length) throw new Error("Unknown client chunk or part");
+    // 观测：客户端 chunk 请求落 daemon.log（`client=` 与 `server=` hash 分叉=运行中页面拿的是旧代码，stale bundle 排查第一入口）。
+    console.warn(`[c4isr-chunk] ${name} part=${part}/${entry.slices.length} client=${hash} server=${entry.chunk.hash}`);
     // A stale stub can discover the current hash at part zero. Never splice two versions on reload.
     if (part > 0 && hash !== entry.chunk.hash) throw new Error(t("kitLazy.updated"));
     return { name, hash: entry.chunk.hash, api: entry.chunk.api, part, parts: entry.slices.length, code: entry.slices[part]! };

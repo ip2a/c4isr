@@ -203,13 +203,13 @@ export function StatsBreakdown({ theme, compact, stats, loading, error, range, o
 }) {
   const picker = <Segmented theme={theme} size="sm" value={dimension} onChange={onDimension} accessibilityLabel={t("secondaryStatsBreakdown.breakdownDimension")} options={dimensions.map(item => ({ value: item.value, label: item.label, icon: compact ? undefined : item.icon, tone: item.tone }))} />;
   if (dimension === "observed") return <View style={{ flex: 1, minHeight: 0 }}>
-    <View style={{ paddingHorizontal: compact ? space.md : space.xl, paddingTop: space.md }}><ScrollView horizontal showsHorizontalScrollIndicator={false}>{picker}</ScrollView></View>
+    <View style={{ width: "100%", maxWidth: 1080, alignSelf: "center", paddingHorizontal: compact ? space.md : space.xl, paddingTop: space.md }}><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ alignSelf: "flex-start" }}>{picker}</ScrollView></View>
     {observed}
   </View>;
   const inset = compact ? space.md : space.xl;
   return <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ paddingHorizontal: inset, paddingTop: space.md, paddingBottom: space.xxl }}>
     <View style={{ gap: space.lg, width: "100%", maxWidth: 1180, alignSelf: "center" }}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}>{picker}</ScrollView>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ alignSelf: "flex-start" }}>{picker}</ScrollView>
       <StatsHeader theme={theme} compact={compact} stats={stats} range={range} onRange={onRange} project={project} projects={projects} onProject={onProject} />
       <StatsGate theme={theme} stats={stats} loading={loading} error={error} onRefresh={onRefresh}>{snapshot => <>
         {dimension === "tools" ? <ToolsView theme={theme} stats={snapshot} compact={compact} /> : <BreakdownTable key={dimension} theme={theme} stats={snapshot} kind={dimension} compact={compact} />}

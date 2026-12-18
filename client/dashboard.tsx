@@ -204,7 +204,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const [searchOpen, setSearchOpen] = useState(false);
   // ? 快捷键表（GitHub/Linear/Trello 惯例）：开着时键盘全归它（selectionRef.open）。
   const [helpOpen, setHelpOpen] = useState(false);
-  // 快速对话 (2.25): the 执行中 lane's 「+」 ghost card opens this sheet.
+  // 快速想法 (2.25): the 执行中 lane's 「+」 ghost card opens this sheet.
   const [quickChatOpen, setQuickChatOpen] = useState(false);
   const [hubPushed, setHubPushed] = useState(false);
   // 看板 / Token / 明细 / 横评 share the toolbar's scope directly (24h/7d/30d/90d/all + project); "all" projects → no filter.
@@ -296,6 +296,8 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const inPlace = useCallback((agent: AgentRecord) => (checkout === "all" || checkoutKey(agent) === checkout) && (project === "all" || projectKey(agent) === project) && (!workspaceId || agent.workspaceId === workspaceId) && (workspace === "all" || agent.workspaceId === workspace) && (provider === "all" || agent.provider === provider) && (branch === "all" || (agent.branch || checkoutName(agent)) === branch), [checkout, project, workspaceId, workspace, provider, branch]);
   const harvestScope = useMemo(() => ranged.filter(inPlace), [ranged, inPlace]);
   const scoped = useMemo(() => harvestScope.filter(agent => sessionScope === "all" || (sessionScope === "history" ? !!agent.archivedAt || filed(agent) : !agent.archivedAt && !filed(agent))), [harvestScope, sessionScope]);
+  // 已归档 tab 常驻计数: 与归档页 scoped 同一套筛选 (range/位置/sessionScope) 打在 archived 子集上, 数据本就在目录里 (includeArchived), 零额外请求; 点进归档页 scoped.length 与它一致.
+  const archivedCount = useMemo(() => loadedAgents.reduce((n, agent) => n + (agent.archivedAt && withinRange(agent, range, filterNow) && inPlace(agent) && sessionScope !== "current" ? 1 : 0), 0), [loadedAgents, range, filterNow, inPlace, sessionScope]);
   // Project candidates follow the loaded directory (active + archived, every time range), never the current tab,
   // local filters or time window; counts are loaded-session counts (the sheet says so), not lifetime statistics.
   const scopeAgents = useMemo(() => loadedAgents.filter(agent => !workspaceId || agent.workspaceId === workspaceId), [loadedAgents, workspaceId]);
@@ -897,7 +899,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   // Each view has its own colours. Phones show the unselected views as coloured icons only.
   const tabs: ViewTab<DashboardTab>[] = [
     { value: "agents", label: t("coreDashboard.sessions2"), count: !compact && known && !archiveMode ? scoped.length : undefined },
-    { value: "archives", label: t("coreDashboard.archivedTab"), count: !compact && known && archiveMode ? scoped.length : undefined },
+    { value: "archives", label: t("coreDashboard.archivedTab"), count: !compact && known ? (archiveMode ? scoped.length : archivedCount) : undefined },
     { value: "todos", label: t("coreDashboard.todosTab"), count: !compact && todoOpenCount > 0 ? todoOpenCount : undefined },
     { value: "lineage", label: t("coreDashboard.lineageTab") },
     { value: "board", label: t("coreDashboard.dashboard") },
@@ -922,7 +924,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const tabsRow = <ViewTabs theme={theme} value={tab} onChange={changeTab} tabs={tabs} accessibilityLabel={t("coreDashboard.view")} />;
   const sessionList = <SessionList items={items} theme={theme} compact={compact} selectedId={selectedId} expanded={expanded} forceExpanded={revealing} now={rowNow} signals={signals} rates={rates}
     heartbeats={heartbeats.data?.byAgent} recaps={recapMap} recapsRevision={recaps.data?.revision} ancestors={ancestorMap} ancestorsRevision={lineage?.revision} marked={archiveMarks ?? undefined} fields={habits.cardFields} serverId={host.id} navigation={navigation} empty={empty} listRef={list} onScrollEnd={onScrollEnd} onToggle={toggle} onSelect={selectRow} onContext={onCardContext} onSnooze={snoozeCard} onSnoozeCancel={snoozeCancelCard} />;
-  const columnCount = habits.recentColumn ? 3 : 2;
+  const columnCount = (habits.recentColumn ? 3 : 2) + 1; // +1 驻留待办列
   // 折叠一条泳道：邻列保持 laneWidth 不动，折叠列缩成 40px 竖条，板宽收缩——腾出的宽由 SplitView 右侧详情半区吃掉。
   const lane = laneWidth(surfaceWidth, columnCount);
   const boardWidth = columnsBoardWidth(surfaceWidth, columnCount, foldedColumns.size);
@@ -1054,7 +1056,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
         ]} />;
     })()}
     {rename.sheet(theme)}
-    {/* 快速对话 (2.25): 执行中列尾「+」卡的 sheet——选 Agent/项目/工作空间/分支 + 首条消息，一次发起。 */}
+    {/* 快速想法 (2.25): 执行中列尾「+」卡的 sheet——选 Agent/项目/工作空间/分支 + 首条消息，一次发起。 */}
     <QuickChatSheet theme={theme} open={quickChatOpen} onClose={() => setQuickChatOpen(false)}
       preset={{ project: project !== "all" ? project : undefined, workspace: workspace !== "all" && workspace !== (workspaceId ?? "all") ? workspace : undefined, branch: branch !== "all" ? branch : undefined }} />
     <FilterSheet theme={theme} open={sheet === "filters"} onClose={() => setSheet(null)} archiveMode={archiveMode} compact={compact} state={filterState} projects={projects} checkouts={checkouts} workspaces={workspaces} providers={providers} moreWorkspaces={moreWorkspaces} moreCheckouts={moreCheckouts} moreProviders={moreProviders} showWorkspace={!workspaceId}

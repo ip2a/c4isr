@@ -14,7 +14,10 @@
 !*.txt
 !/README.md
 !/README_zh.md
-!/assets/icon.png
+!/OVERVIEW.md
+!/OVERVIEW.zh-CN.md
+!/assets/*.png
+!/assets/icon.svg
 !/LICENSE
 !/NOTICE
 

@@ -7,7 +7,6 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { HABITS_DEFAULTS, habitsSettings, type HabitsSettings, type WorkflowTag } from "../shared/habits";
 import { renameWorkflowTag } from "../shared/read-state";
 import { readReceiptQueryKey } from "./use-read-receipts";
-import { workflowTagLabel } from "../shared/workflow-tags";
 import { Sheet } from "./kit";
 import { t } from "../shared/text";
 
@@ -79,15 +78,14 @@ export function HabitPreferencesSection({ theme: _theme }: { theme: PluginTheme 
   </SettingsSection>;
 }
 
-/** 标签管理: 设置页只留一行 SettingsAction，点开 Sheet 再增删改；renames debounce，改名走 rename RPC。 */
+/** 标签管理: 设置页只留一行 SettingsAction，点开 Sheet 再增删改；renames debounce，改名走 rename RPC。
+ *  每个标签三个展示区开关：编辑标签快捷 chips / 会话操作热区（详情头部按钮）/ 会话折叠区（三个点菜单）。 */
 export function TagManagerSection({ theme: _theme }: { theme: PluginTheme }) {
   const { values, ready, save } = useHabits();
   const { drafts: tagDrafts, write } = useDebouncedWrites();
-  // Keeping workflowDefaultTag a member of the list is enforced here: deletion falls back to the first remaining tag.
-  const setTags = (tags: WorkflowTag[], defaultTag?: string) => {
-    const fallback = tags.some(tag => tag.name === values.workflowDefaultTag) ? values.workflowDefaultTag : tags[0]?.name ?? values.workflowDefaultTag;
-    save({ workflowTags: tags, workflowDefaultTag: defaultTag ?? fallback });
-  };
+  const setTags = (tags: WorkflowTag[]) => save({ workflowTags: tags });
+  const setZone = (index: number, zone: WorkflowTag["show"][number], on: boolean) =>
+    setTags(values.workflowTags.map((tag, i) => i === index ? { ...tag, show: on ? [...tag.show, zone] : tag.show.filter(z => z !== zone) } : tag));
   const toast = useToast(), cache = useQueryClient(), rename = useRpc(renameWorkflowTag);
   const [open, setOpen] = useState(false);
   const [newTag, setNewTag] = useState("");
@@ -96,16 +94,14 @@ export function TagManagerSection({ theme: _theme }: { theme: PluginTheme }) {
     const name = text.trim();
     if (!name || name === oldName) return;
     if (values.workflowTags.some((tag, i) => i !== index && tag.name === name)) { toast.error(t("habitsSettings.tagDuplicate")); return; }
-    save({ workflowTags: values.workflowTags.map((tag, i) => i === index ? { ...tag, name } : tag),
-      workflowDefaultTag: values.workflowDefaultTag === oldName ? name : values.workflowDefaultTag });
+    save({ workflowTags: values.workflowTags.map((tag, i) => i === index ? { ...tag, name } : tag) });
     rename({ from: oldName, to: name })
       .then(answer => { void cache.invalidateQueries({ queryKey: readReceiptQueryKey }); if (answer.renamed) toast.show(t("habitsSettings.tagRenamed", { value1: answer.renamed })); })
       .catch(error => toast.error(error instanceof Error ? error.message : t("coreDashboard.tryAgainLater")));
   };
-  const summary = t("habitsSettings.tagManagerSummary", {
-    count: values.workflowTags.length,
-    default: workflowTagLabel(values.workflowDefaultTag),
-  });
+  const headerCount = values.workflowTags.filter(tag => tag.show.includes("header")).length;
+  const menuCount = values.workflowTags.filter(tag => tag.show.includes("menu")).length;
+  const summary = t("habitsSettings.tagManagerSummary", { count: values.workflowTags.length, value1: headerCount, value2: menuCount });
   return <SettingsSection title={t("habitsSettings.tagManager")} info={t("habitsSettings.tagManagerHint")}>
     <SettingsCard>
       <SettingsAction label={t("habitsSettings.tagManager")} hint={summary}
@@ -116,8 +112,12 @@ export function TagManagerSection({ theme: _theme }: { theme: PluginTheme }) {
         {values.workflowTags.map((tag, index) => <Fragment key={`${index}:${tag.name}`}>
           <SettingsInput label={t("habitsSettings.tagName")} initialValue={tagDrafts[index] ?? tag.name} disabled={!ready}
             onChangeText={text => write(String(index), text, text => commitRename(index, tag.name, text))} />
-          <SettingsSwitch label={t("habitsSettings.tagPinned")} value={tag.pinned} disabled={!ready}
-            onValueChange={value => setTags(values.workflowTags.map((item, i) => i === index ? { ...item, pinned: value } : item))} />
+          <SettingsSwitch label={t("habitsSettings.tagZoneSheet")} value={tag.show.includes("sheet")} disabled={!ready}
+            onValueChange={value => setZone(index, "sheet", value)} />
+          <SettingsSwitch label={t("habitsSettings.tagZoneHeader")} hint={t("habitsSettings.tagZoneHeaderHint")} value={tag.show.includes("header")} disabled={!ready}
+            onValueChange={value => setZone(index, "header", value)} />
+          <SettingsSwitch label={t("habitsSettings.tagZoneMenu")} value={tag.show.includes("menu")} disabled={!ready}
+            onValueChange={value => setZone(index, "menu", value)} />
           <SettingsAction label={tag.name} actionLabel={t("habitsSettings.tagDelete")} disabled={!ready}
             onPress={() => setTags(values.workflowTags.filter((_, i) => i !== index))} />
         </Fragment>)}
@@ -125,10 +125,7 @@ export function TagManagerSection({ theme: _theme }: { theme: PluginTheme }) {
           onChangeText={setNewTag} />
         <SettingsAction label={t("workflowActions.addTag")} actionLabel={t("workflowActions.addTag")}
           disabled={!ready || !newTag.trim() || values.workflowTags.some(tag => tag.name === newTag.trim()) || values.workflowTags.length >= 16}
-          onPress={() => { const name = newTag.trim(); if (!name) return; setTags([...values.workflowTags, { name, pinned: false }]); setNewTag(""); setAddKey(key => key + 1); }} />
-        <SettingsSelect label={t("habitsSettings.tagDefault")} hint={t("habitsSettings.tagDefaultHint")} disabled={!ready || !values.workflowTags.length}
-          value={values.workflowDefaultTag} onValueChange={workflowDefaultTag => save({ workflowDefaultTag })}
-          options={values.workflowTags.map(tag => ({ value: tag.name, label: `#${workflowTagLabel(tag.name)}` }))} />
+          onPress={() => { const name = newTag.trim(); if (!name) return; setTags([...values.workflowTags, { name, show: [] }]); setNewTag(""); setAddKey(key => key + 1); }} />
       </SettingsCard>
     </Sheet>
   </SettingsSection>;

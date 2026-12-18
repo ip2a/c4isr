@@ -54,7 +54,6 @@ function Hero({ theme, snapshot, live }: { theme: PluginTheme; snapshot: TokenSn
       <View accessibilityLabel={t("secondaryTokenBoard.tokensPerSecondLive", { value1: perSecond(rate) })} style={{ alignItems: "flex-end", gap: 2, minWidth: 92 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
           <View style={{ width: 10, height: 10, alignItems: "center", justifyContent: "center" }}><Ping size={10} color={zap} active={rate > 0} /><View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: rate > 0 ? zap : colors.foregroundMuted }} /></View>
-          <Icon name="Zap" size={16} color={zap} />
           <Text style={{ color: colors.foreground, fontSize: fontSize.heading, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{perSecond(rate)}</Text>
         </View>
         <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500" }}>{t("secondaryTokenBoard.tokSLive")}</Text>

@@ -153,6 +153,7 @@
     "viewParentAgent": "查看上级 Agent",
     "copyAgentId": "复制 Agent ID",
     "agentIdCopied": "已复制 Agent ID",
+    "copiedToClipboard": "已复制到剪贴板",
     "couldNotCopy": "复制失败",
     "stopTurn": "停止本轮",
     "confirmStopTurn": "停止「{value1}」会中断它正在进行的回合；会话本身保留。",
@@ -692,14 +693,17 @@
     "moreChoices": "还有 {value1} 项未显示"
   },
   "coreQuickChat": {
-    "sheetTitle": "快速对话",
+    "sheetTitle": "快速想法",
     "whichAgent": "用哪个 Agent",
     "whichProject": "在哪个项目",
     "whichWorkspace": "在哪个工作空间",
+    "skip": "暂不选择",
+    "skipAgentHint": "用宿主默认模型发起",
+    "skipProjectHint": "先存成想法，之后再指派",
     "localDir": "项目目录",
     "newWorktree": "新建工作空间",
     "newWorktreeHint": "新开一个 worktree，不碰现有目录",
-    "whichBranch": "新工作空间用哪个分支",
+    "whichBranch": "在哪个分支",
     "branchOff": "迁出新分支",
     "newBranchName": "新分支名",
     "newBranchPlaceholder": "例如 feat/quick-chat",
@@ -707,6 +711,9 @@
     "firstMessagePlaceholder": "想让这个会话做什么？",
     "start": "发起对话",
     "cancel": "取消",
+    "saveIdea": "存为想法",
+    "savedIdea": "已存为想法，可在待办里补指派",
+    "saveFailed": "保存失败，请重试",
     "started": "已发起，会话出现在执行中列",
     "failed": "发起失败，请重试",
     "loadFailed": "加载失败：{value1}",
@@ -719,7 +726,8 @@
     "m001": "这个配置档案不存在，可能已被删除。",
     "m002": "找不到这个工作空间，可能已被归档。",
     "m003": "找不到这个项目。",
-    "m004": "没有说要检出到哪个分支。"
+    "m004": "没有说要检出到哪个分支。",
+    "m005": "没有可用的模型 provider。"
   },
   "coreHandoverSheet": {
     "providerDisabled": "Provider 已停用",
@@ -3448,5 +3456,10 @@
     "statsHero": "使用概览",
     "statsKpis": "指标卡",
     "liveRate": "实时流速"
+  },
+  "heroChips": {
+    "title": "顶部标签",
+    "hint": "选择「使用概览」下方那排标签显示哪些项。保存到主机设置，所有设备一致；关掉某项只是不显示，计数照常统计。",
+    "quota": "额度"
   }
 }
