@@ -5,7 +5,7 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/react-native";
 import type { StatsBreakdownRow, StatsSnapshot } from "../shared/stats";
 import { averageTurnMs, bigNumber, hasContent, percent, shortHours, successRate } from "../shared/stats-view";
-import { IconButton, Segmented, Sheet, fontSize, hairline, hue, isDarkTheme, radius, space, type Hue } from "./kit";
+import { IconButton, Segmented, Sheet, fontSize, hairline, hue, isDarkTheme, onSolid, radius, space, type Hue } from "./kit";
 import { Card, Radar } from "./charts";
 import { ChoiceList } from "./ui";
 import { StatsGate, StatsHeader, trackFor, vendorLabel, type StatsViewProps } from "./stats-common";
@@ -104,7 +104,7 @@ function Picker({ theme, open, rows, value, onChange, onClose, title }: { theme:
 
 function SideMark({ theme, side, size = 18 }: { theme: PluginTheme; side: 0 | 1; size?: number }) {
   return <View style={{ width: size, height: size, borderRadius: size / 2, alignItems: "center", justifyContent: "center", backgroundColor: hue(theme, sides[side]) }}>
-    <Text style={{ color: "#ffffff", fontSize: Math.round(size * 0.55), fontWeight: "600" }}>{side === 0 ? "A" : "B"}</Text>
+    <Text style={{ color: onSolid(theme, hue(theme, sides[side])), fontSize: Math.round(size * 0.55), fontWeight: "600" }}>{side === 0 ? "A" : "B"}</Text>
   </View>;
 }
 type Earned = (typeof titles)[number] & { side: 0 | 1 };

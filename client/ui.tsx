@@ -113,7 +113,7 @@ export function StatRow({ theme, stats, size = "md", columns }: { theme: PluginT
 export function PaneLabel({ theme, children, trailing, icon, tone }: { theme: PluginTheme; children: string; trailing?: ReactNode; icon?: string; tone?: Tone }) {
   return <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, minHeight: 28 }}>
     {icon ? <Icon name={icon} size={13} color={tone ? toneColor(theme, tone, "mark") : theme.colors.foregroundMuted} /> : null}
-    <Text style={{ color: tone ? toneColor(theme, tone) : theme.colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: tone ? "600" : "500" }}>{children}</Text>
+    <Text style={{ color: tone ? toneColor(theme, tone) : theme.colors.foregroundMuted, fontSize: fontSize.body, fontWeight: "600" }}>{children}</Text>
     {trailing}
   </View>;
 }

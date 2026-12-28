@@ -11,7 +11,7 @@ import { telemetryDirectory } from "../telemetry";
 import { addCall, emptyData, noteThread, pruneData, sessionKey, settleCall, type TokenData } from "./data";
 import { TokenIngester } from "./ingester";
 import { TokenPersistence } from "./persistence";
-import { providerRoots, rootIdentity, type RootContext } from "./roots";
+import { dshProfileRoots, providerRoots, rootIdentity, type RootContext } from "./roots";
 import { buildTokenSnapshot } from "./snapshot";
 import { dayOf, iso, safeError, type LogRoot } from "./types";
 
@@ -61,6 +61,8 @@ export class TokenStore {
       this.data = saved.data; this.change += saved.change;
       pruneData(this.data, this.now()); this.lastPrune = dayOf(this.now());
       const scanT0 = Date.now();
+      // dsh profiles that keep their session logs elsewhere need no provider config: watched from the first scan.
+      if (!options.roots) this.ingester.addRoots(await this.dshProfileRoots());
       await this.ingester.scan();
       // Once after upgrading to 2.13: Codex subagent threads imported earlier learn their parent session.
       if (await this.ingester.probeThreads()) this.changed();
@@ -77,6 +79,17 @@ export class TokenStore {
     });
   }
   private changed(): void { this.change++; this.dirty = true; this.cached.clear(); this.scheduleWrite(); }
+  /** Session folders dsh profiles moved (./roots `dshProfileRoots`), not yet watched; none when they cannot be read. */
+  private async dshProfileRoots(): Promise<LogRoot[]> {
+    try {
+      const known = new Set(await Promise.all(this.ingester.roots.map(root => rootIdentity(root.path)))), fresh: LogRoot[] = [];
+      for (const root of await dshProfileRoots(this.rootContext)) {
+        const identity = await rootIdentity(root.path);
+        if (!known.has(identity)) { known.add(identity); fresh.push(root); }
+      }
+      return fresh;
+    } catch { return []; }
+  }
   private scheduleWrite(): void {
     if (this.closed || this.writeTimer) return;
     // Offsets are saved with the counts they produced, so a crash only re-reads the last minute of log bytes.
@@ -118,7 +131,7 @@ export class TokenStore {
       })]).finally(() => clearTimeout(timer));
       // The built-in Pi provider needs no config entry; its settings may still move its sessions.
       const providers = { pi: {}, ...config.providers as Record<string, unknown> | undefined };
-      const found = await providerRoots(providers, this.rootContext);
+      const found = await providerRoots(providers, this.rootContext), profiles = await this.dshProfileRoots();
       const identities = await Promise.all(this.ingester.roots.map(root => rootIdentity(root.path)));
       const known = new Set(identities), standard = new Set(identities.slice(0, this.ingester.baseRoots));
       const claims = new Map<string, Set<string>>(), fresh: LogRoot[] = [];
@@ -128,7 +141,7 @@ export class TokenStore {
         if (!known.has(identity)) { known.add(identity); fresh.push({ source: root.source, path: root.path }); }
       }
       if (this.closed) return;
-      const added = this.ingester.addRoots(fresh);
+      const added = this.ingester.addRoots([...fresh, ...profiles]);
       // Ownership follows the current config: a root another provider starts to share, or no provider names, loses it.
       let owned = false;
       for (const [index, root] of this.ingester.roots.entries()) {

@@ -1,12 +1,12 @@
 import { t } from "../shared/text";
-import { useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { Icon, ScrollView, copyText, useToast } from "@getpaseo/plugin/client/react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { ownTurnRunning, summarizeRequest, waitingKind, type AgentRecord, type PendingRequest } from "../shared/model";
 import type { AgentResult } from "../shared/results";
 import { object, string } from "../shared/timeline";
-import { Badge, Banner, Button, EmptyState, MetaLine, Row, Skeleton, Spacer, fontSize, hairline, radius, relativeTime, space, toneColor } from "./kit";
+import { Badge, Banner, Button, Divider, EmptyState, MetaLine, Skeleton, Spacer, fontSize, hairline, relativeTime, space, toneColor } from "./kit";
 import { PaneLabel, monoFont } from "./ui";
 import { OutputMarkdown } from "./output-markdown";
 import { permissionView } from "../shared/permissions";
@@ -42,7 +42,6 @@ export function PinnedInput({ theme, message, confirmed, loading, inset = 0, emb
   </View>;
 }
 
-const outcomeBadge = { passed: { get label() { return t("secondaryResultView.passed"); }, tone: "success", icon: "CircleCheck" }, failed: { get label() { return t("secondaryResultView.failed"); }, tone: "danger", icon: "CircleX" }, unknown: { get label() { return t("secondaryResultView.unconfirmed"); }, tone: "neutral", icon: "CircleHelp" } } as const;
 export function ResultView({ theme, agent, data, loading, error, header, lead, inset, compact = inset < space.xl, pending = 0, permissions = [], suggestion = null, onResolvePermissions, onPermissionsChanged, onReplied, onOpenEvidence, onRefresh }: {
   theme: PluginTheme; agent: AgentRecord; data?: ResultData; loading: boolean; error?: string | null; header?: ReactNode; inset: number; compact?: boolean; pending?: number; permissions?: readonly Record<string, unknown>[];
   /** The current recap's suggested next message (AI 建议), offered under the reply beside the quick replies. */ suggestion?: string | null;
@@ -62,48 +61,44 @@ export function ResultView({ theme, agent, data, loading, error, header, lead, i
   const nudge = replyable && agent.replyNudge ? agent.replyNudge : null, ai = replyable && suggestion ? suggestion : null;
   // Free-text reply under the latest reply: stay on this page; ledger handles interrupt / queue / schedule.
   const canCompose = !agent.parentAgentId && !agent.archivedAt;
+  // 快捷回复「填入」→ free-text field (then 定时发 lives on InlineReply).
+  const [fillSeed, setFillSeed] = useState<{ text: string; id: number } | null>(null);
+  useEffect(() => { setFillSeed(null); }, [agent.id]);
   const copy = () => { if (!reply) return; void copyText(reply.text).then(() => toast.show(t("secondaryResultView.latestReplyCopied"), { variant: "success" })).catch(() => toast.error(t("secondaryResultView.copyFailedTouchAndHoldTo"))); };
   // The header slot is always rendered: web counts null children when indexing sticky headers, native drops them.
-  // 最初输入 lives in the session-info fold (AgentDetail); only the result body scrolls here.
+  // 最初输入 lives in the 状态 tab (AgentDetail); only the result body scrolls here.
+  const sections: ReactNode[] = [
+    lead,
+    pending > 0 ? <PendingRequests key="pending" theme={theme} agent={agent} pending={pending} permissions={permissions} compact={compact} onResolve={onResolvePermissions} onChanged={onPermissionsChanged} /> : null,
+    error ? <Banner key="error" theme={theme} tone="danger" message={error} action={{ label: t("secondaryResultView.retry"), onPress: onRefresh }} /> : null,
+    <View key="reply" style={{ gap: space.sm }}>
+      <PaneLabel theme={theme} icon="TreePalm" trailing={<MetaLine theme={theme} parts={[reply?.at ? relativeTime(reply.at) : null, state]} />}>{t("secondaryResultView.latestReply")}</PaneLabel>
+      {reply ? <>
+        <OutputText theme={theme} text={reply.text} />
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs, marginLeft: -space.md + 2 }}>
+          <Button theme={theme} label={t("secondaryResultView.copy")} icon="Copy" variant="ghost" size="sm" accessibilityLabel={t("secondaryResultView.copyLatestReply")} onPress={copy} />
+          <Button theme={theme} label={t("secondaryResultView.viewInTimeline")} icon="ListTree" variant="ghost" size="sm" accessibilityLabel={t("secondaryResultView.viewReplyContext")} onPress={() => onOpenEvidence(reply.ref)} />
+        </View>
+      </> : loading ? <Skeleton theme={theme} rows={3} /> : <EmptyState theme={theme} icon="MessageSquare" title={t("secondaryResultView.noRepliesYet")} message={t("secondaryResultView.newRepliesAppearAutomaticallyViewProgress")} />}
+    </View>,
+    // 快捷回复 (send / 填入) + free-text compose (定时发): one block under 最新回复.
+    reply && (nudge || ai || canCompose) ? <View key="compose" style={{ gap: space.lg }}>
+      {nudge || ai ? <QuickReplies key={`quick:${agent.id}:${agent.lastUserMessageAt ?? ""}:${agent.observedTurnStartedAt ?? ""}:${nudge}:${ai ?? ""}`} theme={theme} agentId={agent.id} agentTitle={agent.title || t("secondaryResultView.unnamedAgent")} nudge={nudge} suggestion={ai} expectPrompt={agent.lastUserMessageAt} expectRound={agent.observedTurnStartedAt ?? null} compact={compact} onSent={onReplied} onFill={canCompose ? text => setFillSeed({ text, id: Date.now() }) : undefined} /> : null}
+      {canCompose ? <InlineReply key={`compose:${agent.id}`} theme={theme} agentId={agent.id} agentTitle={agent.title || t("secondaryResultView.unnamedAgent")} compact={compact} seed={fillSeed} onSent={onReplied} /> : null}
+    </View> : null,
+    data?.latestUserInput && data.latestUserInput.ref !== data.firstInput?.ref ? <View key="extra-input" style={{ gap: space.xs }}>
+      <PaneLabel theme={theme} icon="CornerDownRight" tone="amber">{t("secondaryResultView.latestAdditionalInput")}</PaneLabel>
+      <Text selectable style={{ color: colors.foregroundMuted, fontSize: fontSize.small, lineHeight: 20 }}>{data.latestUserInput.text}</Text>
+    </View> : null,
+    data?.coverage.truncated ? <MetaLine key="truncated" theme={theme} numberOfLines={2} parts={[t("secondaryResultView.onlyContentRetainedByPaseoIs")]} /> : null,
+  ].filter(Boolean);
   return <ScrollView testID="detail-scroller" style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ paddingBottom: space.xxl }}>
     <View style={{ paddingHorizontal: inset }}>{header}</View>
-    <View style={{ paddingHorizontal: inset, paddingTop: space.lg, gap: space.xl }}>
-      {lead}
-      {pending > 0 ? <PendingRequests theme={theme} agent={agent} pending={pending} permissions={permissions} compact={compact} onResolve={onResolvePermissions} onChanged={onPermissionsChanged} /> : null}
-      {error ? <Banner theme={theme} tone="danger" message={error} action={{ label: t("secondaryResultView.retry"), onPress: onRefresh }} /> : null}
-      <View style={{ gap: space.sm }}>
-        <PaneLabel theme={theme} icon="MessageSquareText" tone="info" trailing={<MetaLine theme={theme} parts={[reply?.at ? relativeTime(reply.at) : null, state]} />}>{t("secondaryResultView.latestReply")}</PaneLabel>
-        {reply ? <>
-          <OutputText theme={theme} text={reply.text} />
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs, marginLeft: -space.md + 2 }}>
-            <Button theme={theme} label={t("secondaryResultView.copy")} icon="Copy" variant="ghost" size="sm" accessibilityLabel={t("secondaryResultView.copyLatestReply")} onPress={copy} />
-            <Button theme={theme} label={t("secondaryResultView.viewInTimeline")} icon="ListTree" variant="ghost" size="sm" accessibilityLabel={t("secondaryResultView.viewReplyContext")} onPress={() => onOpenEvidence(reply.ref)} />
-          </View>
-          {nudge || ai ? <View style={{ padding: space.md, borderRadius: radius.md, borderWidth: hairline, borderColor: theme.colors.border, backgroundColor: theme.colors.surface1 }}>
-            <QuickReplies key={`${agent.id}:${agent.lastUserMessageAt ?? ""}:${agent.observedTurnStartedAt ?? ""}:${nudge}:${ai ?? ""}`} theme={theme} agentId={agent.id} agentTitle={agent.title || t("secondaryResultView.unnamedAgent")} nudge={nudge} suggestion={ai} expectPrompt={agent.lastUserMessageAt} expectRound={agent.observedTurnStartedAt ?? null} compact={compact} onSent={onReplied} />
-          </View> : null}
-          {canCompose ? <InlineReply key={`compose:${agent.id}`} theme={theme} agentId={agent.id} agentTitle={agent.title || t("secondaryResultView.unnamedAgent")} compact={compact} onSent={onReplied} /> : null}
-        </> : loading ? <Skeleton theme={theme} rows={3} /> : <EmptyState theme={theme} icon="MessageSquare" title={t("secondaryResultView.noRepliesYet")} message={t("secondaryResultView.newRepliesAppearAutomaticallyViewProgress")} />}
-      </View>
-      {data?.testEvidence.length ? <View>
-        <PaneLabel theme={theme} icon="ShieldCheck" tone="success">{t("secondaryResultView.verificationEvidence")}</PaneLabel>
-        <View style={{ marginHorizontal: -space.md }}>{data.testEvidence.map((item, index) => {
-          const badge = outcomeBadge[item.outcome];
-          return <Row key={`${item.ref}:${index}`} theme={theme} title={item.command} titleLines={2} onPress={() => onOpenEvidence(item.ref)} accessibilityLabel={t("secondaryResultView.viewVerification", { value1: item.command })}
-            leading={<Icon name={badge.icon} size={16} color={toneColor(theme, badge.tone)} />} trailing={<Badge theme={theme} label={badge.label} tone={badge.tone} />}
-            subtitle={<MetaLine theme={theme} numberOfLines={2} parts={[item.text.split("\n").find(line => line.trim())?.slice(0, 240)]} />} />;
-        })}</View>
-      </View> : null}
-      {data?.artifacts.length ? <View>
-        <PaneLabel theme={theme} icon="FileCode" tone="violet">{t("secondaryResultView.filesAndArtifacts")}</PaneLabel>
-        <View style={{ marginHorizontal: -space.md }}>{data.artifacts.map((item, index) => <Row key={`${item.ref}:${index}`} theme={theme} title={item.path} titleLines={2} onPress={() => onOpenEvidence(item.ref)} accessibilityLabel={t("secondaryResultView.viewArtifact", { value1: item.path })}
-          leading={<Icon name={item.kind === "url" ? "Link" : "FileCode"} size={16} color={toneColor(theme, item.kind === "url" ? "cyan" : "violet", "mark")} />} trailing={<Icon name="ChevronRight" size={14} color={colors.foregroundMuted} />} />)}</View>
-      </View> : null}
-      {data?.latestUserInput && data.latestUserInput.ref !== data.firstInput?.ref ? <View style={{ gap: space.xs }}>
-        <PaneLabel theme={theme} icon="CornerDownRight" tone="amber">{t("secondaryResultView.latestAdditionalInput")}</PaneLabel>
-        <Text selectable style={{ color: colors.foregroundMuted, fontSize: fontSize.small, lineHeight: 20 }}>{data.latestUserInput.text}</Text>
-      </View> : null}
-      {data?.coverage.truncated ? <MetaLine theme={theme} numberOfLines={2} parts={[t("secondaryResultView.onlyContentRetainedByPaseoIs")]} /> : null}
+    <View style={{ paddingHorizontal: inset, paddingTop: space.lg, gap: space.lg }}>
+      {sections.map((section, index) => <Fragment key={index}>
+        {index > 0 ? <Divider theme={theme} /> : null}
+        {section}
+      </Fragment>)}
     </View>
   </ScrollView>;
 }

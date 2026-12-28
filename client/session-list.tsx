@@ -35,7 +35,8 @@ import { CacheChip } from "./cache-clock";
 import { useHostLabels } from "./hosts";
 import type { Todo } from "../shared/todo";
 import { BoardCard, BoardCardAction, BoardLaneHeader, boardCardPalette } from "./board-shell";
-import { BoardTodoStatus } from "./todo-board";
+import { BoardTodoStatus, todosByAgentId } from "./todo-board";
+import { useTodos } from "./use-todos";
 
 export const groupTitles: Record<DashboardGroup, string> = { get attention() { return t("secondarySessionList.needsYou"); }, get running() { return t("secondarySessionList.running"); }, get recent() { return t("secondarySessionList.recent"); } };
 export type SessionItem =
@@ -529,12 +530,15 @@ export function SessionList({ items, theme, compact, selectedId, expanded, force
   // Rows re-render only when a shown rate changes (rounded to 0.1 tok/s).
   const ratesKey = useMemo(() => [...(rates ?? [])].map(([id, rate]) => `${id}:${rate.toFixed(1)}`).join(","), [rates]);
   const fieldsKey = useMemo(() => (fields ? JSON.stringify(fields) : ""), [fields]);
+  const boardTodosKey = useMemo(() => boardTodos?.size
+    ? [...boardTodos.entries()].map(([id, todo]) => `${id}:${todo.status}:${todo.updatedAt}`).join(",")
+    : "", [boardTodos]);
   const scrollEnd = onScrollEnd ? (event: NativeSyntheticEvent<NativeScrollEvent>) => onScrollEnd(event.nativeEvent.contentOffset.y) : undefined;
   const hostLabels = useHostLabels();
   const listBg = isDarkTheme(theme) ? theme.colors.surface0 : theme.colors.surface1;
   return <FlatList ref={listRef} data={items as SessionItem[]} keyExtractor={item => item.key} style={{ flex: 1, minHeight: 0, backgroundColor: listBg }} contentContainerStyle={{ paddingHorizontal: space.sm, paddingTop: space.xs, paddingBottom: space.xl }}
     onScrollEndDrag={scrollEnd} onMomentumScrollEnd={scrollEnd}
-    initialNumToRender={18} maxToRenderPerBatch={20} windowSize={7} keyboardShouldPersistTaps="handled" extraData={`${now}:${selectedId}:${expanded.size}:${forceExpanded}:${signals.size}:${ratesKey}:${heartbeats?.size ?? 0}:${marked?.size ?? 0}:${recapsRevision}:${ancestorsRevision}:${hostLabels.size}:${fieldsKey}`}
+    initialNumToRender={18} maxToRenderPerBatch={20} windowSize={7} keyboardShouldPersistTaps="handled" extraData={`${now}:${selectedId}:${expanded.size}:${forceExpanded}:${signals.size}:${ratesKey}:${heartbeats?.size ?? 0}:${marked?.size ?? 0}:${recapsRevision}:${ancestorsRevision}:${hostLabels.size}:${fieldsKey}:${boardTodosKey}`}
     ListEmptyComponent={<View>{empty}</View>}
     renderItem={({ item }) => {
       if (item.kind === "section") return <GroupHeader theme={theme} group={item.group} title={item.title} count={item.count} />;
@@ -563,6 +567,19 @@ export function SessionRowItem({ item, theme, compact, selectedId, expanded, for
 }) {
   const id = item.row.node.agent.id, from = parentServerOf(item.row.node.agent, serverId);
   const hostLabels = useHostLabels();
+  // 行内订阅 todos：FlatList extraData 不含 boardTodos 时父级不会重绘行，派发后状态行会一直缺；
+  // 直接订 query 后 mutation/轮询一写进 cache，本行自己更新。label 兜底防 agentId 指针偶发对不上。
+  const todos = useTodos();
+  const boardTodo = useMemo(() => {
+    const live = todos.data?.mode === "full" ? todosByAgentId(todos.data.todos).get(id) : undefined;
+    if (live) return live;
+    const labeled = item.row.node.agent.labels?.["c4isr.todo"];
+    if (labeled && todos.data?.mode === "full") {
+      const hit = todos.data.todos.find(entry => entry.id === labeled && entry.status !== "backlog" && entry.status !== "ready");
+      if (hit) return hit;
+    }
+    return boardTodos?.get(id) ?? null;
+  }, [todos.data, id, item.row.node.agent.labels, boardTodos]);
   // The page clock ticks every 30 s, but a row's labels are minute-granular (relativeTime, stamps), and the running
   // timer and snooze countdown tick on their own. Bucket `now` to the minute so a tick is a memo no-op for every
   // row; labels settle at the minute boundary (up to a minute coarser than before — ponytail: per-row label diffing if that shows).
@@ -575,7 +592,7 @@ export function SessionRowItem({ item, theme, compact, selectedId, expanded, for
     <Animated.View style={motion ? { opacity: motion.opacity, transform: [{ translateX: motion.x }, { translateY: motion.y }] } : undefined}>
       <SessionRow item={item} theme={theme} compact={compact} selected={id === selectedId} expanded={forceExpanded || expanded.has(id)} now={minute}
         signal={signals.get(id)} rate={rates?.get(id)} heartbeats={heartbeats?.get(id)} recap={recaps?.get(id) ?? null} day={item.row.node.agent.stop ? minute : dayOf(minute)}
-        ancestors={ancestors?.get(id)} boardTodo={boardTodos?.get(id) ?? null}
+        ancestors={ancestors?.get(id)} boardTodo={boardTodo}
         marked={marked?.has(id) ?? false} delegatedFrom={from ? hostLabels.get(from) ?? "" : null} fields={fields} navigation={navigation} serverId={serverId} onSnooze={onSnooze} onSnoozeCancel={onSnoozeCancel} onToggle={onToggle} onSelect={onSelect} onContext={onContext} pressRef={pressRef} registerRow={copy ? undefined : registerRow} />
     </Animated.View>
   </View>;

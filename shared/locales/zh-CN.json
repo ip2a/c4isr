@@ -1227,7 +1227,12 @@
     "doNotSend": "不发了",
     "sendTo2": "给「{value1}」发送「{value2}」",
     "mayAlreadyHaveArrivedOpenTheSession": "「{value1}」可能已经送达，请先打开会话看一下，不要直接重发。",
-    "retry": "重试"
+    "retry": "重试",
+    "title": "快捷回复",
+    "fromRules": "规则",
+    "ruleHint": "点一下就把按钮上的这句话发给它",
+    "fillIn": "填入",
+    "fillIntoReply": "把「{value1}」填入下方回复框"
   },
   "coreQuotaCard": {
     "errorSentence": "{error}。",
@@ -1394,6 +1399,12 @@
     "lastRuns": "最近 {count} 次：{value2}",
     "noRunsYet": "还没有运行",
     "deleted": "已删除",
+    "deletedFilter": "已删除",
+    "recentFailedBanner": "近 24 小时 {count} 次定时运行失败",
+    "gotIt": "知道了",
+    "acknowledgeFailed": "标记已读失败：{value1}",
+    "noDeletedSchedules": "没有已删除的定时任务",
+    "deletedSchedulesAppearHere": "已删除的定时任务和它们的历史运行会显示在这里。",
     "paused": "已暂停",
     "ended": "已结束",
     "next": "下次 {value1}",
@@ -2089,6 +2100,7 @@
     "rate": "速率",
     "tokenComposition": "Token 构成",
     "cacheHit2": "缓存命中",
+    "callsShort": "{value1} 次调用",
     "ofEveryInputTokensComeDirectly": "每读入 100 个 token，有 {value1} 个直接来自提示缓存。",
     "sessionsRunFromTerminalOrDeleted": "{count} 个会话 · 保留窗口外的更早会话{value2}",
     "sessions": "{value1}{value2} 个会话{value3}",
@@ -2096,6 +2108,8 @@
     "collapse": "收起",
     "expandAllMore": "展开全部（还有 {value1} 个）",
     "providerUsage": "Provider 用量",
+    "collapseModels": "收起 {value1} 的模型",
+    "expandModels": "展开 {value1} 的模型",
     "providers": "{count} 个 Provider",
     "readingThePaseoSessionDirectoryTo": "正在读取 Paseo 会话目录，读到后按 Provider 拆分",
     "noUsageLinkedToPaseoSessions": "这个范围内没有能关联到 Paseo 会话的用量",
@@ -2879,7 +2893,12 @@
     "m037": "可能已用完",
     "m038": "已用完",
     "m039": "{label}已用 {value}{value3}",
-    "m040": "，{value1}"
+    "m040": "，{value1}",
+    "leftValue": "剩余 {value}",
+    "leftAndUsed": "剩余 {left}，已用 {used}",
+    "projectedLeft": "{how}，重置时约剩 {value}",
+    "chipLeft": "{label}：{detail}{forecast}",
+    "chipLeftStale": "{label}：{detail}，{tail}，不是当前读数"
   },
   "sharedReadState": {
     "m001": "本地已读缓存已失效，正在重新读取。"
@@ -3324,10 +3343,41 @@
     "aiSuggestion": "AI 建议",
     "aiSuggestionHint": "按这一轮预测你可能想说的话，点一下就发出",
     "aiReplySource": "AI 建议「{value1}」",
-    "sendAiReply": "把 AI 建议「{text}」发给 {agent}"
+    "sendAiReply": "把 AI 建议「{text}」发给 {agent}",
+    "openaiOption": "OpenAI 兼容端点",
+    "openaiDetail": "直连 /chat/completions；不建子 Agent，没有 30 分钟冷却",
+    "openaiLabel": "OpenAI 兼容",
+    "openaiBaseUrl": "Base URL",
+    "openaiBaseUrlHint": "只填到 /v1 这类前缀，会自动接 /chat/completions；本机回环可用 HTTP，远程必须 HTTPS",
+    "openaiModel": "模型",
+    "openaiReasoning": "reasoning_effort（可选）",
+    "openaiMaxTokens": "max_tokens（可选，默认 2000）",
+    "openaiTimeout": "超时秒数（可选，默认 30）",
+    "openaiKey": "API Key",
+    "openaiKeySaved": "已保存 {preview}",
+    "openaiKeyOther": "已保存的 Key 属于另一个地址，请重新保存",
+    "openaiKeyMissing": "未保存；本机回环可留空",
+    "openaiSave": "保存端点",
+    "openaiClearKey": "清除 Key",
+    "openaiNote": "直连 /chat/completions：不建子 Agent，没有 30 分钟冷却；密钥只存本机，不写进设置。",
+    "openaiInvalidUrl": "这个地址不可用：只有本机回环可以用 HTTP，远程必须 HTTPS"
   },
   "serverRecap": {
-    "helperTitle": "小结 · {title}"
+    "helperTitle": "小结 · {title}",
+    "openaiBadUrl": "Base URL 无效：需要 http(s) 地址，不能带账号密码、查询串或 #",
+    "openaiRemoteHttp": "远程地址必须用 HTTPS；HTTP 只允许本机回环",
+    "openaiKeyRequired": "远程端点需要 API Key",
+    "openaiKeyMismatch": "保存的 Key 属于另一个地址，请重新保存",
+    "openaiTimeout": "请求超时",
+    "openaiBadResponse": "响应不是可用的 JSON",
+    "openaiTooLarge": "响应超过 1 MiB",
+    "openaiRedirect": "端点返回了重定向（HTTP {status}），重定向一律不跟随",
+    "openaiEmpty": "模型没有返回文字",
+    "openaiCutOff": "模型还没作答就用完了 max_tokens；调高 max_tokens 或调低 reasoning_effort",
+    "openaiNetwork": "连不上端点",
+    "openaiInvalidAnswer": "回答不是有效的小结",
+    "openaiFailed": "请求失败",
+    "openaiKeyInvalid": "这不是可用的 API Key：请粘贴完整的 Key（打码的预览不能保存）"
   },
   "secondaryIssueCard": {
     "loopTitle": "疑似原地打转",
@@ -3341,6 +3391,27 @@
     "openSession": "打开会话",
     "seenFailed": "没能记下：{reason}",
     "since": "从 {time} 起"
+  },
+  "displaySettings": {
+    "title": "显示",
+    "quotaPercent": "额度百分比",
+    "quotaPercentHint": "额度卡和看板额度胶囊里每个窗口的数字：已用的比例，或还剩多少（「剩余 58%」）。进度条、节奏刻度和曲线仍按已用画，颜色和提醒不变。",
+    "quotaPercentUsed": "已用（默认）",
+    "quotaPercentRemaining": "剩余",
+    "palette": "颜色",
+    "paletteHint": "状态、分类和图表的颜色。无论选哪种，每个状态始终带有图标和文字。",
+    "paletteVivid": "鲜艳（默认）",
+    "paletteVividHint": "插件自带的鲜艳配色。",
+    "paletteTheme": "使用 Paseo 主题",
+    "paletteThemeHint": "采用当前主题的状态色和强调色，其余颜色随之调配。",
+    "palettePastel": "粉彩",
+    "palettePastelHint": "柔和明亮。",
+    "paletteEarth": "大地色",
+    "paletteEarthHint": "温暖的自然色调。",
+    "paletteColorblind": "色盲友好",
+    "paletteColorblindHint": "Okabe–Ito 配色，色觉异常也能分清各个状态。",
+    "paletteMono": "单色",
+    "paletteMonoHint": "以灰色为主，只有执行中、已完成、需要处理和错误带颜色。"
   },
   "habitsSettings": {
     "title": "使用习惯",
@@ -3454,5 +3525,22 @@
     "title": "顶部标签",
     "hint": "选择「使用概览」下方那排标签显示哪些项。保存到主机设置，所有设备一致；关掉某项只是不显示，计数照常统计。",
     "quota": "额度"
+  },
+  "coreAllHosts": {
+    "tab": "所有主机",
+    "thisHost": "{host}（本机）",
+    "loading": "读取中",
+    "failed": "读取失败",
+    "connecting": "连接中",
+    "offline": "离线",
+    "error": "连接出错",
+    "hostCounts": "{host}：需要处理 {attention}，执行中 {running}",
+    "hostState": "{host}：{state}",
+    "failedDetail": "{state}（{error}）",
+    "row": "{title}，{state}，在 {host} 上",
+    "emptyTitle": "已连接的主机上都没有需要处理或执行中的会话",
+    "emptyMessage": "所有已连接主机上的审批、提问、异常、未读结果和执行中的会话都会出现在这里。",
+    "note": "其他主机的会话显示 Paseo 在那台主机上报告的状态，点开会在它自己的主机上打开。待回复、停下原因、稍后处理和 Token 用量仍看各主机自己的看板。",
+    "openOnHost": "请在 Paseo 里到 {host} 上打开它。"
   }
 }

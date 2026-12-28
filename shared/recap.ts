@@ -1,5 +1,6 @@
 import { defineRpc, defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
+import { insightRunnerSchema } from "./insights";
 import { quickReplyText, type QuickReply } from "./reply";
 import { foldFind } from "./timeline-find";
 
@@ -12,14 +13,37 @@ import { foldFind } from "./timeline-find";
 /** How long a recap may be: what the model is asked for (characters for Chinese, Japanese and Korean, words otherwise), and what is kept. */
 export const RECAP_LIMITS = { summaryCharacters: 25, nextCharacters: 12, summaryWords: 20, nextWords: 8, summaryStored: 300, nextStored: 120, replyStored: 60 } as const;
 
-/** Who writes a recap: null = 跟随卡片会话；否则固定用用户已配置的 Agent（profile）。旧版 grok/auto 读入时 catch 成 null。 */
-export const recapRunnerSchema = z.object({ kind: z.literal("profile"), profileId: z.string().min(1).max(200) });
+/** Who writes a recap: null = 跟随卡片会话；否则固定用用户已配置的 Agent（profile），或直连 OpenAI 兼容端点。旧版 grok/auto 读入时 catch 成 null。 */
+export const openAiRecapRunnerSchema = z.object({
+  kind: z.literal("openai"),
+  /** Base URL only (a path such as `/v1` is fine); `/chat/completions` is appended. */
+  baseUrl: z.string().min(1).max(500),
+  model: z.string().min(1).max(240),
+  /** Sent as `reasoning_effort` only when set; endpoints that do not know it may reject it. */
+  reasoningEffort: z.string().min(1).max(40).optional(),
+  maxTokens: z.number().int().min(64).max(8192).optional(),
+  timeoutSeconds: z.number().int().min(5).max(120).optional(),
+});
+export type OpenAiRecapRunner = z.infer<typeof openAiRecapRunnerSchema>;
+export const recapRunnerSchema = z.union([z.object({ kind: z.literal("profile"), profileId: z.string().min(1).max(200) }), openAiRecapRunnerSchema]);
 export type RecapRunner = z.output<typeof recapRunnerSchema>;
+
+/**
+ * `localhost`, `127.0.0.0/8` and `::1`: the only hosts a direct endpoint may call over plain HTTP. A name under `.localhost`
+ * is not one of them: nothing guarantees it resolves to this machine, so it needs HTTPS like any other host.
+ */
+export function isLoopbackHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[(.*)\]$/, "$1");
+  if (host === "localhost" || host === "::1") return true;
+  const octets = /^127\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  return !!octets && octets.slice(1).every(octet => Number(octet) <= 255);
+}
 
 /**
  * The host setting `recap` (`$PASEO_HOME/plugin-settings/c4isr/recap.json`). `enabled`: write recaps (sends
  * conversation text to the chosen model); `suggestions`: also ask for the next message, shown as an AI-suggested reply;
- * `runner`: null = follow the card Agent's provider/model, or a configured profile (temporary sub-agent per recap).
+ * `runner`: null = follow the card Agent's provider/model, or a configured profile (temporary sub-agent per recap), or a
+ * direct OpenAI-compatible endpoint (no sub-agent, no 30-minute cooldown).
  */
 export const recapSettings = defineSettings({
   id: "recap",
@@ -81,6 +105,28 @@ export const getRecapStatus = defineRpc({
   }),
 });
 export type RecapStatus = z.infer<typeof getRecapStatus.output>;
+
+/**
+ * The OpenAI-compatible endpoint's API key, write-only: `set` stores it in the host's plugin data (0600, never in the
+ * settings the clients read), and every read only shows a masked preview. A key is bound to the base URL it was saved for.
+ */
+const recapKeyState = z.object({ hasKey: z.boolean(), preview: z.string().max(40), matchesBaseUrl: z.boolean() });
+export type RecapKeyState = z.infer<typeof recapKeyState>;
+export const getRecapKey = defineRpc({
+  name: "observatory.recap.key.status",
+  input: z.object({ baseUrl: z.string().max(500).optional() }),
+  output: recapKeyState,
+});
+export const setRecapKey = defineRpc({
+  name: "observatory.recap.key.set",
+  input: z.object({ baseUrl: z.string().min(1).max(500), apiKey: z.string().min(1).max(4000) }),
+  output: recapKeyState,
+});
+export const clearRecapKey = defineRpc({
+  name: "observatory.recap.key.clear",
+  input: z.object({}),
+  output: recapKeyState,
+});
 
 const time = (value: string | null | undefined) => { const at = value ? Date.parse(value) : NaN; return Number.isFinite(at) ? at : null; };
 /** Two instants, either possibly missing: the same when both are missing or both name the same millisecond. */

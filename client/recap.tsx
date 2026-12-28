@@ -2,8 +2,9 @@ import { t } from "../shared/text";
 import { Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { RecapLook } from "../shared/recap";
-import { Badge, fontSize, hairline, hue, radius, relativeTime, space, withAlpha } from "./kit";
+import { MetaLine, fontSize, hue, relativeTime, space, withAlpha } from "./kit";
 import { Breathe, Sweep } from "./motion";
+import { PaneLabel } from "./ui";
 
 /** The recap mark: a four-pointed star in fuchsia, breathing while a new recap is being written, grey once it is out of date. */
 export function RecapMark({ theme, look, size = 12 }: { theme: PluginTheme; look: Pick<RecapLook, "state">; size?: number }) {
@@ -38,28 +39,25 @@ export function RecapLine({ theme, look, lines = 2 }: { theme: PluginTheme; look
 }
 
 /**
- * 每轮小结 at the top of a session's detail, in full: a fuchsia-to-violet card with the goal and progress, the next step and
- * who wrote it. While a new one is written a bar sweeps along its bottom; out of date it fades and says so.
+ * 每轮小结 in the 结果 tab: same section title as 最新回复 (PaneLabel + meta), then summary / next step below.
+ * While a new one is written a bar sweeps under the body; out of date the body fades and the title meta says so.
  */
 export function RecapCard({ theme, look }: { theme: PluginTheme; look: RecapLook }) {
   const { colors } = theme, stale = look.state === "stale", updating = look.state === "updating", fuchsia = hue(theme, "fuchsia");
-  return <View accessible accessibilityLabel={recapLabel(look)} testID="recap-card" style={{ borderRadius: radius.md, borderWidth: hairline, borderColor: colors.border, backgroundColor: colors.surface1, overflow: "hidden" }}>
-    <View style={{ padding: space.md, gap: space.xs + 2 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
-        <RecapMark theme={theme} look={look} size={14} />
-        <Text style={{ color: stale ? colors.foregroundMuted : hue(theme, "fuchsia", "text"), fontSize: fontSize.small, fontWeight: "600" }}>{t("recap.title")}</Text>
-        {updating ? <Badge theme={theme} label={t("recap.updating")} tone="fuchsia" /> : stale ? <Badge theme={theme} label={t("recap.staleLong")} tone="neutral" /> : null}
-        <View style={{ flex: 1 }} />
-        {look.at ? <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontVariant: ["tabular-nums"] }}>{relativeTime(look.at)}</Text> : null}
-      </View>
+  return <View accessible accessibilityLabel={recapLabel(look)} testID="recap-card" style={{ gap: space.sm }}>
+    <PaneLabel theme={theme} icon="Soup" trailing={<MetaLine theme={theme} parts={[
+      look.at ? relativeTime(look.at) : null,
+      look.runner ? t("recap.writtenBy", { runner: look.runner }) : null,
+      updating ? t("recap.updating") : stale ? t("recap.staleLong") : null,
+    ]} />}>{t("recap.title")}</PaneLabel>
+    <View style={{ gap: space.xs + 2 }}>
       {look.summary ? <Text selectable style={{ color: stale ? colors.foregroundMuted : colors.foreground, fontSize: fontSize.body, lineHeight: 21, fontWeight: "500" }}>{look.summary}</Text>
         : <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.small }}>{t("recap.writingFirst")}</Text>}
       {look.next ? <View style={{ flexDirection: "row", alignItems: "flex-start", gap: space.sm }}>
         <Text style={{ color: stale ? colors.foregroundMuted : hue(theme, "violet", "text"), fontSize: fontSize.small, lineHeight: 19, fontWeight: "600" }}>{t("recap.next")}</Text>
         <Text selectable style={{ flex: 1, minWidth: 0, color: stale ? colors.foregroundMuted : colors.foreground, fontSize: fontSize.small, lineHeight: 19 }}>{look.next}</Text>
       </View> : null}
-      {look.runner ? <Text numberOfLines={1} style={{ color: colors.foregroundMuted, fontSize: fontSize.meta }}>{t("recap.writtenBy", { runner: look.runner })}</Text> : null}
+      {updating ? <Sweep color={fuchsia} track={withAlpha(fuchsia, 0.12)} height={2} /> : null}
     </View>
-    {updating ? <Sweep color={fuchsia} track={withAlpha(fuchsia, 0.12)} height={2} /> : null}
   </View>;
 }

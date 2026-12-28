@@ -270,15 +270,14 @@ export function RunningProjectsBar({ theme, projects, selectedBranch, onSelectBr
       setOpen({ key: project.key, kind, chipHeight: height, point: { x, y: y + height + space.xs + 2 } }));
   };
   const project = open ? projects.find(item => item.key === open.key) : undefined;
-  const metric = (item: RunningProject, kind: MetricKind, count: number, color: string, soft: "info" | "warning", glyph: ReactNode, label: string) => {
+  const metric = (item: RunningProject, kind: MetricKind, count: number, color: string, glyph: ReactNode, label: string) => {
     const selected = open?.key === item.key && open.kind === kind;
     const lit = count > 0;
     return <View ref={node => { counts.current.set(`${item.key}:${kind}`, node); }} collapsable={false}>
       <Pressable accessibilityRole="button" accessibilityLabel={`${item.name} ${label} ${count}`} accessibilityState={{ selected }} {...aria({ pressed: selected })}
         onPress={() => toggle(item, kind)} hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
         style={state => ({ flexDirection: "row", alignItems: "center", gap: 4, minHeight: control.sm, paddingHorizontal: 6, borderRadius: radius.sm,
-          borderWidth: hairline, borderColor: selected ? color : colors.border,
-          backgroundColor: selected ? toneColor(theme, soft, "soft") : (state as { hovered?: boolean }).hovered ? colors.surface1 : "transparent",
+          backgroundColor: "transparent",
           opacity: state.pressed ? 0.8 : 1 })}>
         {lit ? glyph : null}
         <Text style={{ color: lit ? color : colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: lit ? "600" : "400", fontVariant: ["tabular-nums"] }}>{count}</Text>
@@ -287,15 +286,18 @@ export function RunningProjectsBar({ theme, projects, selectedBranch, onSelectBr
   };
   return <View style={{ flex: 1, minWidth: 0 }}>
     {projects.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
-      contentContainerStyle={{ flexDirection: "row", alignItems: "center", gap: space.md, paddingHorizontal: space.md, paddingVertical: space.sm }}>
-      {projects.map(item => <View key={item.key} style={{ flexDirection: "row", alignItems: "center", gap: space.xs + 1, minHeight: control.sm }}>
-        <Pressable accessibilityRole="link" accessibilityLabel={item.name} onPress={() => onSelectProject(item.key)} hitSlop={{ top: 6, bottom: 6 }}
-          style={state => ({ maxWidth: 140, opacity: state.pressed ? 0.75 : 1 })}>
-          {(state) => <Text numberOfLines={1} style={{ color: item.count > 0 ? runningName : colors.foreground, fontSize: fontSize.small, fontWeight: "500", textDecorationLine: (state as { hovered?: boolean }).hovered ? "underline" : "none" }}>{item.name}</Text>}
-        </Pressable>
-        {metric(item, "running", item.count, run, "info", <StatusGlyph theme={theme} phase="running" size={12} />, t("coreDashboard.running"))}
-        {metric(item, "attention", item.attention, warn, "warning", <Icon name="Megaphone" size={12} color={warn} />, t("coreDashboard.needsAttention"))}
-      </View>)}
+      contentContainerStyle={{ flexDirection: "row", alignItems: "center", gap: space.xs, paddingHorizontal: space.md, paddingVertical: space.sm }}>
+      {projects.flatMap((item, index) => [
+        index > 0 ? <View key={`sep-${item.key}`} accessibilityElementsHidden importantForAccessibility="no" style={{ width: hairline, height: 14, backgroundColor: colors.border }} /> : null,
+        <View key={item.key} style={{ flexDirection: "row", alignItems: "center", gap: space.xs + 1, minHeight: control.sm }}>
+          <Pressable accessibilityRole="link" accessibilityLabel={item.name} onPress={() => onSelectProject(item.key)} hitSlop={{ top: 6, bottom: 6 }}
+            style={state => ({ maxWidth: 140, opacity: state.pressed ? 0.75 : 1 })}>
+            {(state) => <Text numberOfLines={1} style={{ color: item.count > 0 ? runningName : colors.foreground, fontSize: fontSize.small, fontWeight: "500", textDecorationLine: (state as { hovered?: boolean }).hovered ? "underline" : "none" }}>{item.name}</Text>}
+          </Pressable>
+          {metric(item, "running", item.count, run, <StatusGlyph theme={theme} phase="running" size={12} />, t("coreDashboard.running"))}
+          {metric(item, "attention", item.attention, warn, <Icon name="Megaphone" size={12} color={warn} />, t("coreDashboard.needsAttention"))}
+        </View>,
+      ])}
     </ScrollView> : null}
     {project && open ? <BranchCard theme={theme} project={project} anchor={open} selectedBranch={selectedBranch} onSelectBranch={onSelectBranch} onClose={() => setOpen(null)} /> : null}
   </View>;

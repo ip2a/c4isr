@@ -2,8 +2,8 @@ import { joinList } from "../shared/i18n";
 import { currentLanguage } from "../shared/i18n";
 import { HABITS_DEFAULTS, habitsSettings } from "../shared/habits";
 import { t } from "../shared/text";
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Fragment, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
+import { Text, View } from "react-native";
 import { usePaseo, useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { FlatList, Icon, ScrollView, copyText, useToast } from "@getpaseo/plugin/client/react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -18,7 +18,7 @@ import { getSessionEvidence } from "../shared/history";
 import { getAgentResult, mergeAgentResult, type AgentResultState } from "../shared/results";
 import { markCompletionRead, markCompletionUnread, type ReadReceipt } from "../shared/read-state";
 import { stopAgentRpc } from "../shared/stop";
-import { ActionMenu, Banner, BottomBar, Button, EmptyState, IconButton, MetaLine, Row, SectionHeader, Skeleton, Tabs, Toolbar, compactNumber, fontSize, formatDuration, hairline, relativeTime, space, type ButtonVariant, type MenuAction } from "./kit";
+import { ActionMenu, Badge, Banner, BottomBar, Button, Divider, EmptyState, IconButton, MetaLine, Row, SectionHeader, Skeleton, Tabs, Toolbar, compactNumber, fontSize, formatDuration, hairline, relativeTime, space, toneColor, type ButtonVariant, type MenuAction } from "./kit";
 import { IdentityLine, InfoButton, KeyValue, PaneLabel, StatRow, checkoutName, providerLine, stateName, statusNames, useClock } from "./ui";
 import { EventGlyph, PhaseLine, StatusGlyph, hueColor, phaseOf } from "./status";
 import { CodeBlock, TimelineContent } from "./timeline-view";
@@ -71,15 +71,19 @@ interface AgentDetailProps { hostId: string; agent: AgentRecord;
   /** 键盘操作面板开合：看板把它并进 selectionRef.open，面板开着时 ↑↓/Enter 归面板。 */
   onActionsMenuOpenChange?: (open: boolean) => void }
 // Each tab has its own colour, so the section you are in reads at a glance.
-const tabs = [{ value: "result", get label() { return t("coreAgentDetail.result"); }, icon: "FileCheck", tone: "green" }, { value: "digest", get label() { return t("coreAgentDetail.recap"); }, icon: "ChartGantt", tone: "fuchsia" }, { value: "timeline", get label() { return t("coreAgentDetail.timeline"); }, icon: "ListTree", tone: "blue" }, { value: "children", get label() { return t("coreAgentDetail.subtasks"); }, icon: "Workflow", tone: "violet" },
+const tabs = [
+  { value: "status", get label() { return t("coreAgentDetail.status"); }, icon: "Activity", tone: "teal" },
+  { value: "result", get label() { return t("coreAgentDetail.result"); }, icon: "FileCheck", tone: "green" }, { value: "digest", get label() { return t("coreAgentDetail.recap"); }, icon: "ChartGantt", tone: "fuchsia" }, { value: "timeline", get label() { return t("coreAgentDetail.timeline"); }, icon: "ListTree", tone: "blue" }, { value: "children", get label() { return t("coreAgentDetail.subtasks"); }, icon: "Workflow", tone: "violet" },
   { value: "lineage", get label() { return t("coreAgentDetail.lineageTab"); }, icon: "FlameKindling", tone: "cyan" },
   { value: "terminal", get label() { return t("coreAgentDetail.terminalTab"); }, icon: "SquareTerminal", tone: "amber" },
-  { value: "diagnostics", get label() { return t("coreAgentDetail.diagnostics"); }, icon: "Stethoscope", tone: "orange" }, { value: "insights", get label() { return t("coreAgentDetail.analysis"); }, icon: "Sparkles", tone: "pink" }] as const;
+  { value: "diagnostics", get label() { return t("coreAgentDetail.diagnostics"); }, icon: "Stethoscope", tone: "orange" }, { value: "insights", get label() { return t("coreAgentDetail.analysis"); }, icon: "Sparkles", tone: "pink" },
+] as const;
 type DetailTab = typeof tabs[number]["value"];
 type Action = { key: string; label: string; icon: string; onPress: () => void; busy?: boolean; disabled?: boolean };
 /** 看板键盘流调进来的 imperative 接口：在详情上打开纯操作面板（= 右键菜单同款 actions）。 */
 export type AgentDetailHandle = { openActionsMenu(): void };
 const localTime = (value: string | null) => value ? new Date(value).toLocaleString(currentLanguage(), { hour12: false }) : t("coreAgentDetail.notReported");
+const evidenceOutcome = { passed: { get label() { return t("secondaryResultView.passed"); }, tone: "success" as const, icon: "CircleCheck" }, failed: { get label() { return t("secondaryResultView.failed"); }, tone: "danger" as const, icon: "CircleX" }, unknown: { get label() { return t("secondaryResultView.unconfirmed"); }, tone: "neutral" as const, icon: "CircleHelp" } };
 
 export function AgentDetail({ hostId, agent, agents, theme, compact, navigation, onSelectAgent, onClose, telemetry, onReadNext, onSnooze, queue, initialEvidenceRef, onOpenSchedules, onReplied, heartbeats, extraActions = [], ref, onActionsMenuOpenChange }: AgentDetailProps) {
   const { colors } = theme;
@@ -88,10 +92,7 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
   const [tab, setTab] = useState<DetailTab>(initialEvidenceRef ? "timeline" : "result"), [focusRef, setFocusRef] = useState<string | null>(initialEvidenceRef ?? null), [menuOpen, setMenuOpen] = useState(false);
   // 更改标题: the menu entry and the shared sheet (the daemon shells out to the host CLI).
   const rename = useRenameAgent();
-  // Session meta (phase / title / identity / usage line) starts folded — the list card already shows it; open to inspect.
-  const [headerOpen, setHeaderOpen] = useState(false);
   useEffect(() => { if (initialEvidenceRef) { setFocusRef(initialEvidenceRef); setTab("timeline"); } }, [initialEvidenceRef]);
-  useEffect(() => { setHeaderOpen(false); }, [agent.id]);
   const paseo = usePaseo(), stopTurn = useRpc(stopAgentRpc), memory = useMemo(() => readingMemory(paseo, `detail:${agent.id}`), [paseo, agent.id]);
   // A closed Agent (not loaded) is read once, not polled: each read loads it again, and Paseo 0.14 closes an idle Agent
   // after an hour, so a poll would keep loading and releasing it (a provider process each time for ACP and Codex).
@@ -118,8 +119,8 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
   // Nothing recorded (the schedule file is gone): read the session as for any other archived Agent.
   const recorded = useScheduleRun(recordedFirst && tab === "result" ? scheduleRunId : null, false);
   const waitForTap = recordedFirst && !fullResult && !(recorded.isSuccess && !recorded.data.output);
-  // Result body needs the reply on the 结果 tab; session-info also reads 最初输入 when that fold is open.
-  const result = useQuery({ queryKey: resultKey, queryFn: async () => { const previous = queryCache.getQueryData<AgentResultState>(resultKey); return mergeAgentResult(previous, await getResult({ agentId: agent.id, expectedLastUserMessageAt: agent.lastUserMessageAt, expectedAttentionTimestamp: agent.attentionTimestamp ?? null, ...(previous?.revision ? { revision: previous.revision } : {}) })); }, enabled: (tab === "result" || headerOpen) && foreground && !waitForTap, staleTime: 2000,
+  // Result body needs the reply on the 结果 tab; 状态 also reads 最初输入 / tool metrics.
+  const result = useQuery({ queryKey: resultKey, queryFn: async () => { const previous = queryCache.getQueryData<AgentResultState>(resultKey); return mergeAgentResult(previous, await getResult({ agentId: agent.id, expectedLastUserMessageAt: agent.lastUserMessageAt, expectedAttentionTimestamp: agent.attentionTimestamp ?? null, ...(previous?.revision ? { revision: previous.revision } : {}) })); }, enabled: (tab === "result" || tab === "status") && foreground && !waitForTap, staleTime: 2000,
     // A schedule Agent whose session failed to read shows its recorded reply instead; it retries only when asked.
     // A running turn's reply grows slowly and the directory already says when the turn ends (the key changes then): 15 s is enough (opus-F8).
     refetchInterval: query => !foreground || tab !== "result" || closed || (scheduleRunId && query.state.status === "error") ? false : ownTurnRunning(agent) ? 15000 : 30000, retry: 1 });
@@ -299,48 +300,56 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
     { key: "copy-id", label: t("coreAgentDetail.copyAgentId"), icon: "Copy", onPress: () => { void copyText(agent.id).then(() => toast.show(t("coreAgentDetail.agentIdCopied"))).catch(() => toast.error(t("coreAgentDetail.couldNotCopy"))); } },
     ...extraActions,
   ].filter((action, index, all) => all.findIndex(item => item.key === action.key) === index); // 按 key 去重：compact 补位项与 workflow.menu() 的同标签项不再两行。
-  const headerToggle = <Pressable accessibilityRole="button" accessibilityLabel={headerOpen ? t("coreAgentDetail.hideSessionInfo") : t("coreAgentDetail.showSessionInfo")} accessibilityState={{ expanded: headerOpen }} onPress={() => setHeaderOpen(open => !open)} hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
-    style={{ flexDirection: "row", alignItems: "center", gap: space.xs, flexShrink: 0, height: 28 }}>
-    <Icon name={headerOpen ? "ChevronUp" : "ChevronDown"} size={14} color={colors.foregroundMuted} />
-    <Text style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, fontWeight: "500", lineHeight: 18 }}>{headerOpen ? t("coreAgentDetail.hideSessionInfo") : t("coreAgentDetail.showSessionInfo")}</Text>
-  </Pressable>;
-  // Left stack (title → actions) vs right cluster (fold + close). Folded: center the cluster to the stack so it doesn't float above the buttons.
+  // Title + actions stay above the tabs; phase / identity / usage / 最初输入 live in the 状态 tab.
   const header = <View style={{ gap: space.sm, paddingTop: compact ? space.lg : 0 }}>
-    <View style={{ flexDirection: "row", alignItems: headerOpen ? "flex-start" : "center", gap: space.sm }}>
-      <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, gap: space.sm }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, minHeight: 28 }}>
-          <Text selectable numberOfLines={1} style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, color: colors.foreground, fontSize: fontSize.heading, fontWeight: "600", lineHeight: 28 }}>{agent.title}</Text>
-          {!agent.archivedAt ? <CacheChip theme={theme} agentId={agent.id} /> : null}
-        </View>
-        {headerOpen ? <>
-          <PhaseLine theme={theme} agent={displayedAgent} />
-          <IdentityLine theme={theme} agent={agent} compact={compact} />
-          <LiveMeta theme={theme} agent={agent} totalRunMs={observed?.totalRunMs} tools={result.data?.metrics.tools} />
-          <PinnedInput theme={theme} embedded message={result.data?.firstInput ?? null} confirmed={result.data?.coverage.firstInputConfirmed === true} loading={result.isPending && !result.data} />
-        </> : null}
-        {!compact && ordered.length ? <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm }}>
-          {ordered.map((action, index) => <Button key={action.key} theme={theme} label={action.label} icon={action.icon} variant={variantOf(action, index)} busy={action.busy} disabled={action.disabled} onPress={action.onPress} />)}
-          <IconButton theme={theme} icon="Ellipsis" label={t("coreAgentDetail.moreActions")} onPress={() => setMenuOpen(true)} />
-          {queue ? <MetaLine theme={theme} parts={[t("coreAgentDetail.unread", { value1: queue.index, value2: queue.total })]} /> : null}
-        </View> : null}
-        {!compact && !ordered.length ? <View style={{ alignItems: "flex-start" }}><IconButton theme={theme} icon="Ellipsis" label={t("coreAgentDetail.moreActions")} onPress={() => setMenuOpen(true)} /></View> : null}
-        {workflow.tags.length ? <WorkflowTagChips theme={theme} tags={workflow.tags} onPress={workflow.openTags} /> : null}
-      </View>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, flexShrink: 0 }}>
-        {headerToggle}
+    <View style={{ gap: space.sm }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, minHeight: 28 }}>
+        <Text selectable numberOfLines={1} style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, color: colors.foreground, fontSize: fontSize.heading, fontWeight: "600", lineHeight: 28 }}>{agent.title}</Text>
+        {!agent.archivedAt ? <CacheChip theme={theme} agentId={agent.id} /> : null}
         {!compact && onClose ? <IconButton theme={theme} icon="X" label={t("coreAgentDetail.closeDetails")} size="sm" onPress={onClose} /> : null}
       </View>
+      {!compact && ordered.length ? <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm }}>
+        {ordered.map((action, index) => <Button key={action.key} theme={theme} label={action.label} icon={action.icon} variant={variantOf(action, index)} busy={action.busy} disabled={action.disabled} onPress={action.onPress} />)}
+        <IconButton theme={theme} icon="Ellipsis" label={t("coreAgentDetail.moreActions")} onPress={() => setMenuOpen(true)} />
+        {queue ? <MetaLine theme={theme} parts={[t("coreAgentDetail.unread", { value1: queue.index, value2: queue.total })]} /> : null}
+      </View> : null}
+      {!compact && !ordered.length ? <View style={{ alignItems: "flex-start" }}><IconButton theme={theme} icon="Ellipsis" label={t("coreAgentDetail.moreActions")} onPress={() => setMenuOpen(true)} /></View> : null}
+      {workflow.tags.length ? <WorkflowTagChips theme={theme} tags={workflow.tags} onPress={workflow.openTags} /> : null}
     </View>
-    {recap ? <RecapCard theme={theme} look={recap} /> : null}
     {agent.background && agent.status === "running" && !agent.activeTurnStartedAt ? <Banner theme={theme} tone="info" icon="Workflow"
       message={t("coreAgentDetail.thisTurnHasEndedSubtasksAreStill", { value1: agent.background.running, value2: agent.background.labels.length ? t("coreAgentDetail.message", { value1: joinList(agent.background.labels) }) : "" })}
       action={{ label: t("coreAgentDetail.viewSubtasks"), onPress: () => setTab("children") }} /> : null}
     {restoring.restoring ? <Banner theme={theme} tone="info" icon="History" message={restoring.progress ?? t("coreAgentDetail.restoringSession")} /> : null}
   </View>;
-  // Six sections: phones drop the icons and let the row scroll sideways instead of clipping the last tab.
+  // Phones drop the icons and let the row scroll sideways instead of clipping the last tab.
   const tabBar = compact ? <ScrollView horizontal showsHorizontalScrollIndicator={false}><Tabs theme={theme} value={tab} onChange={setTab} options={tabs.map(({ icon: _icon, ...option }) => option)} /></ScrollView>
     : <Tabs theme={theme} value={tab} onChange={setTab} options={tabs} />;
   const scrolled = compact ? <View style={{ gap: space.md }}>{header}{tabBar}</View> : undefined;
+  const testEvidence = result.data?.testEvidence ?? [];
+  const artifacts = result.data?.artifacts ?? [];
+  const statusSections = [
+    <View key="meta" style={{ gap: space.sm }}>
+      <PhaseLine theme={theme} agent={displayedAgent} />
+      <IdentityLine theme={theme} agent={agent} compact={compact} />
+      <LiveMeta theme={theme} agent={agent} totalRunMs={observed?.totalRunMs} tools={result.data?.metrics.tools} />
+      <PinnedInput theme={theme} embedded message={result.data?.firstInput ?? null} confirmed={result.data?.coverage.firstInputConfirmed === true} loading={result.isPending && !result.data} />
+    </View>,
+    testEvidence.length ? <View key="evidence">
+      <PaneLabel theme={theme} icon="ShieldCheck" tone="success">{t("secondaryResultView.verificationEvidence")}</PaneLabel>
+      <View style={{ marginHorizontal: -space.md }}>{testEvidence.map((item, index) => {
+        const badge = evidenceOutcome[item.outcome];
+        return <Row key={`${item.ref}:${index}`} theme={theme} title={item.command} titleLines={2} onPress={() => openEvidence(item.ref)} accessibilityLabel={t("secondaryResultView.viewVerification", { value1: item.command })}
+          leading={<Icon name={badge.icon} size={16} color={toneColor(theme, badge.tone)} />} trailing={<Badge theme={theme} label={badge.label} tone={badge.tone} />}
+          subtitle={<MetaLine theme={theme} numberOfLines={2} parts={[item.text.split("\n").find(line => line.trim())?.slice(0, 240)]} />} />;
+      })}</View>
+    </View> : null,
+    artifacts.length ? <View key="artifacts">
+      <PaneLabel theme={theme} icon="FileCode" tone="violet">{t("secondaryResultView.filesAndArtifacts")}</PaneLabel>
+      <View style={{ marginHorizontal: -space.md }}>{artifacts.map((item, index) => <Row key={`${item.ref}:${index}`} theme={theme} title={item.path} titleLines={2} onPress={() => openEvidence(item.ref)} accessibilityLabel={t("secondaryResultView.viewArtifact", { value1: item.path })}
+        leading={<Icon name={item.kind === "url" ? "Link" : "FileCode"} size={16} color={toneColor(theme, item.kind === "url" ? "cyan" : "violet", "mark")} />} trailing={<Icon name="ChevronRight" size={14} color={colors.foregroundMuted} />} />)}</View>
+    </View> : null,
+  ].filter(Boolean);
+  const statusBody = <View style={{ gap: space.lg }}>{statusSections.map((section, index) => <Fragment key={index}>{index > 0 ? <Divider theme={theme} /> : null}{section}</Fragment>)}</View>;
   const scheduleCard = scheduleRunId && scheduleId ? <ScheduleRunCard theme={theme} runId={scheduleRunId} scheduleId={scheduleId} running={agent.status === "running"}
     onOpenAll={onOpenSchedules ? () => onOpenSchedules({ scheduleId, runId: scheduleRunId }) : undefined} /> : null;
   // Why the turn stopped (limit / empty / unfinished) and the heartbeats that will wake the Agent, above its reply.
@@ -359,10 +368,17 @@ export function AgentDetail({ hostId, agent, agents, theme, compact, navigation,
   </View> : null;
   // 原地打转 / 可能卡住 of the running turn (2.18) leads: it is what needs a look right now.
   const issueCard = agent.issue && agent.status === "running" ? <IssueCard theme={theme} agent={agent} hostId={hostId} onOpenConversation={navigation ? openConversation : undefined} /> : null;
-  const lead = issueCard || scheduleCard || stopCard || heartbeatCard || scheduledCard ? <View style={{ gap: space.md }}>{issueCard}{stopCard}{scheduledCard}{scheduleCard}{heartbeatCard}</View> : null;
+  const alertCards = [issueCard, stopCard, scheduledCard, scheduleCard, heartbeatCard].filter(Boolean);
+  const alerts = alertCards.length ? <View style={{ gap: space.lg }}>{alertCards.map((card, index) => <Fragment key={index}>{index > 0 ? <Divider theme={theme} /> : null}{card}</Fragment>)}</View> : null;
+  // 每轮小结 sits in 结果, above the latest reply (and any schedule / stop / heartbeat cards).
+  const lead = recap || alerts ? <View style={{ gap: space.lg }}>{recap ? <RecapCard theme={theme} look={recap} /> : null}{recap && alerts ? <Divider theme={theme} /> : null}{alerts}</View> : null;
   // A schedule Agent whose session cannot be read (an ACP session cannot be resumed, the log is gone) still has the reply its run recorded.
   const recordedFallback = !!scheduleRunId && !recordedFirst && !!result.error && !result.data;
-  const body = tab === "result" ? waitForTap ? <RecordedRunResult theme={theme} runId={scheduleRunId!} header={scrolled} lead={lead} inset={inset} onLoadFull={() => setFullResult(true)} />
+  const body = tab === "status" ? <ScrollView testID="detail-scroller" contentOffset={{ x: 0, y: memory.scroll }} onScroll={event => { memory.scroll = event.nativeEvent.contentOffset.y; }} scrollEventThrottle={100} contentContainerStyle={{ paddingHorizontal: inset, paddingBottom: space.xxl, gap: space.lg }}>
+      {scrolled}
+      <View style={{ paddingTop: compact ? 0 : space.lg }}>{statusBody}</View>
+    </ScrollView>
+    : tab === "result" ? waitForTap ? <RecordedRunResult theme={theme} runId={scheduleRunId!} header={scrolled} lead={lead} inset={inset} onLoadFull={() => setFullResult(true)} />
     : recordedFallback ? <RecordedRunResult theme={theme} runId={scheduleRunId!} header={scrolled} lead={lead} inset={inset} loadLabel={t("coreAgentDetail.retryLoadingSession")} loadHint={null} loading={result.isFetching}
       notice={t("coreAgentDetail.couldNotLoadSessionTheReplyRecorded", { value1: describeRunError(result.error?.message)?.summary ?? t("coreAgentDetail.tryAgainLater") })} onLoadFull={() => void result.refetch()} />
     : <ResultView theme={theme} agent={agent} data={result.data} loading={result.isPending} error={result.error ? knownRunError(result.error.message) ?? result.error.message : undefined} header={scrolled} lead={lead} inset={inset} pending={pending} permissions={permissions} suggestion={recap?.state === "fresh" ? recap.reply : null} onResolvePermissions={navigation ? openConversation : undefined} onPermissionsChanged={() => void pendingDetails.refetch()} onReplied={() => { void result.refetch(); onReplied?.(); }} compact={compact} onOpenEvidence={openEvidence} onRefresh={() => void result.refetch()} />

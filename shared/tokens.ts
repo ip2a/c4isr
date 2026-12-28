@@ -26,6 +26,13 @@ import { STATS_RANGES, statsProjectSchema, statsTimeZoneSchema } from "./stats";
  *   usage, and compaction / branch summaries; deduplicated by response id (a `/fork` or `/clone` copies messages).
  * - Kimi Code: `$KIMI_CODE_HOME/sessions/<cwd>/<session>/agents/<agent>/wire.jsonl` (default `~/.kimi-code`).
  * - ZCode: `$ZCODE_HOME/cli/db/db.sqlite`, read-only completed steps including WAL (default `~/.zcode`).
+ * - Antigravity CLI: `~/.gemini/antigravity-cli/brain/<conversation-id>/.system_generated/logs/transcript.jsonl`,
+ *   with read-only workspace and parent-conversation metadata from `~/.gemini/antigravity-cli/conversation_summaries.db`.
+ * - Command Code: `~/.commandcode/projects/<cwd slug>/<session>.jsonl` (also `$COMMANDCODE_HOME/projects`, an observatory setting
+ *   the CLI itself does not read), Pi's transcript shape: one call per assistant message carrying `usage`, ended at its
+ *   `meta.createdAt` (lines are written when a step's tools have run); deduplicated by entry id and timestamp, which a fork or
+ *   clone keeps when it copies entries. The sidecars beside a log (`<session>.checkpoints.jsonl`, `<session>.prompts.jsonl`) are
+ *   not read.
  * The directories are the standard ones plus any a custom provider sets in its config or launcher (server/tokens/roots).
  * Everything on the host is counted (not only Paseo-started sessions); sessions are matched to Paseo agents through
  * `persistence.sessionId`. Only counters, model names, working directories and session ids are retained — never
@@ -33,8 +40,8 @@ import { STATS_RANGES, statsProjectSchema, statsTimeZoneSchema } from "./stats";
  *
  * Normalisation: `input` is fresh input only (neither written to nor read from the prompt cache); `cacheWrite` and
  * `cacheRead` are the cached parts, so input + cacheWrite + cacheRead is everything the model read and
- * input + cacheWrite + cacheRead + output is the total. Codex and Grok report cached tokens inside their input count;
- * they are split out. `reasoning` is the part of `output` the provider reports as reasoning.
+ * input + cacheWrite + cacheRead + output is the total. Codex, Grok and Command Code report cached tokens inside their input
+ * count; they are split out. `reasoning` is the part of `output` the provider reports as reasoning.
  *
  * Days and hours (2.14) are the device's, as on the statistics pages (shared/stats): its IANA `timeZone` when the server
  * knows that zone, each UTC hour converted with its own offset (exact across daylight-saving changes), else the fixed
@@ -46,19 +53,19 @@ const iso = z.iso.datetime();
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const rate = z.number().nonnegative().finite();
 
-export const TOKEN_SOURCES = ["claude", "codex", "grok", "pi", "omp", "opencode", "codebuddy", "qoder", "gemini", "qwen", "cline", "roo", "kilo", "hermes", "mimo", "dsh", "kimi", "zcode"] as const;
+export const TOKEN_SOURCES = ["claude", "codex", "grok", "pi", "omp", "opencode", "codebuddy", "qoder", "gemini", "qwen", "cline", "roo", "kilo", "hermes", "mimo", "dsh", "kimi", "zcode", "antigravity", "commandcode", "droid"] as const;
 export type TokenSource = typeof TOKEN_SOURCES[number];
-export const tokenSourceNames: Record<TokenSource, string> = { claude: "Claude Code", codex: "Codex", grok: "Grok CLI", pi: "Pi", omp: "oh-my-pi", opencode: "OpenCode", codebuddy: "CodeBuddy", qoder: "Qoder", gemini: "Gemini CLI", qwen: "Qwen Code", cline: "Cline", roo: "Roo Code", kilo: "Kilo Code", hermes: "Hermes", mimo: "MiMoCode", dsh: "DeepSeek Harness", kimi: "Kimi Code", zcode: "ZCode" };
+export const tokenSourceNames: Record<TokenSource, string> = { claude: "Claude Code", codex: "Codex", grok: "Grok CLI", pi: "Pi", omp: "oh-my-pi", opencode: "OpenCode", codebuddy: "CodeBuddy", qoder: "Qoder", gemini: "Gemini CLI", qwen: "Qwen Code", cline: "Cline", roo: "Roo Code", kilo: "Kilo Code", hermes: "Hermes", mimo: "MiMoCode", dsh: "DeepSeek Harness", kimi: "Kimi Code", zcode: "ZCode", antigravity: "Antigravity", commandcode: "Command Code", droid: "Factory Droid" };
 /** Provider breakdown row of the sessions no Paseo agent matches (run in a terminal, or the agent was deleted). */
 export const TOKEN_UNMATCHED = "__unmatched__";
 /** Sources whose records are written once when the work ends, with no response time: they count in totals but stay out
  * of the live speed and the fastest list. Every source must appear, so adding one forces the decision. */
-export const WHOLE_TURN_SOURCES: Readonly<Record<TokenSource, boolean>> = { claude: false, codex: false, grok: true, pi: false, omp: false, opencode: false, codebuddy: true, qoder: false, gemini: true, qwen: false, cline: true, roo: true, kilo: true, hermes: true, mimo: false, dsh: true, kimi: false, zcode: false };
+export const WHOLE_TURN_SOURCES: Readonly<Record<TokenSource, boolean>> = { claude: false, codex: false, grok: true, pi: false, omp: false, opencode: false, codebuddy: true, qoder: false, gemini: true, qwen: false, cline: true, roo: true, kilo: true, hermes: true, mimo: false, dsh: true, kimi: false, zcode: false, antigravity: true, commandcode: false, droid: true };
 /** Log roots watched at once: the standard ones plus custom providers' config directories (server/tokens/roots). With
- * eighteen sources the defaults can reach 50 (platform host directories included), and the cap must stay above that (a
+ * twenty-one sources the defaults can reach 55 (platform host directories included), and the cap must stay above that (a
  * reader capped lower quarantines such a ledger and imports its logs again; a Provider whose discovered roots do not
  * fit is skipped without a notice). */
-export const MAX_TOKEN_ROOTS = 64;
+export const MAX_TOKEN_ROOTS = 65;
 /** Codex's folder of archived sessions (a rollout moves there when its session is archived); shown apart in the coverage line. */
 export const isArchivedLogRoot = (path: string): boolean => /[\\/]archived_sessions[\\/]?$/.test(path);
 
@@ -87,6 +94,26 @@ export const tokenRowSchema = tokenCountsSchema.extend({
   lastAt: iso.nullable(),
 });
 export type TokenRow = z.infer<typeof tokenRowSchema>;
+
+/**
+ * One model inside a "Provider 用量" row (2.22). Flat by design: a provider's models are one level and never nest
+ * further, so clients can render them without a recursive schema. Counts are the provider's share over the range.
+ */
+export const tokenProviderModelSchema = z.object({
+  key: z.string().min(1).max(1024),
+  label: z.string().max(240),
+  /** Vendor of the model (see `vendorOf` in ./stats); null for the merged 其他 row. */
+  vendor: z.string().max(40).nullable(),
+  calls: count, input: count, cacheWrite: count, cacheRead: count, output: count,
+  lastAt: iso.nullable(),
+});
+export type TokenProviderModel = z.infer<typeof tokenProviderModelSchema>;
+/**
+ * A "Provider 用量" row: the token row plus its models (8 named, then one merged 其他 row at most; fewer when the payload
+ * budget trims them). A row without `models` (a snapshot from before 2.22) reads as one without a breakdown.
+ */
+export const tokenProviderRowSchema = tokenRowSchema.extend({ models: z.array(tokenProviderModelSchema).max(9).default(() => []) });
+export type TokenProviderRow = z.infer<typeof tokenProviderRowSchema>;
 
 /** A provider session (one log file plus its subagent logs), matched to a Paseo agent when possible. */
 export const tokenSessionSchema = tokenCountsSchema.extend({
@@ -118,8 +145,8 @@ export const tokenSnapshotSchema = z.object({
   /** The equally long period right before `from`. */
   previous: tokenCountsSchema,
   allTime: tokenCountsSchema,
-  /** One row per local day, oldest first, `from`…`to` inclusive (up to 400 rows for `all`). */
-  daily: z.array(tokenDaySchema).max(400),
+  /** One row per local day, oldest first, `from`…`to` inclusive (7 / 30 / 90 rows). */
+  daily: z.array(tokenDaySchema).max(90),
   /** Total tokens by local hour of day (0–23) within the range. */
   hours: z.array(count).length(24),
   /** Sorted by total tokens; beyond the limits one "__other__" row (label 其他). */
@@ -133,7 +160,7 @@ export const tokenSnapshotSchema = z.object({
    * provider (sessions of a provider base are rows of their own source). Absent while the agent directory
    * has not been read (everything would look unmatched).
    */
-  providers: z.array(tokenRowSchema).max(26).optional(),
+  providers: z.array(tokenProviderRowSchema).max(26).optional(),
   /** Top sessions by total tokens in the range. */
   sessions: z.array(tokenSessionSchema).max(20),
   records: z.object({
@@ -161,8 +188,9 @@ export type TokenSnapshot = z.infer<typeof tokenSnapshotSchema>;
 /**
  * Budgets of the log import (server/tokens/ingester). The defaults are far above a heavy host (about 600 logs, 4.7 GB,
  * 61,000 dedupe keys and 1,600 directory entries in October 2026), so they only stop pathological trees:
- * `files` logs tracked at once (the newest win); `bytes` their total size, i.e. what a first import may read; `index`
- * dedupe keys kept (the newest; older calls then count as copied history); `scanEntries` directory entries one scan visits.
+ * `files` logs tracked at once and `bytes` their total size, i.e. what a first import may read: the newest logs win, and past
+ * either a new log takes the place of the logs tracked longest unchanged (#57); `index` dedupe keys kept (the newest; older calls
+ * then count as copied history); `scanEntries` directory entries one scan visits.
  */
 export const TOKEN_IMPORT_LIMITS = { files: 20_000, bytes: 64 * 1024 ** 3, index: 750_000, scanEntries: 250_000 } as const;
 export type TokenImportLimits = { -readonly [Key in keyof typeof TOKEN_IMPORT_LIMITS]: number };

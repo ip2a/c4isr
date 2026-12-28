@@ -1,5 +1,6 @@
-import type { ComponentType } from "react";
-import type { PluginClientContext, PluginCommandCenterItemContribution, PluginWorkspaceCommandContext, PluginSidebarItemProps } from "@getpaseo/plugin/client";
+import { useSyncExternalStore, useEffect, type ComponentType } from "react";
+import type { PluginClientContext, PluginCommandCenterItemContribution, PluginWorkspaceCommandContext, PluginSidebarItemProps, PluginButtonRegistration } from "@getpaseo/plugin/client";
+import { useWorkspaces } from "@getpaseo/plugin/client";
 import { lazySurfaces } from "./client/lazy-chunk";
 import { createClientI18n } from "./client/i18n-client";
 import { boot as bootEn } from "./shared/locales/en.json";
@@ -9,6 +10,7 @@ import { getClientChunk } from "./shared/ui-chunk";
 import { UI_CHUNK } from "./shared/generated/ui-chunk-manifest";
 import { ObservatorySidebarItem, ScheduleSidebarItem } from "./client/sidebar";
 import { createAttentionStores } from "./client/use-attention";
+import { createTabTitleStore } from "./client/tab-title";
 import { createChime } from "./client/chime";
 
 // The manifest requires Paseo 0.11.1, whose screen and sidebar APIs are always present.
@@ -19,7 +21,21 @@ export default function contribute(client: PluginClientContext) {
   // One set of attention stores per registration, shared by resident badges and lazy views; 提示音 listens to their reads.
   const chime = createChime(source => typeof client.playAudio === "function" ? client.playAudio(source) : Promise.resolve());
   const attentionStores = createAttentionStores(chime.onRead);
-  const surface = (id: string): ComponentType<any> => { const Surface = lazy(id); return (props: any) => <Surface {...props} attentionStores={attentionStores} />; };
+  const tabTitle = createTabTitleStore();
+  const surface = (id: string): ComponentType<any> => { const Surface = lazy(id); return (props: any) => <Surface {...props} attentionStores={attentionStores} tabTitle={tabTitle} />; };
+  // 浏览器标签页标题: 宿主只给自己视图起名，进插件 screen 后 tab 仍是上个工作区的名字。挂上时写、卸载时还原（面板不动 tab 标题）。
+  // screen 可以经 `tabTitle` prop 报一个前缀（如筛选的项目名 → 「项目名 | 观测台」），store 一变标题就跟着重写。
+  const useTabTitle = (title: () => string) => {
+    const prefix = useSyncExternalStore(tabTitle.subscribe, tabTitle.get);
+    const text = prefix ? `${prefix} | ${title()}` : title();
+    useEffect(() => {
+      if (typeof document === "undefined" || !text) return;
+      const prev = document.title;
+      document.title = text;
+      return () => { document.title = prev; };
+    }, [text]);
+  };
+  const withTabTitle = (Inner: ComponentType<any>, title: () => string): ComponentType<any> => (props: any) => { useTabTitle(title); return <Inner {...props} />; };
   const Sidebar = (props: PluginSidebarItemProps) => <ObservatorySidebarItem {...props} stores={attentionStores} />;
   const Schedules = (props: PluginSidebarItemProps) => <ScheduleSidebarItem {...props} stores={attentionStores} />;
   // 代办 (2.21) is a tab on observatory (not a sidebar item). The todo screen stays for deep links / command center.
@@ -33,7 +49,7 @@ export default function contribute(client: PluginClientContext) {
     const registrations: Array<() => void> = [];
     screenList.forEach(([id, titleId, Item]) => {
       const title = () => t(titleId);
-      registrations.push(client.addScreen({ id, title, Component: surface(id) }));
+      registrations.push(client.addScreen({ id, title, Component: withTabTitle(surface(id), title) }));
       if (Item) registrations.push(client.addSidebarHeaderItem({ id, title: title(), Component: Item }));
     });
     panels.forEach(([id, titleId, icon, context]) => {
@@ -43,7 +59,25 @@ export default function contribute(client: PluginClientContext) {
     return registrations;
   }));
   // Registered once: re-registering the screen the user is on while choosing a language would take the page away.
-  cleanups.push(client.addSettingsScreen({ id: "language", title: t("boot.settingsTitle"), icon: "Languages", Component: surface("language") }));
+  cleanups.push(client.addSettingsScreen({ id: "language", title: t("boot.settingsTitle"), icon: "Languages", Component: withTabTitle(surface("language"), () => t("boot.settingsTitle")) }));
+  // 顶栏常驻入口（侧栏收起/快捷键失灵时的回看板路径）: 0.17.3 的 addHeaderButton 按 workspace 注册，client 侧
+  // 又没有挂载即得的全局工作区列表，于是用一个隐形 composer item 当同步器——它在你打开任一会话输入框时必然
+  // 挂载（恰是最需要顶栏入口的时刻），挂载期间给本 host 每个工作区注册一次「观测台」按钮。只增不删，宿主在
+  // 插件停止时统一回收。
+  const headerButtons = new Map<string, PluginButtonRegistration>();
+  const HeaderButtonSync = () => {
+    const workspaces = useWorkspaces();
+    const key = workspaces.map(ref => ref.id).join("|");
+    useEffect(() => {
+      for (const ref of workspaces) {
+        if (headerButtons.has(ref.id)) continue;
+        headerButtons.set(ref.id, client.addHeaderButton({ id: "observatory", workspaceId: ref.id, button: { title: t("boot.screenTitle"), icon: "Ship", label: t("boot.screenTitle"), behavior: { kind: "action", onPress: () => client.openScreen({ screenId: "observatory" }) } } }));
+      }
+    }, [key]);
+    return null;
+  };
+  cleanups.push(client.addComposerItem({ id: "header-button-sync", Component: HeaderButtonSync }));
+  cleanups.push(() => { for (const registration of headerButtons.values()) registration.remove(); headerButtons.clear(); });
   cleanups.push(i18n.localized(() => {
     const commands: Array<() => void> = [];
     const screens = [["open-observatory", "boot.open", "Ship", "observatory"], ["open-attention", "boot.openAttention", "BellRing", "observatory"], ["open-schedule-runs", "boot.openSchedules", "CalendarClock", "schedule-runs"], ["open-archives", "boot.openArchives", "Archive", "observatory"], ["open-todos", "boot.openTodos", "Inbox", "observatory"]] as const;

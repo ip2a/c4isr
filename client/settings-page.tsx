@@ -14,9 +14,11 @@ import { TitleSettingsSection } from "./title-settings";
 import { OpenShortcutSection } from "./shortcut-settings";
 import { HomeWidgetsSection } from "./home-widgets";
 import { HeroChipsSection } from "./hero-chips";
+import { DisplaySettingsSection } from "./display-settings";
 import { alertSettings } from "../shared/alerts";
 import { habitsSettings } from "../shared/habits";
 import { languageSettings } from "../shared/i18n-settings";
+import { displaySettings } from "../shared/display-settings";
 import { recapSettings } from "../shared/recap";
 import { TITLE_GENERATION_SETTINGS } from "../shared/title-generation";
 import { setDeviceMuted } from "./chime-device";
@@ -60,7 +62,7 @@ export function SettingsPage({ theme, childCompletions, backgroundWorkspaces, re
     {row(<HabitPreferencesSection theme={theme} />, <ChimeAlertsSection theme={theme} />)}
     {row(<TagManagerSection theme={theme} />, <SidebarLabelsSection theme={theme} />)}
     {row(<OpenShortcutSection theme={theme} />, <HomeWidgetsSection theme={theme} />)}
-    <HeroChipsSection theme={theme} />
+    {row(<DisplaySettingsSection theme={theme} />, <HeroChipsSection theme={theme} />)}
     <ResetAllSection theme={theme} />
   </ScrollView>;
 }
@@ -72,7 +74,7 @@ export function SettingsPage({ theme, childCompletions, backgroundWorkspaces, re
  */
 function ResetAllSection({ theme }: { theme: PluginTheme }) {
   useI18n();
-  const stores = [useSettings(habitsSettings), useSettings(alertSettings), useSettings(TITLE_GENERATION_SETTINGS), useSettings(recapSettings), useSettings(languageSettings)];
+  const stores = [useSettings(habitsSettings), useSettings(alertSettings), useSettings(TITLE_GENERATION_SETTINGS), useSettings(recapSettings), useSettings(languageSettings), useSettings(displaySettings)];
   const [busy, setBusy] = useState(false);
   const resetAll = () => {
     const ask = (globalThis as { confirm?: (message: string) => boolean }).confirm;

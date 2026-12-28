@@ -23,6 +23,8 @@ import { registerStop } from "./server/stop";
 import { StatsStore } from "./server/stats-store";
 import { StatsDirectory } from "./server/stats-directory";
 import { registerTokens } from "./server/tokens";
+import { createTurnUsageLedger, droidTurnUsage, isDroidTurn } from "./server/turn-usage";
+import { safeError } from "./server/tokens/types";
 import { registerLineage } from "./server/fork-scan";
 import { registerDigest } from "./server/digest";
 import { getStats } from "./shared/stats";
@@ -111,6 +113,8 @@ export default function contribute(host: PluginServerContext) {
   const background = registerBackground(server, { directory, bridge });
   const stats = new StatsStore({ telemetry, agents: directory, background: background.tracker });
   const tokens = registerTokens(server, { directory, zones });
+  // Droid has no token counts in its own transcripts: every droid-native turn with usage is kept here, for the Token page.
+  const droidTurns = createTurnUsageLedger();
   // 血脉回溯: recovers the fork edges the host UI never wrote (server/fork-scan), from provider log heads + the ↗ title.
   const closeLineage = registerLineage(server, { directory, daemon: () => daemon, onFirstDaemon: notify => onFirstDaemon.push(notify), tokens });
   // 额度: the host's provider usage windows (only `providers.listUsage()`), sampled every 10 minutes with history and forecasts.
@@ -248,6 +252,16 @@ export default function contribute(host: PluginServerContext) {
     server.on("agent.closed", ({ agent }, { paseo }) => { background.tracker.markClosed(agent.id); attention.closedAgent(agent.id);
       const closedAt = Date.now();
       observeWork(paseo, agent, async () => telemetry.record({ type: "closed", agent, closedAt, ended: await closedTurnEnd(paseo, agent.id) })); }),
+    // Droid has no token counts in its own transcripts: every completed droid-native turn is kept for the Token page.
+    // The hook carries no usage: the turn's figures are the Agent's `lastUsage`, read back at once (server/turn-usage has the
+    // rules, and the races that remain).
+    server.on("agent.turn_ended", (ended, { paseo }) => {
+      if (!isDroidTurn(ended)) return;
+      void (async () => {
+        const entry = droidTurnUsage(ended, (await paseo.agents.ref(ended.agent.id).refresh())?.agent, Date.now());
+        if (entry) await droidTurns.record(entry);
+      })().catch(error => console.warn(`c4isr: droid turn usage read failed (${safeError(error)})`));
+    }),
   ];
   // The backfill boundary is established before synchronous stats observation begins.
   void stats.ready.then(() => {

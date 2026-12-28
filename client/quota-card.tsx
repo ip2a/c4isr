@@ -1,16 +1,18 @@
 import { onTextChange } from "../shared/i18n";
 import { t } from "../shared/text";
 import { useState, type ReactNode } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Platform, Pressable, Text, View, type TextStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon } from "@getpaseo/plugin/client/react-native";
-import { QUOTA_ERRORS, quotaAccountCurrent, quotaChipSummary, quotaForecastText, quotaWhen, quotaWindowReset, tightestQuota, type QuotaAccount, type QuotaSnapshot, type QuotaTone, type QuotaWindow } from "../shared/quota";
+import { QUOTA_ERRORS, quotaAccountCurrent, quotaChipSummary, quotaForecastText, quotaPercent, quotaWhen, quotaWindowReset, tightestQuota, type QuotaAccount, type QuotaSnapshot, type QuotaTone, type QuotaWindow } from "../shared/quota";
+import type { QuotaPercentMode } from "../shared/display-settings";
 import { vendorOf } from "../shared/stats";
-import { Badge, SyncStatus, aria, fontSize, hairline, hue, isDarkTheme, radius, relativeTime, space, withAlpha, type Hue } from "./kit";
+import { Badge, SyncStatus, aria, fontSize, hairline, hue, isDarkTheme, onSolid, radius, relativeTime, space, withAlpha, type Hue } from "./kit";
 import { Card } from "./charts";
 import { Breathe, Ping } from "./motion";
 import { trackFor, vendorHue } from "./stats-common";
 import { useClock } from "./ui";
+import { useQuotaPercent } from "./display-settings";
 
 export { quotaForecastText, quotaWhen };
 
@@ -31,6 +33,17 @@ const errorText: Record<typeof QUOTA_ERRORS[number], string> = {
   get failed() { return t("coreQuotaCard.couldNotReadQuota"); },
 };
 const errorBadge: Record<typeof QUOTA_ERRORS[number], string> = { get disconnected() { return t("coreQuotaCard.sessionDisconnected"); }, get timeout() { return t("coreQuotaCard.readTimedOut"); }, get unsupported() { return t("coreQuotaCard.unsupported"); }, get failed() { return t("coreQuotaCard.readFailed"); } };
+
+
+/**
+ * A hover tooltip on the web, where react-native-web drops `title`: set on the element itself, and taken off again when
+ * there is none. Phones have no hover; the accessibility label carries the same words there.
+ */
+const titleRef = (text: string | null) => Platform.OS !== "web" ? undefined : (node: unknown) => {
+  const element = node as { setAttribute?: (name: string, value: string) => void; removeAttribute?: (name: string) => void } | null;
+  if (typeof element?.setAttribute !== "function" || typeof element.removeAttribute !== "function") return;
+  if (text) element.setAttribute("title", text); else element.removeAttribute("title");
+};
 
 /** 12 分钟 · 2 小时 5 分 · 3 天 4 小时 */
 function untilText(ms: number): string {
@@ -94,10 +107,17 @@ function QuotaSpark({ theme, window, now, width, live, stale, height = 54 }: { t
   </View>;
 }
 
-/** One window. `readingAt` / `current` come from its account: a forecast says which reading it was made from (codex-F8). */
-function WindowTile({ theme, window, now, compact, readingAt, current }: { theme: PluginTheme; window: QuotaWindow; now: number; compact: boolean; readingAt: number | null; current: boolean }) {
-  const reset = quotaWindowReset(window, now), tone: QuotaTone = reset ? "neutral" : window.tone, main = toneHues[tone], dark = isDarkTheme(theme);
-  const forecast = quotaForecastText(window, now, { at: readingAt, current }), resetAt = window.resetsAt ? Date.parse(window.resetsAt) : null, alarm = window.alarm && !reset && current;
+/** The window's number: the used share as it always was, or what is left in the same size. */
+const valueStyle = (theme: PluginTheme, reset: boolean, main: Hue): TextStyle => ({ color: reset ? theme.colors.foregroundMuted : hue(theme, main, "text"),
+  fontSize: fontSize.heading, lineHeight: 24, fontWeight: "600", fontVariant: ["tabular-nums"] });
+/**
+ * One window. `readingAt` / `current` come from its account: a forecast says which reading it was made from (codex-F8).
+ * `mode` (display setting `quotaPercent`) picks the number: the used share, or what is left with both in its tooltip and
+ * accessibility label. The bar, its pace marker, the chart and the colours show the use either way.
+ */
+function WindowTile({ theme, window, now, compact, readingAt, current, mode }: { theme: PluginTheme; window: QuotaWindow; now: number; compact: boolean; readingAt: number | null; current: boolean; mode: QuotaPercentMode }) {
+  const reset = quotaWindowReset(window, now), tone: QuotaTone = reset ? "neutral" : window.tone, main = toneHues[tone], dark = isDarkTheme(theme), share = quotaPercent(window.usedPct, mode);
+  const forecast = quotaForecastText(window, now, { at: readingAt, current }, mode), resetAt = window.resetsAt ? Date.parse(window.resetsAt) : null, alarm = window.alarm && !reset && current;
   // A current forecast names its reading quietly; an older one says it in its own text.
   const source = forecast && current && readingAt !== null && !reset && forecast.kind !== "muted" ? t("coreQuotaCard.basedOnTheReadingAt", { value1: quotaWhen(readingAt, now) }) : null;
   const forecastColor = !forecast ? undefined : forecast.kind === "alarm" ? hue(theme, "red", "text") : forecast.kind === "warning" ? hue(theme, "amber", "text") : forecast.kind === "calm" ? hue(theme, main, "text") : theme.colors.foregroundMuted;
@@ -107,12 +127,15 @@ function WindowTile({ theme, window, now, compact, readingAt, current }: { theme
       backgroundColor: dark ? theme.colors.surface1 : theme.colors.surface0 }}>
     <View style={{ flexDirection: "row", alignItems: "flex-start", gap: space.md }}>
       <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, gap: 5 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+        {/* What is left takes more room than the used share: on a tile too narrow for both (320 px phones) it moves under the name. */}
+        <View style={[{ flexDirection: "row", alignItems: "center", gap: space.sm }, share?.detail ? { flexWrap: "wrap", rowGap: 0 } : null]}>
           {alarm ? <View style={{ width: 10, height: 10, alignItems: "center", justifyContent: "center" }}><Ping size={10} color={hue(theme, "red")} /><View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: hue(theme, "red") }} /></View> : null}
           <Text numberOfLines={1} style={{ flexShrink: 1, color: theme.colors.foreground, fontSize: fontSize.body, fontWeight: "500" }}>{window.label}</Text>
           <View style={{ flexGrow: 1 }} />
-          <Text style={{ color: reset ? theme.colors.foregroundMuted : hue(theme, main, "text"), fontSize: fontSize.heading, lineHeight: 24, fontWeight: "600", fontVariant: ["tabular-nums"] }}>
-            {window.usedPct === null ? "—" : `${Math.round(window.usedPct)}%`}</Text>
+          {/* What is left: the number large, the words around it small; keyed apart so the used share never keeps its tooltip. */}
+          {share?.detail ? <Text key="left" ref={titleRef(share.detail)} accessibilityLabel={share.detail} numberOfLines={1} style={[valueStyle(theme, reset, main), { marginLeft: "auto" }]}>
+            {share.parts.map((part, index) => part.param ? part.text : <Text key={index} style={{ fontSize: fontSize.meta, fontWeight: "600", letterSpacing: 0 }}>{part.text}</Text>)}</Text>
+            : <Text key="used" style={valueStyle(theme, reset, main)}>{share ? share.text : "—"}</Text>}
         </View>
         <QuotaBar theme={theme} window={window} reset={reset} stale={!current} />
         <Text numberOfLines={1} style={{ color: theme.colors.foregroundMuted, fontSize: fontSize.meta, fontVariant: ["tabular-nums"] }}>{resetLine}</Text>
@@ -127,7 +150,7 @@ function WindowTile({ theme, window, now, compact, readingAt, current }: { theme
   </View>;
 }
 
-function AccountBlock({ theme, account, now, compact }: { theme: PluginTheme; account: QuotaAccount; now: number; compact: boolean }) {
+function AccountBlock({ theme, account, now, compact, mode }: { theme: PluginTheme; account: QuotaAccount; now: number; compact: boolean; mode: QuotaPercentMode }) {
   const [open, setOpen] = useState(false);
   const current = quotaAccountCurrent(account, now), readingAt = account.readingAt ? Date.parse(account.readingAt) : null;
   // Phones show the provider's summary windows (5-hour and weekly); per-model and other windows fold under a toggle.
@@ -138,7 +161,7 @@ function AccountBlock({ theme, account, now, compact }: { theme: PluginTheme; ac
   return <View style={{ gap: space.sm }}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
       <View style={{ width: 22, height: 22, borderRadius: 7, alignItems: "center", justifyContent: "center", backgroundColor: hue(theme, color) }}>
-        <Text style={{ color: "#ffffff", fontSize: 12, lineHeight: 22, fontWeight: "600" }}>{initial}</Text>
+        <Text style={{ color: onSolid(theme, hue(theme, color)), fontSize: 12, lineHeight: 22, fontWeight: "600" }}>{initial}</Text>
       </View>
       <Text numberOfLines={1} style={{ flexShrink: 1, color: theme.colors.foreground, fontSize: fontSize.body, fontWeight: "500" }}>{account.name}</Text>
       {account.hint ? <Text numberOfLines={1} style={{ color: theme.colors.foregroundMuted, fontSize: fontSize.meta }}>{account.hint}</Text> : null}
@@ -146,7 +169,7 @@ function AccountBlock({ theme, account, now, compact }: { theme: PluginTheme; ac
       {status ? <Badge theme={theme} label={status} tone="warning" icon="CircleAlert" /> : null}
       {!current && account.windows.length ? <Badge theme={theme} label={readingAt !== null ? t("coreQuotaCard.reading", { value1: quotaWhen(readingAt, now) }) : t("coreQuotaCard.readingExpired")} tone="amber" icon="History" /> : null}
     </View>
-    {account.windows.length ? <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>{shown.map(window => <WindowTile key={window.id} theme={theme} window={window} now={now} compact={compact} readingAt={readingAt} current={current} />)}</View>
+    {account.windows.length ? <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>{shown.map(window => <WindowTile key={window.id} theme={theme} window={window} now={now} compact={compact} readingAt={readingAt} current={current} mode={mode} />)}</View>
       : <Text style={{ color: theme.colors.foregroundMuted, fontSize: fontSize.small }}>{status ? t("coreQuotaCard.noReadingsYet", { value1: status }) : t("coreQuotaCard.noReadingsYet2")}</Text>}
     {foldable ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} {...aria({ expanded: open })} onPress={() => setOpen(!open)} hitSlop={6} style={{ alignSelf: "flex-start", paddingVertical: 2 }}>
       <Text style={{ color: hue(theme, "amber", "text"), fontSize: fontSize.small, fontWeight: "500" }}>{open ? t("coreQuotaCard.collapse") : t("coreQuotaCard.moreWindows", { count: account.windows.length - summary.length })}</Text>
@@ -169,7 +192,7 @@ export interface QuotaCardProps {
 }
 /** 额度: every account's usage windows with pace markers, forecasts and this window's history; a quiet line when there is nothing. */
 export function QuotaCard({ theme, compact = false, data, loading, error, onRefresh }: QuotaCardProps) {
-  const now = useClock(60_000), accounts = data?.accounts ?? [];
+  const now = useClock(60_000), accounts = data?.accounts ?? [], mode = useQuotaPercent();
   // Red only for a current reading; older readings (kept through a failure) make the card amber at most.
   const live = accounts.filter(account => quotaAccountCurrent(account, now)).flatMap(account => account.windows).filter(window => !quotaWindowReset(window, now));
   const kept = accounts.filter(account => !quotaAccountCurrent(account, now) && account.windows.length);
@@ -186,7 +209,7 @@ export function QuotaCard({ theme, compact = false, data, loading, error, onRefr
   else body = <>
     {data.error ? <Note theme={theme} icon="CircleAlert" tone="warning" text={oldest !== null ? t("coreQuotaCard.errorWithReading", { error: errorText[data.error.kind], reading: quotaWhen(oldest, now) }) : t("coreQuotaCard.errorSentence", { error: errorText[data.error.kind] })} action={retry} /> : null}
     {error && !data.error ? <Note theme={theme} icon="WifiOff" text={t("coreQuotaCard.quotaSyncFailedShowingThePreviousResult", { value1: error })} /> : null}
-    {accounts.map(account => <AccountBlock key={account.key} theme={theme} account={account} now={now} compact={compact} />)}
+    {accounts.map(account => <AccountBlock key={account.key} theme={theme} account={account} now={now} compact={compact} mode={mode} />)}
   </>;
   return <Card theme={theme} title={t("coreQuotaCard.quota")} icon="Gauge" color={color} trailing={trailing}><View style={{ gap: space.lg }}>{body}</View></Card>;
 }
@@ -198,9 +221,9 @@ export function QuotaCard({ theme, compact = false, data, loading, error, onRefr
  * and without the pulse (codex-F8). Renders nothing without any value.
  */
 export function QuotaChip({ theme, quota, onPress }: { theme: PluginTheme; quota?: Pick<QuotaSnapshot, "accounts">; onPress?: () => void }) {
-  const now = useClock(60_000), pick = tightestQuota(quota, now);
+  const now = useClock(60_000), pick = tightestQuota(quota, now), mode = useQuotaPercent();
   if (!pick) return null;
-  const view = quotaChipSummary(pick, quota?.accounts.length ?? 0, now), color = hue(theme, toneHues[view.tone]), alarm = view.alarm;
+  const view = quotaChipSummary(pick, quota?.accounts.length ?? 0, now, mode), color = hue(theme, toneHues[view.tone]), alarm = view.alarm;
   const text = theme.colors.foreground, stale = view.stale;
   const tailColor = hue(theme, stale ? "amber" : "red", "text");
   const body = <>
@@ -209,7 +232,10 @@ export function QuotaChip({ theme, quota, onPress }: { theme: PluginTheme; quota
       <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} />
     </View>
     <Text numberOfLines={1} style={{ flexShrink: 1, color: text, fontSize: fontSize.small, fontWeight: "500" }}>{view.label}</Text>
-    <Text style={{ color: hue(theme, toneHues[view.tone], "text"), fontSize: fontSize.small, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{view.value}</Text>
+    {/* What is left stays on one line (58% left), the name and the tail giving way first on a narrow phone. */}
+    {view.detail ? <Text numberOfLines={1} style={{ flexShrink: 0, color: hue(theme, toneHues[view.tone], "text"), fontSize: fontSize.small, fontWeight: "600", fontVariant: ["tabular-nums"] }}>
+      {view.parts.map((part, index) => part.param ? part.text : <Text key={index} style={{ fontWeight: "500" }}>{part.text}</Text>)}</Text>
+      : <Text style={{ color: hue(theme, toneHues[view.tone], "text"), fontSize: fontSize.small, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{view.value}</Text>}
     {view.tail ? <View style={{ flexDirection: "row", alignItems: "center", gap: 3, flexShrink: 1 }}>
       {stale ? <Icon name="History" size={12} color={tailColor} /> : null}
       <Text numberOfLines={1} style={{ flexShrink: 1, color: tailColor, fontSize: fontSize.small, fontWeight: "500" }}>{stale ? view.tail.text : `· ${view.tail.text}`}</Text>
@@ -218,8 +244,9 @@ export function QuotaChip({ theme, quota, onPress }: { theme: PluginTheme; quota
   const style = { flexDirection: "row" as const, alignItems: "center" as const, gap: 5, minHeight: 30, maxWidth: "100%" as const, paddingHorizontal: space.sm, borderRadius: radius.sm, borderWidth: hairline,
     backgroundColor: alarm ? hue(theme, "red", "soft") : "transparent",
     borderColor: alarm ? hue(theme, "red", "line") : theme.colors.border, borderStyle: stale ? "dashed" as const : "solid" as const };
-  return onPress ? <Pressable accessibilityRole="button" accessibilityLabel={view.accessibilityLabel} onPress={onPress} hitSlop={{ top: 6, bottom: 6 }} style={state => [style, { opacity: state.pressed ? 0.75 : 1 }]}>{body}</Pressable>
-    : <View accessibilityLabel={view.accessibilityLabel} style={style}>{body}</View>;
+  const title = titleRef(view.detail);
+  return onPress ? <Pressable ref={title} accessibilityRole="button" accessibilityLabel={view.accessibilityLabel} onPress={onPress} hitSlop={{ top: 6, bottom: 6 }} style={state => [style, { opacity: state.pressed ? 0.75 : 1 }]}>{body}</Pressable>
+    : <View ref={title} accessibilityLabel={view.accessibilityLabel} style={style}>{body}</View>;
 }
 
 // Refresh the shared label array when a catalog is first bound or its language changes.

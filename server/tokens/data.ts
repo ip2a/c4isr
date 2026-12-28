@@ -42,8 +42,12 @@ export function noteThread(data: TokenData, child: string, parent: string): bool
   return true;
 }
 /** The session a call belongs to for attribution: a Codex subagent thread's top-level parent (a few hops, cycle-safe). */
+/**
+ * The session a call belongs to for attribution: a Codex subagent thread's, a dsh subagent session's, or an Antigravity child
+ * conversation's top-level parent (a few hops, cycle-safe).
+ */
 export function rootSession(data: Pick<TokenData, "threads">, source: TokenSource, sessionId: string): string {
-  if (source !== "codex" || !data.threads.size) return sessionId;
+  if ((source !== "codex" && source !== "dsh" && source !== "antigravity") || !data.threads.size) return sessionId;
   let id = sessionId;
   for (let hop = 0; hop < 8; hop++) {
     const parent = data.threads.get(id);

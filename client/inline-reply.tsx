@@ -1,6 +1,6 @@
 import { t } from "../shared/text";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, Text, View, type NativeSyntheticEvent, type TextInput as NativeTextInput, type TextInputKeyPressEventData } from "react-native";
+import { Platform, Pressable, Text, View, type NativeSyntheticEvent, type TextInput as NativeTextInput, type TextInputKeyPressEventData } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { usePaseo, useRpc } from "@getpaseo/plugin/client";
 import { Icon, TextInput, useToast } from "@getpaseo/plugin/client/react-native";
@@ -22,6 +22,16 @@ import { SchedulePicker, scheduleWhen } from "./schedule-send";
 const NEVER_SENT: ReadonlySet<DeferredView["state"]> = new Set(["canceled", "discarded", "expired"]);
 type Problem = { tone: "danger" | "warning"; message: string; retry: boolean };
 
+/**
+ * 触屏为主的设备: 打开详情即聚焦只会弹出虚拟键盘盖住详情，PC 的键盘流才吃得到这个聚焦。
+ * native 即手机（无实体键盘）；web 看触摸点数 + 主指针是否 coarse（触屏笔记本 pointer: fine，照旧聚焦）。
+ */
+function touchPrimary(): boolean {
+  if (Platform.OS !== "web") return true;
+  const g = globalThis as { navigator?: { maxTouchPoints?: number }; matchMedia?: (query: string) => { matches: boolean } };
+  return (g.navigator?.maxTouchPoints ?? 0) > 0 && (g.matchMedia ? g.matchMedia("(pointer: coarse)").matches : false);
+}
+
 /** Ledger rows for free-text replies composed under the result. */
 export const isInlineReply = (view: DeferredView) => view.source === SOURCES.reply || view.source.startsWith(SOURCES.reply);
 
@@ -30,8 +40,10 @@ export const isInlineReply = (view: DeferredView) => view.source === SOURCES.rep
  * (`observatory.deferred.send`), with interrupt confirm, queue-until-idle, and schedule.
  * Selecting a session card remounts this (keyed by agentId) and focuses the field so typing can start at once.
  */
-export function InlineReply({ theme, agentId, agentTitle, compact = false, autoFocus = true, onSent }: {
-  theme: PluginTheme; agentId: string; agentTitle: string; compact?: boolean; autoFocus?: boolean; onSent?: () => void;
+export function InlineReply({ theme, agentId, agentTitle, compact = false, autoFocus = true, seed = null, onSent }: {
+  theme: PluginTheme; agentId: string; agentTitle: string; compact?: boolean; autoFocus?: boolean;
+  /** Words from 快捷回复「填入」: `{ text, id }` so the same text can be filled again. */ seed?: { text: string; id: number } | null;
+  onSent?: () => void;
 }) {
   const paseo = usePaseo(), toast = useToast(), { colors } = theme;
   const forkBranch = useRpc(forkSend);
@@ -55,10 +67,18 @@ export function InlineReply({ theme, agentId, agentTitle, compact = false, autoF
   // (the ref is the host node on web; native ignores the argument).
   const input = useRef<NativeTextInput>(null);
   useEffect(() => {
-    if (!autoFocus) return;
+    if (!autoFocus || touchPrimary()) return;
     const timer = setTimeout(() => (input.current as unknown as { focus: (options?: { preventScroll: boolean }) => void } | null)?.focus({ preventScroll: true }), 350);
     return () => clearTimeout(timer);
   }, [autoFocus]);
+
+  // 快捷回复「填入」: replace the draft and focus so the user can edit / 定时发.
+  useEffect(() => {
+    if (!seed) return;
+    setText(seed.text);
+    const timer = setTimeout(() => (input.current as unknown as { focus: (options?: { preventScroll: boolean }) => void } | null)?.focus({ preventScroll: true }), 50);
+    return () => clearTimeout(timer);
+  }, [seed?.id]);
 
   useEffect(() => {
     if (!caps) return;

@@ -1308,7 +1308,12 @@
     "doNotSend": "Do not send",
     "sendTo2": "Send \"{value2}\" to \"{value1}\"",
     "mayAlreadyHaveArrivedOpenTheSession": "\"{value1}\" may already have arrived. Open the session and check before resending.",
-    "retry": "Retry"
+    "retry": "Retry",
+    "title": "Quick replies",
+    "fromRules": "Rules",
+    "ruleHint": "Tap to send the words on the button",
+    "fillIn": "Fill in",
+    "fillIntoReply": "Fill \"{value1}\" into the reply field"
   },
   "coreQuotaCard": {
     "errorSentence": "{error}.",
@@ -1490,6 +1495,15 @@
     },
     "noRunsYet": "No runs yet",
     "deleted": "Deleted",
+    "deletedFilter": "Deleted",
+    "recentFailedBanner": {
+      "one": "{count} scheduled run failed in the last 24 hours",
+      "other": "{count} scheduled runs failed in the last 24 hours"
+    },
+    "gotIt": "Got it",
+    "acknowledgeFailed": "Could not mark as seen: {value1}",
+    "noDeletedSchedules": "No deleted schedules",
+    "deletedSchedulesAppearHere": "Deleted schedules and their past runs appear here.",
     "paused": "Paused",
     "ended": "Ended",
     "next": "Next {value1}",
@@ -2278,6 +2292,7 @@
     "rate": "Rate",
     "tokenComposition": "Token composition",
     "cacheHit2": "Cache hit",
+    "callsShort": "{value1} calls",
     "ofEveryInputTokensComeDirectly": "Of every 100 input tokens, {value1} come directly from the prompt cache.",
     "sessionsRunFromTerminalOrDeleted": {
       "one": "{count} session · Earlier sessions{value2}",
@@ -2288,6 +2303,8 @@
     "collapse": "Collapse",
     "expandAllMore": "Expand all ({value1} more)",
     "providerUsage": "Provider usage",
+    "collapseModels": "Hide models of {value1}",
+    "expandModels": "Show models of {value1}",
     "providers": {
       "one": "{count} provider",
       "other": "{count} providers"
@@ -3104,7 +3121,12 @@
     "m037": "May be exhausted",
     "m038": "Exhausted",
     "m039": "{label}used {value}{value3}",
-    "m040": ", {value1}"
+    "m040": ", {value1}",
+    "leftValue": "{value} left",
+    "leftAndUsed": "{left} left, {used} used",
+    "projectedLeft": "{how}, about {value} left at reset",
+    "chipLeft": "{label}: {detail}{forecast}",
+    "chipLeftStale": "{label}: {detail}, {tail}, not a current reading"
   },
   "sharedReadState": {
     "m001": "The local read-state cache expired. Reloading."
@@ -3552,10 +3574,41 @@
     "aiSuggestion": "AI suggestion",
     "aiSuggestionHint": "A guess at what you might say next. Tap to send it",
     "aiReplySource": "AI suggestion “{value1}”",
-    "sendAiReply": "Send the AI suggestion “{text}” to {agent}"
+    "sendAiReply": "Send the AI suggestion “{text}” to {agent}",
+    "openaiOption": "OpenAI-compatible endpoint",
+    "openaiDetail": "Calls /chat/completions directly; no helper sub-agent and no 30-minute cooldown",
+    "openaiLabel": "OpenAI-compatible",
+    "openaiBaseUrl": "Base URL",
+    "openaiBaseUrlHint": "A prefix such as /v1; /chat/completions is appended. Plain HTTP only for loopback, HTTPS otherwise",
+    "openaiModel": "Model",
+    "openaiReasoning": "reasoning_effort (optional)",
+    "openaiMaxTokens": "max_tokens (optional, default 2000)",
+    "openaiTimeout": "Timeout seconds (optional, default 30)",
+    "openaiKey": "API key",
+    "openaiKeySaved": "Saved {preview}",
+    "openaiKeyOther": "The saved key belongs to another URL; save it again",
+    "openaiKeyMissing": "Not saved; optional for a loopback gateway",
+    "openaiSave": "Save endpoint",
+    "openaiClearKey": "Clear key",
+    "openaiNote": "Direct /chat/completions: no helper sub-agent, no 30-minute cooldown; the key stays on this host and never in settings.",
+    "openaiInvalidUrl": "This URL cannot be used: plain HTTP only for loopback, HTTPS otherwise"
   },
   "serverRecap": {
-    "helperTitle": "Summary · {title}"
+    "helperTitle": "Summary · {title}",
+    "openaiBadUrl": "Invalid base URL: use an http(s) URL without credentials, query or #",
+    "openaiRemoteHttp": "A remote URL must use HTTPS; plain HTTP is allowed for loopback only",
+    "openaiKeyRequired": "A remote endpoint needs an API key",
+    "openaiKeyMismatch": "The saved key belongs to another URL; save it again",
+    "openaiTimeout": "The request timed out",
+    "openaiBadResponse": "The response was not usable JSON",
+    "openaiTooLarge": "The answer was larger than 1 MiB",
+    "openaiRedirect": "The endpoint answered with a redirect (HTTP {status}), which is never followed",
+    "openaiEmpty": "The model returned no text",
+    "openaiCutOff": "The model used up max_tokens before answering; raise max_tokens or lower reasoning_effort",
+    "openaiNetwork": "Could not reach the endpoint",
+    "openaiInvalidAnswer": "The answer was not a valid summary",
+    "openaiFailed": "The request failed",
+    "openaiKeyInvalid": "Not a usable API key: paste the whole key (a masked preview cannot be saved)"
   },
   "secondaryIssueCard": {
     "loopTitle": "Going in circles?",
@@ -3569,6 +3622,27 @@
     "openSession": "Open session",
     "seenFailed": "Could not save: {reason}",
     "since": "since {time}"
+  },
+  "displaySettings": {
+    "title": "Display",
+    "quotaPercent": "Quota percentage",
+    "quotaPercentHint": "How the quota card and the Dashboard's quota chip show each window: the share used, or what is left (\"58% left\"). The bar, its pace marker and the chart still show use; colors and warnings are unchanged.",
+    "quotaPercentUsed": "Used (default)",
+    "quotaPercentRemaining": "Remaining",
+    "palette": "Colors",
+    "paletteHint": "States, categories and charts. Whichever you pick, every state keeps its icon and label.",
+    "paletteVivid": "Vivid (default)",
+    "paletteVividHint": "The plugin's own bright set.",
+    "paletteTheme": "Use Paseo theme",
+    "paletteThemeHint": "Your theme's status and accent colors, the rest made to match.",
+    "palettePastel": "Pastel",
+    "palettePastelHint": "Soft and light.",
+    "paletteEarth": "Earth tones",
+    "paletteEarthHint": "Warm, natural tones.",
+    "paletteColorblind": "Colorblind-safe",
+    "paletteColorblindHint": "Okabe–Ito colors, kept apart for color-blind eyes.",
+    "paletteMono": "Mono",
+    "paletteMonoHint": "Gray, with color only for running, done, needs you and errors."
   },
   "habitsSettings": {
     "title": "Habits",
@@ -3682,5 +3756,22 @@
     "title": "Top chips",
     "hint": "Choose which items the row under the usage overview shows. Saved as a host setting, shared by every device; turning one off only hides it, the count is still tracked.",
     "quota": "Quota"
+  },
+  "coreAllHosts": {
+    "tab": "All hosts",
+    "thisHost": "{host} (this host)",
+    "loading": "Loading",
+    "failed": "Can't read",
+    "connecting": "Connecting",
+    "offline": "Offline",
+    "error": "Connection error",
+    "hostCounts": "{host}: needs you {attention}, running {running}",
+    "hostState": "{host}: {state}",
+    "failedDetail": "{state} ({error})",
+    "row": "{title}, {state}, on {host}",
+    "emptyTitle": "Nothing needs you or is running on your connected hosts",
+    "emptyMessage": "Approvals, questions, errors, unread results and running sessions from every connected host show up here.",
+    "note": "Rows from other hosts show what Paseo reports there and open on their own host. Replies awaiting you, stops, snoozes and token use stay on each host's own board.",
+    "openOnHost": "Open it in Paseo on {host}."
   }
 }

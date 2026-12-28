@@ -286,7 +286,10 @@ export async function runPaseoStructured<T>(options: PaseoStructuredRunOptions<T
     const config: PaseoAgentCreateOptions["config"] = { provider: providerModelId(plan.info.provider, plan.info.model),
       modeId: plan.info.modeId ?? undefined, ...(plan.info.thinkingOptionId ? { thinkingOptionId: plan.info.thinkingOptionId } : {}), featureValues: filterInsightFeatures(plan.featureValues),
       ...(plan.providerOptions ? { options: plan.providerOptions as NonNullable<PaseoAgentCreateOptions["config"]["options"]> } : {}), systemPrompt: options.systemPrompt };
-    const common = { config, title: (options.title ?? t("serverInsightRunner.m033", { value1: parent.title })).slice(0, 60), outputSchema: z.toJSONSchema(options.schema), labels: { "observatory.role": "insight", "observatory.job": options.jobId } };
+    // "subagent-notifications": "off" opts out of that plugin's documented label: in the analysed Agent's workspace the
+    // helper is labelled as its sub-agent, so without it every recap's "finished" note wakes the parent, whose new turn
+    // starts the next recap (an endless loop). No effect without that plugin.
+    const common = { config, title: (options.title ?? t("serverInsightRunner.m033", { value1: parent.title })).slice(0, 60), outputSchema: z.toJSONSchema(options.schema), labels: { "observatory.role": "insight", "observatory.job": options.jobId, "subagent-notifications": "off" } };
     let creation: Promise<PaseoAgentHandle>;
     if (parent.archived) {
       if (!parent.workspaceId) throw new Error(WORKSPACE_ERROR);

@@ -12,6 +12,7 @@ import { AttentionPopover } from "./client/attention-popover";
 import { AttentionStoresContext } from "./client/attention-context";
 import { CacheClockProvider } from "./client/cache-clock";
 import { setChimePlayer } from "./client/alert-settings";
+import { usePaletteTheme } from "./client/display-settings";
 import { setTerminalChunkHost } from "./client/terminal-view";
 
 // RN-web 的 JS 动画回退（TimingAnimation.stop）裸引 Node 的 `global`，web 宿主没定义它，
@@ -40,6 +41,8 @@ function createSurfaces(client: PluginClientContext, extras?: ChunkExtras): Reco
   const provide = (Surface: ComponentType<any>): ComponentType<any> => (props: any) => <AttentionStoresContext.Provider value={props.attentionStores ?? null}><Surface {...props} /></AttentionStoresContext.Provider>;
   // 提示缓存倒计时 for the views that show sessions waiting on you (2.17): read while one of them is open.
   const clocked = (Surface: ComponentType<any>): ComponentType<any> => (props: any) => <CacheClockProvider><Surface {...props} /></CacheClockProvider>;
-  return { observatory: provide(clocked(Overview)), archives: provide(clocked(Archives)), "schedule-runs": provide(ScheduleSurface), "todo-board": provide(clocked(TodoSurface)), "workspace-observatory": provide(clocked(Workspace)), "agent-inspector": provide(clocked(Inspector)),
-    "attention-popover": clocked(AttentionPopover), language: LanguageScreen };
+  // 配色 (display setting `palette`): each view hands its subtree the host theme, marked when a preset is on.
+  const themed = (Surface: ComponentType<any>): ComponentType<any> => function ThemedSurface(props: any) { return <Surface {...props} theme={usePaletteTheme(props.theme)} />; };
+  return { observatory: themed(provide(clocked(Overview))), archives: themed(provide(clocked(Archives))), "schedule-runs": themed(provide(ScheduleSurface)), "todo-board": themed(provide(clocked(TodoSurface))),
+    "workspace-observatory": themed(provide(clocked(Workspace))), "agent-inspector": themed(provide(clocked(Inspector))), "attention-popover": themed(clocked(AttentionPopover)), language: LanguageScreen };
 }

@@ -78,21 +78,26 @@ import { onTitleEvent, useTitleUpdate } from "./title-update";
 import { stopAgentRpc } from "../shared/stop";
 import { DetailDrawer } from "./detail-drawer";
 import { HABITS_DEFAULTS, habitsSettings, snoozeLabel } from "../shared/habits";
-import { LiveDot, hueColor } from "./status";
+import { hueColor } from "./status";
 import { FilterSheet, RunningProjectsBar, readFilterNames, sessionScopeNames, type FilterState, type SessionScope, type StatusCounts } from "./filters";
-import { ActionMenu, Banner, Button, Chip, ChipBar, EmptyState, IconButton, SearchField, Sheet, Skeleton, Spacer, SplitView, SyncStatus, Toolbar, fontSize, hairline, isDarkTheme, radius, space, useCompactLayout, type MenuAction } from "./kit";
+import { readBoardScopeMemory, writeBoardScopeMemory } from "./board-scope-memory";
+import { ActionMenu, Banner, Button, Chip, ChipBar, EmptyState, IconButton, SearchField, Sheet, Skeleton, Spacer, SplitView, Toolbar, fontSize, hairline, isDarkTheme, radius, space, useCompactLayout, type MenuAction } from "./kit";
 import { checkoutName, statusNames, useClock } from "./ui";
 import { tint, tintAlpha } from "./status";
 import type { ScheduleFocus } from "./schedule-focus";
+import { AllHostsView, useOtherHosts } from "./all-hosts";
+import { canReachOtherHosts, useHostList } from "./hosts";
+import { buildAllHosts, otherHosts, rowTarget, type HostRow } from "../shared/all-hosts";
 
 type DashboardProps = PluginSurfaceProps & { workspaceId?: string; initialAgentId?: string;
+  /** Resident 的 tab 标题 store：筛选了项目时把项目名报成前缀（「项目名 | 观测台」）。 */ tabTitle?: import("./tab-title").TabTitleStore;
   /** Opens on the 已归档 tab (deep link / command center / preview `?archives=1`). */ archiveMode?: boolean;
   /** Opens 定时运行 on one schedule (from an Agent's 定时任务 card). */ onOpenSchedules?: (focus: ScheduleFocus) => void;
   /** Paseo 0.11 screen params: `agent` selects one Agent, `focus: "attention"` shows 需要处理, `tab: "archives"` opens 已归档. */ params?: Readonly<Record<string, string>> };
 type ScheduleLink = { onOpenSchedules?: (focus: ScheduleFocus) => void };
 export type ObservatoryData = ReturnType<typeof useObservatory>;
-/** 会话 · 已归档 · 看板 · Token · 明细 (internal value "analytics") · 横评 · 事件 · 分析 */
-export type DashboardTab = "agents" | "archives" | "lineage" | "todos" | "board" | "tokens" | "analytics" | "compare" | "activity" | "insights" | "settings";
+/** 会话 · 已归档 · 所有主机 (only with another host added) · 看板 · Token · 明细 (internal value "analytics") · 横评 · 事件 · 分析 */
+export type DashboardTab = "agents" | "hosts" | "archives" | "lineage" | "todos" | "board" | "tokens" | "analytics" | "compare" | "activity" | "insights" | "settings";
 export type { DashboardRow } from "../shared/dashboard-model";
 const noSnoozes: CompletionSnooze[] = [];
 // Search text stays on this device for this app session. Synced, it followed people to other devices and emptied the list there.
@@ -134,7 +139,7 @@ const RUNNING_WINDOW_MS = 7 * 3_600_000;
 const CASCADE_CAP = 16;
 const filed = (agent: AgentRecord) => workflowLane(agent) === "holding";
 
-export function DashboardView({ theme, layout, host, navigation, workspaceId, initialAgentId, params, data, telemetry, telemetryError, background, analytics, analyticsLoading, analyticsError, workflowEntries, readReceipts, lineage, onRescanLineage, archiveOrigins, unreadMarks, readReceiptError, archiveMode: startArchives = false, onOpenSchedules, onRefresh, onAnalyticsVisible, onBackgroundWorkspaces }: DashboardProps & {
+export function DashboardView({ theme, layout, host, navigation, workspaceId, initialAgentId, params, data, telemetry, telemetryError, background, analytics, analyticsLoading, analyticsError, workflowEntries, readReceipts, lineage, onRescanLineage, archiveOrigins, unreadMarks, readReceiptError, archiveMode: startArchives = false, onOpenSchedules, onRefresh, onAnalyticsVisible, onBackgroundWorkspaces, tabTitle }: DashboardProps & {
   data: ObservatoryData; workflowEntries?: WorkflowEntry[]; readReceipts?: ReadReceipt[]; lineage?: LineageBackfillState; onRescanLineage?: () => Promise<void>; archiveOrigins?: Array<{agentId:string;archivedAt:string;lastUserMessageAt:string|null}>; unreadMarks?: Array<{agentId:string;markedAt:string}>; readReceiptError?: string; analytics?: AnalyticsSnapshot; analyticsLoading?: boolean; analyticsError?: string; telemetry?: TelemetrySnapshot; telemetryError?: string;
   /** Provider subagents still working after their parent's turn (后台执行中). */ background?: BackgroundState;
   onRefresh: () => void; onAnalyticsVisible?: (visible: boolean) => void;
@@ -169,6 +174,9 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const scopeTouched = useRef(false);
   const scopeHydrated = useRef(false);
   useEffect(() => { scopeHydrated.current = false; scopeTouched.current = false; }, [scopeKey]);
+  // 本标签页的记忆优先于共享 scope: 别的标签页改了全局项目，回看板仍回到我上次留在这里的两维。
+  // 借 scopeTouched 挡掉迟到的共享 snapshot，否则它会把记忆又盖回去。
+  useEffect(() => { const mine = readBoardScopeMemory(scopeKey); if (mine) { scopeTouched.current = true; setProject(mine.project); setRange(mine.range); } }, [scopeKey]);
   useEffect(() => {
     if (!scope.snapshot || scopeHydrated.current) return;
     scopeHydrated.current = true;
@@ -180,8 +188,9 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   /** The toolbar's edit path — the only writes to the two global dimensions; each pick persists under the scope key. */
   const changeScope = (patch: { project?: string; range?: TimeRange }) => {
     scopeTouched.current = true;
-    if (patch.project !== undefined) setProject(patch.project);
-    if (patch.range !== undefined) setRange(patch.range);
+    const next = { project: patch.project ?? project, range: patch.range ?? range };
+    setProject(next.project); setRange(next.range);
+    writeBoardScopeMemory(scopeKey, next);
     void scope.mutate({ view: patch }).catch(() => {});
   };
   /** Switching the global project clears the local workspace/checkout it is incompatible with, nothing else. */
@@ -210,6 +219,11 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const [hubPushed, setHubPushed] = useState(false);
   // 看板 / Token / 明细 / 横评 share the toolbar's scope directly (24h/7d/30d/90d/all + project); "all" projects → no filter.
   const [dimension, setDimension] = useState<BreakdownDimension>("models");
+  // 所有主机: offered once this app has another host; other hosts are read only while it shows.
+  const hostList = useHostList();
+  const hostsTab = !archiveMode && !workspaceId && canReachOtherHosts() && otherHosts(hostList, host.id) > 0, hostsShown = hostsTab && tab === "hosts";
+  const otherHostsData = useOtherHosts(hostList, host.id, hostsShown);
+  useEffect(() => { if (tab === "hosts" && !hostsTab) setTab("agents"); }, [tab, hostsTab]);
   const now = useClock(30_000);
   // 行/泳道吃分钟取整的时钟（LESSONS：时钟 props 会打穿 memo）：它们的标签全是分钟粒度，
   // mm:ss 是 LiveTimer/SnoozeCountdown 自走表不走这个 prop。取整后一半的 tick 不再全行重渲染。
@@ -305,6 +319,8 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const scopeAgents = useMemo(() => loadedAgents.filter(agent => !workspaceId || agent.workspaceId === workspaceId), [loadedAgents, workspaceId]);
   const projectNames = useRef(new Map<string, string>());
   const projects = useMemo(() => { const found = new Map<string, { id: string; name: string; count: number }>(); for (const agent of scopeAgents) { const key = projectKey(agent); const entry = found.get(key) ?? { id: key, name: agent.projectName, count: 0 }; entry.count++; projectNames.current.set(key, agent.projectName); found.set(key, entry); } return [...found.values()].sort((a, b) => a.name.localeCompare(b.name)); }, [scopeAgents]);
+  // tab 标题前缀: 筛选了项目 → 项目名（resident 包装层拼成「项目名 | 观测台」写 document.title）；卸载时清掉，别污染别的 screen。
+  useEffect(() => { tabTitle?.set(project === "all" ? null : projects.find(entry => entry.id === project)?.name ?? null); return () => tabTitle?.set(null); }, [tabTitle, project, projects]);
   // 级联筛选选项（检出 / 工作区 / provider）：候选跟随其它已选维度——选了项目只列该项目里出现过的
   // 检出与工作区，选了工作区再收窄检出；按最近活动排序、封顶 CASCADE_CAP（超出给「还有 N 项」提示），
   // 当前已选值保证始终在列表里。项目表保持全局（顶栏项目表共用，见 scopeAgents 注释）。
@@ -355,6 +371,10 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const settingsKnown = !!preferences.snapshot, backgroundWorkspaces = settings.backgroundWorkspaces === true;
   useEffect(() => { if (settingsKnown) onBackgroundWorkspaces?.(backgroundWorkspaces); }, [settingsKnown, backgroundWorkspaces, onBackgroundWorkspaces]);
   const attentionOf = useCallback((agent: AgentRecord) => needsAttention(agent, snoozedAt(agent), { childCompletions: settings.childCompletions }), [snoozedAt, settings.childCompletions]);
+  // This host's rows are the board's own (its 需要处理 rule, snoozes included); other hosts' are what Paseo reports there.
+  const allHosts = useMemo(() => hostsShown ? buildAllHosts({ self: { serverId: host.id, label: host.label }, hosts: hostList, remote: otherHostsData.remote, options: { childCompletions: settings.childCompletions },
+    local: { agents, loading: data.loading, error: data.error, truncated: data.truncated, attention: attentionOf } }) : null,
+  [hostsShown, host.id, host.label, hostList, otherHostsData.remote, settings.childCompletions, agents, data.loading, data.error, data.truncated, attentionOf]);
   // 待回复 counts the Agents waiting on your answer to a question; 待审批 the ones waiting on a permission or plan (opus-F12).
   const liveTally = useCallback((list: readonly AgentRecord[]) => { let attention = 0, approvals = 0, running = 0, unread = 0, snoozed = 0, idle = 0; for (const agent of list) { if (attentionOf(agent)) attention++; const waiting = agent.archivedAt ? null : waitingKind(agent); if (waiting && waiting !== "question") approvals++; if (matchesStatus(agent.status, "running")) running++; if (!agent.archivedAt && (waiting === "question" || (agent.status === "idle" && !agent.pendingPermissionCount))) idle++; if (isUnreadCompletion(agent)) { if (heldBySnooze(agent, snoozedAt(agent))) snoozed++; else unread++; } } return { attention, approvals, running, unread, snoozed, idle }; }, [attentionOf, snoozedAt]);
   const counts = useMemo(() => liveTally(harvestScope), [harvestScope, liveTally]);
@@ -416,7 +436,9 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const { items, columns } = useMemo(() => {
     const grouped = sort === "attention" && !archiveMode;
     // 卡片顺序写死「最新的在上面」：待我处理和暂存箱两列都按各自顶级线程的最近活动排（执行中列保持原状）。
-    const sections = grouped ? groupDashboardRows(rows, attentionOf, snoozedAt).map(section => section.group === "running" ? section : sectionOrderByActivity(section)) : [{ group: "recent" as const, rows, threads: 0 }];
+    // 手机单列把「执行中」提到「待我处理」上面（正在跑的先看）；桌面泳道顺序不动。
+    const laneOrder = compact ? { running: 0, attention: 1, recent: 2 } as const : { attention: 0, running: 1, recent: 2 } as const;
+    const sections = grouped ? groupDashboardRows(rows, attentionOf, snoozedAt).map(section => section.group === "running" ? section : sectionOrderByActivity(section)).sort((a, b) => laneOrder[a.group] - laneOrder[b.group]) : [{ group: "recent" as const, rows, threads: 0 }];
     // A collapsed thread in 需要处理 for its descendants says why on its parent row (P3-3); unread ones not counted there show apart.
     const toItem = (row: DashboardRow): SessionRowItem => {
       const thread = row.node.children.length ? threadAttention(row.node, attentionOf) : null;
@@ -437,7 +459,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
       for (const row of section.rows) items.push(toItem(row));
     }
     return { items, columns: null };
-  }, [rows, sort, archiveMode, columnsMode, attentionOf, snoozedAt, habits.recentThreads, habits.recentColumn]);
+  }, [rows, sort, archiveMode, columnsMode, compact, attentionOf, snoozedAt, habits.recentThreads, habits.recentColumn]);
   // The board's columns scroll on their own; the single-column offset memory only applies to SessionList.
   useEffect(() => { if (columnsMode) { pendingScroll.current = null; return; } if (pendingScroll.current === null || !items.length) return; const offset = pendingScroll.current; pendingScroll.current = null; scrollOffset.current = offset; if (offset > 0) setTimeout(() => list.current?.scrollToOffset({ offset, animated: false }), 0); }, [items.length, columnsMode]);
   // Detail selection reads the full directory, not the tab's list: 血脉 jumps land on archived ancestors and the
@@ -453,9 +475,6 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const availableEventAgents = useMemo(() => new Set(ranged.filter(agent => !workspaceId || agent.workspaceId === workspaceId).map(agent => agent.id)), [ranged, workspaceId]);
   const hiddenEvents = useMemo(() => hiddenEventCount(telemetry?.events ?? [], events, eventSince, availableEventAgents), [telemetry, events, eventSince, availableEventAgents]);
   const signals = useMemo(() => { const labels = new Map<string, string>(); for (const signal of decisionSignals(agents, telemetry?.events ?? [], now)) { if (signal.kind === "quiet") labels.set(signal.agentId, t("coreDashboard.noRecentUpdates")); else if (signal.kind === "repeated_failure") labels.set(signal.agentId, t("coreDashboard.failedTimes", { value1: signal.count })); } return labels; }, [agents, telemetry, now]);
-  // A live directory observation is current by definition; polling-only syncs are stale after missing a cycle.
-  const stale = !data.live && !!data.lastSyncedAt && now - new Date(data.lastSyncedAt).getTime() > 25000;
-  const sync = data.error ? { state: "error" as const, label: t("coreDashboard.syncFailed") } : data.loading && !data.agents.length ? { state: "syncing" as const, label: t("coreDashboard.connecting") } : data.isRefreshing ? { state: "syncing" as const, label: t("coreDashboard.syncing") } : stale ? { state: "stale" as const, label: t("coreDashboard.waitingToSync") } : { state: "live" as const, label: data.live ? t("coreDashboard.live") : t("coreDashboard.synced") };
   const toggle = useCallback((id: string) => setExpanded(previous => { const next = new Set(previous); next.has(id) ? next.delete(id) : next.add(id); return next; }), []);
   async function exportSnapshot() {
     try { await copyText(JSON.stringify({ exportedAt: new Date().toISOString(), host: host.label, agents: scoped, observation: telemetry ? { startedAt: telemetry.startedAt, agents: telemetry.agents.filter(item => scopeIds.has(item.agentId)) } : null }, null, 2)); toast.show(t("coreDashboard.observationSnapshotCopied"), { variant: "success" }); }
@@ -716,6 +735,17 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   const openRef = useRef<(agentId: string) => void>(() => {});
   openRef.current = (agentId: string) => { changeTab("agents"); selectAgent(agentId); };
   const openFromView = useCallback((agentId: string) => openRef.current(agentId), []);
+  // A row of 所有主机 opens where it lives: this host's in the detail here, another host's in Paseo on that host, never elsewhere.
+  const openHostRow = (row: HostRow) => {
+    const target = rowTarget(row);
+    if (target.kind === "detail") { openFromView(target.agentId); return; }
+    if (!navigation?.openAgent) { toast.show(t("coreAllHosts.openOnHost", { host: row.hostLabel })); return; }
+    const failed = (error: unknown) => toast.error(t("coreDashboard.couldNotOpenSession", { value1: error instanceof Error ? error.message : t("coreDashboard.tryAgainLater") }));
+    try { Promise.resolve(navigation.openAgent({ agentId: target.agentId, serverId: target.serverId })).catch(failed); } catch (error) { failed(error); }
+  };
+  const openHostRef = useRef(openHostRow);
+  openHostRef.current = openHostRow;
+  const openHost = useCallback((row: HostRow) => openHostRef.current(row), []);
   const breakdownRef = useRef<() => void>(() => {});
   breakdownRef.current = () => { setDimension("models"); changeTab("analytics"); };
   const openBreakdown = useCallback(() => breakdownRef.current(), []);
@@ -747,7 +777,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
     resetFilters(); setSelectedId(null); changeTab("agents");
     if (target === "unread") setReadFilter("unread"); else setStatus(target === "approval" ? "waiting" : target);
   };
-  const refresh = () => { onRefresh(); if (statsTab) void stats.refetch(); if (tokenTab) { void tokens.refetch(); void tokenLive.refetch(); void quota.refetch(); } };
+  const refresh = () => { onRefresh(); if (statsTab) void stats.refetch(); if (tokenTab) { void tokens.refetch(); void tokenLive.refetch(); void quota.refetch(); } if (hostsShown) void otherHostsData.refresh(); };
   const detailQueue = harvestQueue.length ? { index: queuePosition + 1, total: harvestQueue.length } : undefined;
   const detailClosed = () => {
     const closing = selectedId;
@@ -810,9 +840,12 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   }, [harvestScope]);
   const savedViews = preferences.snapshot?.savedViews ?? [];
   const sessionsTab = tab === "agents" || tab === "archives", listTab = sessionsTab || tab === "activity";
+  // 极窄（手机）: 标签、搜索、菜单同一条工具栏（标签横滑压缩），告知类横幅不占竖向空间。
+  const veryNarrow = compact && surfaceWidth > 0 && surfaceWidth < 520;
   const banners = [
     data.error && data.agents.length ? <Banner key="sync" theme={theme} tone="danger" message={t("coreDashboard.syncFailedShowingThePreviousResults", { value1: String(data.error) })} action={{ label: t("coreDashboard.retry"), onPress: onRefresh }} /> : null,
-    data.truncated ? <Banner key="truncated" theme={theme} message={t("coreDashboard.onlySomeSessionsAreLoadedBecauseThere")} /> : null,
+    // 「只加载了部分」是告知不是警告: 手机上竖向空间贵，收进筛选栏的「筛选 N」里，警告类横幅照旧。
+    data.truncated && !veryNarrow ? <Banner key="truncated" theme={theme} message={t("coreDashboard.onlySomeSessionsAreLoadedBecauseThere")} /> : null,
     telemetryError ? <Banner key="telemetry" theme={theme} tone="warning" message={t("coreDashboard.eventHistoryIsTemporarilyUnavailableSessionStatus")} /> : null,
     // The server says in one Chinese sentence whether saving failed or the saved history could not be read back (opus-F74).
     telemetry?.persistenceError ? <Banner key="persist" theme={theme} tone="warning" message={telemetry.persistenceError} /> : null,
@@ -903,6 +936,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   // Each view has its own colours. Phones show the unselected views as coloured icons only.
   const tabs: ViewTab<DashboardTab>[] = [
     { value: "agents", label: t("coreDashboard.sessions2"), count: !compact && known && !archiveMode ? scoped.length : undefined },
+    ...(hostsTab ? [{ value: "hosts" as const, label: t("coreAllHosts.tab") }] : []),
     { value: "archives", label: t("coreDashboard.archivedTab"), count: !compact && known ? (archiveMode ? scoped.length : archivedCount) : undefined },
     { value: "todos", label: t("coreDashboard.todosTab"), count: !compact && todoOpenCount > 0 ? todoOpenCount : undefined },
     { value: "lineage", label: t("coreDashboard.lineageTab") },
@@ -916,12 +950,6 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   ];
   const statsProps = { theme, compact, stats: stats.data, loading: stats.isPending, error: stats.error?.message, range, onRange: changeRange, project, projects, onProject: changeProject, onRefresh: refresh };
   const searching = sessionsTab && compact && (searchOpen || !!query);
-  // 极窄时标签独占首行, 第二行放搜索与操作.
-  const veryNarrow = compact && surfaceWidth > 0 && surfaceWidth < 520;
-  const syncBadge = <View accessibilityLabel={sync.label}>{sync.state === "live" ? <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs + 2 }}>
-    <LiveDot color={hueColor(theme, "ok")} size={6} live={data.live} />
-    {compact ? null : <Text numberOfLines={1} style={{ color: colors.foregroundMuted, fontSize: fontSize.meta }}>{sync.label}</Text>}
-  </View> : <SyncStatus theme={theme} state={sync.state} label={compact ? undefined : sync.label} />}</View>;
   const searchControls = sessionsTab ? (compact
     ? <IconButton theme={theme} icon="Search" label={t("coreDashboard.search")} active={searching} onPress={() => { if (searching) { setQuery(""); setSearchOpen(false); } else setSearchOpen(true); }} />
     : <View style={{ width: 240, flexShrink: 1 }}><SearchField theme={theme} testID="board-search-input" value={query} onChangeText={setQuery} placeholder={t("coreDashboard.searchTasksProjectsOrBranches")} accessibilityLabel={t("coreDashboard.searchSessions")} /></View>) : null;
@@ -950,16 +978,10 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
   });
   return <View ref={rootRef} onLayout={onLayout} style={{ flex: 1, minHeight: 0, backgroundColor: isDarkTheme(theme) ? colors.surface0 : colors.surface1 }}>
     {pushDetail ? detail : <>
-      {chrome ? veryNarrow ? <>
-        <Toolbar theme={theme} border={false}>{tabsRow}</Toolbar>
-        <Toolbar theme={theme}><Spacer />{searchControls}{syncBadge}
-          <IconButton theme={theme} icon="Ellipsis" label={t("coreDashboard.moreActions")} onPress={() => setMenuOpen(true)} />
-        </Toolbar>
-      </> : <Toolbar theme={theme}>
+      {chrome ? <Toolbar theme={theme}>
         {tabsRow}
         <Spacer />
         {searchControls}
-        {syncBadge}
         <IconButton theme={theme} icon="Ellipsis" label={t("coreDashboard.moreActions")} onPress={() => setMenuOpen(true)} />
       </Toolbar> : null}
       {searching ? <View style={{ paddingHorizontal: space.md, paddingTop: space.sm }}><SearchField theme={theme} testID="board-search-input" value={query} onChangeText={setQuery} placeholder={t("coreDashboard.searchTasksProjectsOrBranches")} accessibilityLabel={t("coreDashboard.searchSessions")} autoFocus={!query} grow={false} /></View> : null}
@@ -998,6 +1020,7 @@ export function DashboardView({ theme, layout, host, navigation, workspaceId, in
         : tab === "analytics" ? <StatsBreakdown {...statsProps} dimension={dimension} onDimension={setDimension}
           observed={<AnalyticsDashboard theme={theme} hostId={host.id} compact={compact} agents={agents} analytics={analytics} loading={analyticsLoading} error={analyticsError} onSelectAgent={openFromView} onSelectProject={selectProject} />} />
         : tab === "compare" ? <StatsCompare {...statsProps} />
+        : tab === "hosts" ? allHosts ? <AllHostsView theme={theme} view={allHosts} now={now} onOpen={openHost} /> : null
         : tab === "tokens" ? <TokenBoard theme={theme} compact={compact} range={range} onRange={changeRange} project={project} projects={projects} onProject={changeProject} onRefresh={refresh} tokens={tokens.data} loading={tokens.isPending} error={tokens.error?.message}
           quota={{ data: quota.data, loading: quota.isPending, error: quota.error?.message, onRefresh: () => { void quota.refetch(); } }}
           live={tokenLive.data} liveError={tokenLive.error?.message} liveWindow={liveWindow} onLiveWindow={setLiveWindow} onOpenAgent={openFromView} />

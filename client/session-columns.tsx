@@ -302,7 +302,10 @@ export const SessionColumns = memo(forwardRef(function SessionColumns({ theme, c
   const hostLabels = useHostLabels();
   // Rows re-render only when a shown rate changes (rounded to 0.1 tok/s) — same extraData contract as SessionList.
   const ratesKey = useMemo(() => [...(rates ?? [])].map(([id, rate]) => `${id}:${rate.toFixed(1)}`).join(","), [rates]);
-  const extraData = `${now}:${selectedId}:${expanded.size}:${forceExpanded}:${signals.size}:${ratesKey}:${heartbeats?.size ?? 0}:${marked?.size ?? 0}:${recapsRevision}:${ancestorsRevision}:${hostLabels.size}:${fields ? JSON.stringify(fields) : ""}`;
+  const boardTodosKey = useMemo(() => boardTodos?.size
+    ? [...boardTodos.entries()].map(([id, todo]) => `${id}:${todo.status}:${todo.updatedAt}`).join(",")
+    : "", [boardTodos]);
+  const extraData = `${now}:${selectedId}:${expanded.size}:${forceExpanded}:${signals.size}:${ratesKey}:${heartbeats?.size ?? 0}:${marked?.size ?? 0}:${recapsRevision}:${ancestorsRevision}:${hostLabels.size}:${fields ? JSON.stringify(fields) : ""}:${boardTodosKey}`;
   const topIds = useMemo(() => [...columns.attention, ...columns.running].filter(item => item.row.depth === 0).map(item => item.row.node.agent.id), [columns]);
   const claim = useArrivals(resetKey, topIds);
   const env: RowEnv = { theme, compact: false, selectedId, expanded, forceExpanded, now, signals, rates, heartbeats, recaps, ancestors, marked, fields, serverId, navigation, boardTodos, onSnooze, onSnoozeCancel, onToggle, onSelect, onContext,
