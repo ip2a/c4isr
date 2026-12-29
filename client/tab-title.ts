@@ -63,12 +63,23 @@ function startEngine(paseo: import("@getpaseo/plugin/client").PluginPaseoApi): (
     { includeArchived: false },
   );
   directory.start(true);
-  const prefixMap = new Map<string, string>();
+  // 键=会话标题，值=装饰完的整条标题：「▶ | ❗」状态符 + 「项目名 | 会话标题」。执行中 ▶（status running）、
+  // 待我处理 ❗（requiresAttention，daemon 口径，比看板的 workflow 待我处理略宽——error/未读也亮）。同名会话
+  //（跨项目/重复）不加任何装饰，宁缺毋滥。
+  const decorated = new Map<string, string>();
+  // 引擎自己写上的标题（连同当时的会话名）：宿主切换 tab 会拿裸会话名整篇重写，靠它认领「这还是我装饰的
+  // 同一条」；状态变化时才能在原地把装饰重写掉，而不是只在裸标题上叠一层。
+  let owned = { decorated: "", name: "" };
   const apply = () => {
     if (screenTitleActive()) return;
     const raw = document.title;
-    const prefix = prefixMap.get(raw);
-    if (prefix && !raw.startsWith(`${prefix} | `)) document.title = `${prefix} | ${raw}`;
+    let name: string | null = null;
+    if (owned.decorated && raw === owned.decorated) name = owned.name;
+    else if (decorated.has(raw)) name = raw;
+    if (!name) { owned = { decorated: "", name: "" }; return; }
+    const desired = decorated.get(name)!;
+    if (raw !== desired) document.title = desired;
+    owned = { decorated: desired, name };
   };
   const rebuild = () => {
     const map = new Map<string, string>();
@@ -77,10 +88,14 @@ function startEngine(paseo: import("@getpaseo/plugin/client").PluginPaseoApi): (
       const name = agent.title.trim();
       if (!name) continue;
       if (seen.has(name)) map.delete(name);
-      else { seen.add(name); map.set(name, agent.projectName); }
+      else {
+        seen.add(name);
+        const marker = agent.status === "running" ? "▶ " : agent.requiresAttention ? "❗ " : "";
+        map.set(name, `${marker}${agent.projectName} | ${name}`);
+      }
     }
-    prefixMap.clear();
-    for (const [name, project] of map) prefixMap.set(name, project);
+    decorated.clear();
+    for (const [name, full] of map) decorated.set(name, full);
     apply();
   };
   const unsubscribe = directory.subscribe(rebuild);
