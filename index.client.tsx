@@ -80,8 +80,9 @@ export default function contribute(client: PluginClientContext) {
   cleanups.push(client.addComposerItem({ id: "header-button-sync", Component: HeaderButtonSync }));
   cleanups.push(() => { for (const registration of headerButtons.values()) registration.remove(); headerButtons.clear(); });
   // 宿主会话视图的 tab 标题 = 活动 tab 的 label（agent tab 即会话标题）: 按目录里的 会话标题→项目名
-  // 重写成「项目名 | 会话标题」。常驻引擎，不依赖任何 UI 挂载（见 client/tab-title.ts）。
-  cleanups.push(acquireTitlePrefixEngine(client.paseo));
+  // 重写成「项目名 | 会话标题」。常驻引擎，不依赖任何 UI 挂载（见 client/tab-title.ts）；
+  // rpc 供引擎读插件自己的 read-state（待我处理 ❗ 用看板口径，不是 daemon 的 requiresAttention）。
+  cleanups.push(acquireTitlePrefixEngine(client.paseo, (contract, input) => client.rpc(contract, input)));
   cleanups.push(i18n.localized(() => {
     const commands: Array<() => void> = [];
     const screens = [["open-observatory", "boot.open", "Ship", "observatory"], ["open-attention", "boot.openAttention", "BellRing", "observatory"], ["open-schedule-runs", "boot.openSchedules", "CalendarClock", "schedule-runs"], ["open-archives", "boot.openArchives", "Archive", "observatory"], ["open-todos", "boot.openTodos", "Inbox", "observatory"]] as const;
