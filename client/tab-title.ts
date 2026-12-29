@@ -18,3 +18,14 @@ export function createTabTitleStore(): TabTitleStore {
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
   };
 }
+
+/**
+ * 插件 screen 正在写 tab 标题时置真: 宿主标题观察者（index.client 的 TitleKeeper）此时让路，
+ * 不给插件 screen 的标题再套「项目名 |」前缀。screen 卸载还原宿主标题后调 reapplyTabTitle() 补一次前缀。
+ */
+let screenActive = false;
+let reapply: (() => void) | null = null;
+export function setScreenTitleActive(active: boolean): void { screenActive = active; }
+export function screenTitleActive(): boolean { return screenActive; }
+export function registerTabTitleReapply(fn: (() => void) | null): void { reapply = fn; }
+export function reapplyTabTitle(): void { reapply?.(); }

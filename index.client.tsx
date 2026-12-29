@@ -1,4 +1,5 @@
-import { useSyncExternalStore, useEffect, type ComponentType } from "react";
+import { useSyncExternalStore, useEffect, useRef, type ComponentType } from "react";
+import { Platform } from "react-native";
 import type { PluginClientContext, PluginCommandCenterItemContribution, PluginWorkspaceCommandContext, PluginSidebarItemProps, PluginButtonRegistration } from "@getpaseo/plugin/client";
 import { useWorkspaces } from "@getpaseo/plugin/client";
 import { lazySurfaces } from "./client/lazy-chunk";
@@ -10,7 +11,8 @@ import { getClientChunk } from "./shared/ui-chunk";
 import { UI_CHUNK } from "./shared/generated/ui-chunk-manifest";
 import { ObservatorySidebarItem, ScheduleSidebarItem } from "./client/sidebar";
 import { createAttentionStores } from "./client/use-attention";
-import { createTabTitleStore } from "./client/tab-title";
+import { createTabTitleStore, setScreenTitleActive, screenTitleActive, registerTabTitleReapply, reapplyTabTitle } from "./client/tab-title";
+import { useObservatory } from "./client/use-observatory";
 import { createChime } from "./client/chime";
 
 // The manifest requires Paseo 0.11.1, whose screen and sidebar APIs are always present.
@@ -31,8 +33,9 @@ export default function contribute(client: PluginClientContext) {
     useEffect(() => {
       if (typeof document === "undefined" || !text) return;
       const prev = document.title;
+      setScreenTitleActive(true);
       document.title = text;
-      return () => { document.title = prev; };
+      return () => { setScreenTitleActive(false); document.title = prev; reapplyTabTitle(); };
     }, [text]);
   };
   const withTabTitle = (Inner: ComponentType<any>, title: () => string): ComponentType<any> => (props: any) => { useTabTitle(title); return <Inner {...props} />; };
@@ -65,6 +68,8 @@ export default function contribute(client: PluginClientContext) {
   // 挂载（恰是最需要顶栏入口的时刻），挂载期间给本 host 每个工作区注册一次「观测台」按钮。只增不删，宿主在
   // 插件停止时统一回收。
   const headerButtons = new Map<string, PluginButtonRegistration>();
+  // 宿主会话视图的 tab 标题 = 工作区名（宿主 bundle: document.title=label.trim()）: 宿主写完后按目录里的
+  // workspaceName→projectName 重写成「项目名 | 工作区名」。同名工作区（跨项目）不加，宁缺毋滥。
   const HeaderButtonSync = () => {
     const workspaces = useWorkspaces();
     const key = workspaces.map(ref => ref.id).join("|");
@@ -74,6 +79,39 @@ export default function contribute(client: PluginClientContext) {
         headerButtons.set(ref.id, client.addHeaderButton({ id: "observatory", workspaceId: ref.id, button: { title: t("boot.screenTitle"), icon: "Ship", label: t("boot.screenTitle"), behavior: { kind: "action", onPress: () => client.openScreen({ screenId: "observatory" }) } } }));
       }
     }, [key]);
+    const directory = useObservatory({ includeArchived: false });
+    const prefixMap = useRef(new Map<string, string>());
+    useEffect(() => {
+      // 宿主往 tab 标题写的是活动 tab 的 label——agent tab 即会话标题（0.17.3 实测: daemon 不给 agent 带
+      // workspaceName，目录里是 null，映射键用 workspaceName 永远查空）。键=会话标题，值=项目名（cwd 兜底可推导）。
+      const map = new Map<string, string>();
+      const seen = new Set<string>();
+      for (const agent of directory.agents) {
+        const name = agent.title.trim();
+        if (!name) continue;
+        if (seen.has(name)) map.delete(name);
+        else { seen.add(name); map.set(name, agent.projectName); }
+      }
+      prefixMap.current = map;
+      reapplyTabTitle();
+    }, [directory.agents]);
+    useEffect(() => {
+      if (Platform.OS !== "web" || typeof MutationObserver === "undefined") return;
+      const apply = () => {
+        if (screenTitleActive()) return;
+        const raw = document.title;
+        const prefix = prefixMap.current.get(raw);
+        if (prefix && !raw.startsWith(`${prefix} | `)) document.title = `${prefix} | ${raw}`;
+      };
+      registerTabTitleReapply(apply);
+      const head = document.head;
+      let el = head?.querySelector("title") ?? null;
+      if (!el && head) { el = document.createElement("title"); head.appendChild(el); }
+      const observer = new MutationObserver(apply);
+      if (el) observer.observe(el, { childList: true, characterData: true, subtree: true });
+      apply();
+      return () => { registerTabTitleReapply(null); observer.disconnect(); };
+    }, []);
     return null;
   };
   cleanups.push(client.addComposerItem({ id: "header-button-sync", Component: HeaderButtonSync }));

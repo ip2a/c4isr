@@ -38,7 +38,16 @@ import { BoardCard, BoardCardAction, BoardLaneHeader, boardCardPalette } from ".
 import { BoardTodoStatus, todosByAgentId } from "./todo-board";
 import { useTodos } from "./use-todos";
 
-export const groupTitles: Record<DashboardGroup, string> = { get attention() { return t("secondarySessionList.needsYou"); }, get running() { return t("secondarySessionList.running"); }, get recent() { return t("secondarySessionList.recent"); } };
+export const groupTitles: Record<DashboardGroup, string> = { get attention() { return t("secondarySessionList.needsYou"); }, get running() { return t("secondarySessionList.running"); }, get recent() { return t("secondarySessionList.recent") } };
+
+// Web 专属 props（onClick/hover/title）走对象展开：直接写 JSX 属性会撞 RN Text 的类型检查
+// （react-native-web 运行时接受，board-shell 的 hoverHandlers 同款手法）。
+const webCopyProps = (onClick: (e: any) => void, title: string) => ({
+  onClick,
+  title,
+  onMouseEnter: (e: any) => { e.currentTarget.style.textDecorationLine = "underline"; },
+  onMouseLeave: (e: any) => { e.currentTarget.style.textDecorationLine = "none"; },
+});
 export type SessionItem =
   | { kind: "section"; key: string; group: DashboardGroup; title: string; count: number }
   /**
@@ -297,13 +306,10 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
       tightBody={children > 0 || workflow.tags.length > 0}
         body={<View style={{ gap: space.xxs + 1 }}>
           {fields?.path !== false && pathParts.length ? <Text numberOfLines={1} style={{ color: colors.foregroundMuted, fontSize: fontSize.meta, lineHeight: 17, fontWeight: "400" }}>
-            {pathParts.map((part, index) => <Text 
-              key={`${part}:${index}`} 
+            {pathParts.map((part, index) => <Text
+              key={`${part}:${index}`}
               style={index === 0 ? { color: hueColor(theme, "blue", "text"), cursor: "pointer", textDecorationLine: "none" } : { color: hueColor(theme, "orange", "text"), cursor: "pointer", textDecorationLine: "none" }}
-              onClick={index === 0 ? handleCopyProjectPath : handleCopyWorkspacePath}
-              onMouseEnter={(e: any) => { e.currentTarget.style.textDecorationLine = "underline"; }}
-              onMouseLeave={(e: any) => { e.currentTarget.style.textDecorationLine = "none"; }}
-              title={index === 0 ? "点击复制 项目名@项目路径" : "点击复制 工作区名@工作区路径"}
+              {...webCopyProps(index === 0 ? handleCopyProjectPath : handleCopyWorkspacePath, index === 0 ? "点击复制 项目名@项目路径" : "点击复制 工作区名@工作区路径")}
             >{index ? " > " : ""}{part}</Text>)}
           </Text> : null}
           <View style={{ position: "relative" }}>
@@ -351,21 +357,17 @@ export const SessionRow = memo(function SessionRow({ item, theme, compact, selec
             <Icon name={agent.branch ? "GitBranch" : "GitFork"} size={11} color={hueColor(theme, "amber")} />
             {/* flex 占位给截断，复制只绑在文字宽度上（空白点到卡片选中） */}
             <View style={{ flex: 1, minWidth: 0, flexDirection: "row" }}>
-              <Text numberOfLines={1} onClick={(e: any) => handleCopy(checkout, e)}
+              <Text numberOfLines={1} {...webCopyProps((e: any) => handleCopy(checkout, e), "点击复制")}
                 style={{ maxWidth: "100%", color: hueColor(theme, "amber", "text"), fontSize: fontSize.meta, lineHeight: 17, fontWeight: "500", cursor: "pointer" }}
-                onMouseEnter={(e: any) => { e.currentTarget.style.textDecorationLine = "underline"; }}
-                onMouseLeave={(e: any) => { e.currentTarget.style.textDecorationLine = "none"; }}
-                title="点击复制">{checkout}</Text>
+                >{checkout}</Text>
             </View>
           </View> : null}
           {showMeta ? <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs + 1, minWidth: 0, paddingRight: link && !reason ? reserve : 0 }}>
             <Icon name="RobotArm" size={11} color={colors.foregroundMuted} />
             <View style={{ flex: 1, minWidth: 0, flexDirection: "row" }}>
-              <Text numberOfLines={1} onClick={(e: any) => handleCopy(provider, e)}
+              <Text numberOfLines={1} {...webCopyProps((e: any) => handleCopy(provider, e), "点击复制")}
                 style={{ maxWidth: "100%", color: colors.foregroundMuted, fontSize: fontSize.meta, lineHeight: 17, cursor: "pointer" }}
-                onMouseEnter={(e: any) => { e.currentTarget.style.textDecorationLine = "underline"; }}
-                onMouseLeave={(e: any) => { e.currentTarget.style.textDecorationLine = "none"; }}
-                title="点击复制">{[provider, row.node.cycleBroken ? t("secondarySessionList.aCycleInTheParentRelationship") : null].filter(Boolean).join(t("kitUi.metaSeparator"))}</Text>
+                >{[provider, row.node.cycleBroken ? t("secondarySessionList.aCycleInTheParentRelationship") : null].filter(Boolean).join(" · ")}</Text>
             </View>
           </View> : null}
           {/* 血脉行 (direct ancestors): 顶层卡缺上下文时补回「从哪来」；嵌套卡 (depth>0) 父卡就在头顶，缩进已表达血缘，不重复。 */}
